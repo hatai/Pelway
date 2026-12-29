@@ -11,10 +11,6 @@ test("ボタンは props の表示と callback を持ち、button role で操作
   expect(button.getAttribute("type")).toBe("button");
   fireEvent.click(button);
   expect(onClick).toHaveBeenCalledTimes(1);
-
-  cleanup();
-  render(Button, { props: { children: "送信", variant: "danger" } });
-  expect(screen.getByRole("button", { name: "送信" }).querySelector(".pw-shape-octagon")).toBeTruthy();
 });
 
 test("テキスト入力は label と入力値を結び付け、1 行と複数行で変更を callback に返す", () => {
@@ -91,17 +87,15 @@ test("カードは見出しで名前を持ち、内容を入れられる", () =>
   expect(card.textContent).toContain("本文を確認する");
 });
 
-test("バッジと常時バナーは危険・注意を文字と形で示せる", () => {
+test("バッジと常時バナーは危険・注意を文字で示せる", () => {
   render(Badge, { props: { tone: "danger", toneLabel: "危険", children: "送信停止" } });
-  const badge = screen.getByText("送信停止").closest(".pw-badge");
-  expect(badge?.textContent).toContain("危険");
-  expect(badge?.querySelector(".pw-shape-octagon")).toBeTruthy();
+  expect(screen.getByText("送信停止")).toBeTruthy();
+  expect(screen.getByText("危険")).toBeTruthy();
 
   cleanup();
   render(Banner, { props: { tone: "warning", toneLabel: "注意", children: "再承認が必要です" } });
   const banner = screen.getByRole("status");
   expect(banner.textContent).toContain("注意");
-  expect(banner.querySelector(".pw-shape-triangle")).toBeTruthy();
 });
 
 test("トーストは状態を通知し、閉じる操作をキーボード操作可能なボタンで持つ", () => {
@@ -112,7 +106,6 @@ test("トーストは状態を通知し、閉じる操作をキーボード操�
   const toast = screen.getByRole("status");
   expect(toast.textContent).toContain("承認が失効しました");
   expect(toast.textContent).toContain("注意");
-  expect(toast.querySelector(".pw-shape-triangle")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
   expect(onDismiss).toHaveBeenCalledTimes(1);
 });

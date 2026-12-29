@@ -209,8 +209,9 @@ test.each([{ where: "会話" }, { where: "今日" }])(
     if (where === "今日") goToday();
     expect(savedNotices()).toEqual([]);
     // 結果が入る前からある領域でないと、読み上げソフトが変化に気づかない。
-    const region = document.querySelector('.pw-visually-hidden[role="status"]');
-    expect(region?.closest("[hidden]")).toBeNull();
+    const [region] = screen.getAllByRole("status").filter(({ textContent }) => textContent === "");
+    if (region === undefined) throw new Error("読み上げの領域がありません");
+    expect(region.closest("[hidden]")).toBeNull();
     let added = 0;
     const observer = new MutationObserver((records) => {
       added += records.flatMap((record) => [...record.addedNodes]).filter((node) => node.textContent !== "").length;

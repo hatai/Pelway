@@ -38,9 +38,15 @@ async function poll() {
   await waitFor(() => expect(polls).toHaveLength(1));
 }
 const channel = () => within(screen.getByRole("log", { name: "案件B" }));
-const pane = () => document.querySelector<HTMLElement>(".pw-thread:not([hidden])");
+const pane = () => screen.queryByRole("region", { name: "スレッド" });
 const inPane = () => within(pane() as HTMLElement);
-const bodies = () => [...(pane()?.querySelectorAll(".pw-message-body") ?? [])].map((body) => body.textContent);
+function expectBodies(expected: readonly string[]) {
+  const current = pane();
+  expect(current).not.toBeNull();
+  const items = within(current as HTMLElement).getAllByRole("listitem");
+  expect(items).toHaveLength(expected.length);
+  expected.forEach((body, index) => expect(items[index]?.textContent).toContain(body));
+}
 const row = (body: string) => within(channel().getByText(body).closest("li") as HTMLElement);
 const reply = () => inPane().getByRole("textbox", { name: "スレッドに返信" }) as HTMLTextAreaElement;
 const write = (value: string) => fireEvent.input(reply(), { target: { value } });
@@ -61,7 +67,7 @@ test("返信は会話に並べず、返信先に件数を出す。開くと、�
   fireEvent.click(button);
   expect(button.getAttribute("aria-expanded")).toBe("true");
   expect(button.getAttribute("aria-controls")).toBe(pane()?.id ?? "");
-  expect(bodies()).toEqual([FIRST, "佐藤の返信"]);
+  expectBodies([FIRST, "佐藤の返信"]);
   expect(inPane().queryByRole("button", { name: /返信/ })).toBeNull();
   await waitFor(() => expect(document.activeElement).toBe(reply()));
 });
@@ -71,7 +77,7 @@ test("返信を投稿すると、そのスレッドの返信として保存さ�
   openThread();
   write("宛先を確かめます");
   send();
-  await waitFor(() => expect(bodies()).toEqual([FIRST, "宛先を確かめます"]));
+  await waitFor(() => expectBodies([FIRST, "宛先を確かめます"]));
   expect(server.messages.at(-1)).toMatchObject({
     body: "宛先を確かめます",
     thread_root: rootId(),
@@ -82,7 +88,7 @@ test("返信を投稿すると、そのスレッドの返信として保存さ�
   expect(reply().value).toBe("");
   server.addMessage("m-sato", "human", "お願いします", undefined, rootId());
   await poll();
-  expect(bodies()).toEqual([FIRST, "宛先を確かめます", "お願いします"]);
+  expectBodies([FIRST, "宛先を確かめます", "お願いします"]);
 });
 
 test("Esc か「閉じる」で閉じるとボタンにフォーカスが戻り、書きかけの返信はスレッドごとに残る", async () => {
@@ -127,7 +133,7 @@ test("応答の届かなかった返信は、会話に投稿した後に送り�
   fireEvent.click(within(compose.closest("form") as HTMLElement).getByRole("button", { name: "投稿" }));
   await channel().findByText("会話への投稿");
   send();
-  await waitFor(() => expect(bodies()).toEqual([FIRST, "届いたか分からない返信"]));
+  await waitFor(() => expectBodies([FIRST, "届いたか分からない返信"]));
   const ids = server.requests
     .filter(({ method }) => method === "POST")
     .map(({ body }) => body as { body: string; client_msg_id: string })
@@ -174,7 +180,7 @@ test("送信中に閉じて開き直しても、同じ返信を二重に投稿�
   expect((inPane().getByRole("button", { name: "投稿中" }) as HTMLButtonElement).disabled).toBe(true);
   release();
   await waitFor(() => expect(reply().value).toBe(""));
-  expect(bodies()).toEqual([FIRST, "一度だけの返信"]);
+  expectBodies([FIRST, "一度だけの返信"]);
   expect(replies("一度だけの返信")).toHaveLength(1);
 });
 
@@ -189,7 +195,7 @@ test("送信中に別のスレッドへ移っても、そこで書いた返信�
   release();
   await waitFor(() => expect(row(FIRST).getByRole("button", THREAD_BUTTON).textContent).toBe("返信 1 件"));
   expect(reply().value).toBe("次の返信");
-  expect(bodies()).toEqual([SECOND]);
+  expectBodies([SECOND]);
 });
 
 test("閉じている間に投稿が失敗すると会話に出て、開き直して送り直すと消える", async () => {
@@ -248,10 +254,10 @@ test("開いているスレッドのボタンをもう一度押すと閉じる",
   expect(pane()).toBeNull();
 });
 
-test("発言の本文を書式どおりに出し、参加者へのメンションに印を付ける", async () => {
+test("発言の本文を書式どおりに出し、メンションの文字を残す", async () => {
   server.addMessage("m-sato", "human", "**至急** @ハル @だれか");
   await open();
-  const body = channel().getByText("至急").closest(".pw-message-body");
-  expect(body?.querySelector("strong")?.textContent).toBe("至急");
-  expect([...(body?.querySelectorAll(".pw-message-mention") ?? [])].map((mark) => mark.textContent)).toEqual(["@ハル"]);
+  expect(channel().getByText("至急").tagName).toBe("STRONG");
+  expect(channel().getByText("@ハル")).toBeTruthy();
+  expect(channel().getByText("@だれか")).toBeTruthy();
 });

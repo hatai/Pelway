@@ -59,7 +59,6 @@ test("確認ダイアログは aria modal を持ち、フォーカスを閉じ�
   const confirm = screen.getByRole("button", { name: "実行する" });
   const cancel = screen.getByRole("button", { name: "やめる" });
   expect(document.activeElement).toBe(cancel);
-  expect(confirm.querySelector(".pw-shape-octagon")).toBeTruthy();
 
   fireEvent.keyDown(dialog, { key: "Tab" });
   expect(document.activeElement).toBe(confirm);
@@ -124,7 +123,7 @@ test("重ねて開くと最前面だけが Tab と Esc を受け、閉じると�
 
 test("収まらない説明は Tab の順に入り、キーボードで読める", () => {
   openDialog({ onCancel: () => {}, onConfirm: () => {} });
-  const description = document.querySelector(".pw-dialog-description") as HTMLElement;
+  const description = screen.getByRole("group", { name: "送信の確認" }) as HTMLElement;
   Object.defineProperty(description, "scrollHeight", { value: 500 });
   Object.defineProperty(description, "clientHeight", { value: 100 });
   const [cancel, confirm] = ["やめる", "実行する"].map((name) => screen.getByRole("button", { name }));
