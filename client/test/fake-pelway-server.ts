@@ -540,6 +540,7 @@ export function createFakePelwayServer(): FakePelwayServer {
       snapshot_hash,
       payload: card.payload,
       started_at: 1_700_000_000_000,
+      route: mail.sendRoute.kind,
       result: mail.mailResult,
       confirmation: null,
     };

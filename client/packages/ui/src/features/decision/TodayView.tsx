@@ -14,6 +14,8 @@ export interface TodayMail {
   status: "awaiting" | "sending" | "sent" | "sent-unchecked" | "unknown" | "other";
   /** 疑似送信で送信済みになった。 */
   simulated: boolean;
+  /** 送信が、手元の模擬サーバーへのものだった。 */
+  loopback: boolean;
 }
 
 export interface TodayViewProps {
@@ -133,7 +135,7 @@ function Section({ locale, heading, count, rows }: SectionProps) {
 }
 
 function MailRow({ locale, mail, children }: { locale: Locale; mail: TodayMail; children: OctaneNode }) {
-  const { recipient, decider, status, simulated } = mail;
+  const { recipient, decider, status, simulated, loopback } = mail;
   return (
     <li class="pw-today-mail">
       <div class="pw-today-mail-title">{message(locale, "today-mail", { address: recipient })}</div>
@@ -143,6 +145,7 @@ function MailRow({ locale, mail, children }: { locale: Locale; mail: TodayMail; 
           : message(locale, STATUS_KEYS[status])}
       </div>
       {simulated ? <div class="pw-decision-meta">{message(locale, "approval-simulated")}</div> : null}
+      {loopback ? <div class="pw-decision-meta">{message(locale, "approval-sent-loopback")}</div> : null}
       {children}
     </li>
   );

@@ -5,7 +5,7 @@ mod common;
 use common::TestDb;
 use pelway_contract::approval::{
     ApprovalCard, ApproveRequest, ConfirmOutcomeRequest, ConfirmedResult, Decider,
-    SaveCommentRequest, SendResult,
+    SaveCommentRequest, SendResult, SendRouteKind,
 };
 use pelway_contract::ids::{IdempotencyKey, WorkspaceId};
 use pelway_contract::ledger::{ApprovalLedger, BeginApproval, CardPersistence, NewCard};
@@ -64,7 +64,7 @@ fn full_card(workspace: &str) -> ApprovalCard {
         panic!("予約できるはず");
     };
     let started = ledger
-        .start_send(ticket, "op-1".into(), 100)
+        .start_send(ticket, "op-1".into(), SendRouteKind::Live, 100)
         .expect("start");
     let result = SendResult::Unknown {
         reason: "no_response".to_owned(),
@@ -133,6 +133,22 @@ fn saved_card_is_loaded_unchanged_and_replaced_by_the_next_save() {
         assert_eq!(load(&reopened, WS_A), [a]);
         assert_eq!(load(&reopened, WS_B), [b]);
     });
+}
+
+/// 送り先の種類を記録する前に保存されたカードも、分からないものとして読める。
+#[test]
+fn attempt_saved_without_a_route_is_loaded_as_unknown() {
+    let mut card = full_card(WS_A);
+    let mut saved = serde_json::to_value(&card).expect("JSON にできる");
+    let attempt = saved["send_attempts"][0]
+        .as_object_mut()
+        .expect("送信の記録");
+    assert_eq!(attempt.remove("route"), Some("live".into()));
+    card.send_attempts[0].route = None;
+    assert_eq!(
+        serde_json::from_value::<ApprovalCard>(saved).expect("読める"),
+        card
+    );
 }
 
 /// 絞り込みを書かない SQL でも、別の会社のカードは読めず、書けない。

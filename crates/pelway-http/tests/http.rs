@@ -10,8 +10,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use pelway_contract::approval::{
-    ApprovalCard, ApproveRequest, Decider, OUTCOME_BASIS_MAX_CHARS, SendResult, approve_path,
-    card_path, comments_path, outcome_path, revise_path,
+    ApprovalCard, ApproveRequest, Decider, OUTCOME_BASIS_MAX_CHARS, SendResult, SendRouteKind,
+    approve_path, card_path, comments_path, outcome_path, revise_path,
 };
 use pelway_contract::handoff::handoffs_path;
 use pelway_contract::ids::{IdempotencyKey, WorkspaceId};
@@ -1539,7 +1539,7 @@ fn ledger_with_unknown_outcome() -> SharedLedger {
         panic!("予約できるはず");
     };
     let started = ledger
-        .start_send(ticket, "op-http-1".into(), 1)
+        .start_send(ticket, "op-http-1".into(), SendRouteKind::Live, 1)
         .expect("started");
     let result = SendResult::Unknown {
         reason: "no_response".to_owned(),

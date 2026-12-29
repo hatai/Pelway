@@ -109,5 +109,6 @@ export const SentOpened: Story<ApprovalCardProps> = {
   },
 };
 export const SentSimulated = withItem({ status: "sent", simulated: true, canAct: false });
+export const SentLoopback = withItem({ status: "sent", loopback: true, canAct: false });
 export const Unknown = withItem({ status: "unknown", operationId: "op-1", canAct: false });
 export const Closed = withItem({ status: "other", canAct: false });

@@ -445,6 +445,24 @@ describe("本物の送信", () => {
     expect(shown.textContent).not.toContain(ja("approval-responsibility"));
   });
 
+  test("模擬サーバーへ送ったメールは、後で送り先の設定が変わっても、外部には出ていないと出す", async () => {
+    server.sendRoute = { kind: "loopback", from: FROM };
+    await open();
+    fireEvent.click(button("ext-send"));
+    const sent = await screen.findByRole("region", { name: titled("approval-sent") });
+    await waitFor(() => expect(sent.textContent).toContain(ja("approval-sent-loopback")));
+    server.sendRoute = { kind: "live", from: FROM };
+    await poll();
+    expect(sent.textContent).toContain(ja("approval-sent-loopback"));
+    expect(sent.textContent).not.toContain(ja("boundary-selected-external"));
+    // 送り先を記録する前の送信は、どちらとも言わない。
+    const saved = server.cards.get(CARD);
+    if (saved === undefined) throw new Error("カードが無い");
+    server.cards.set(CARD, { ...saved, send_attempts: saved.send_attempts.map((a) => ({ ...a, route: null })) });
+    await poll();
+    expect(sent.textContent).not.toContain(ja("approval-sent-loopback"));
+  });
+
   test("疑似送信のつもりの承認は断られ、本物の送信だと見せてから承認し直せる", async () => {
     server.sendRoute = { kind: "simulated" };
     await open();

@@ -19,7 +19,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use pelway_contract::approval::{
-    ApproveRequest, Decider, SendResult, approve_path, card_path, outcome_path, revise_path,
+    ApproveRequest, Decider, SendResult, SendRouteKind, approve_path, card_path, outcome_path,
+    revise_path,
 };
 use pelway_contract::assignee::{assignee_path, handover_path};
 use pelway_contract::ids::IdempotencyKey;
@@ -527,7 +528,7 @@ fn outcome_basis_and_raw_ids_stay_out_of_logs() {
             panic!("予約できるはず");
         };
         let started = ledger
-            .start_send(ticket, "op-log-1".into(), 1)
+            .start_send(ticket, "op-log-1".into(), SendRouteKind::Live, 1)
             .expect("started");
         let reason = "no_response".to_owned();
         let _ = ledger
