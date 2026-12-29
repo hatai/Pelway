@@ -168,31 +168,6 @@ describe("トークンの保存ファイル", () => {
     expect(existsSync(file)).toBe(false);
     expect(await store.load()).toBeNull();
   });
-
-  test("保存の成功と失敗で、ログにトークンを出さない", async () => {
-    using scratch = temporaryDirectory();
-    const safeStorage = fakeSafeStorage();
-    const store = createServerTokenStore(scratch.directory, safeStorage);
-    const secret = "test-token-canary";
-    const methods = ["log", "info", "warn", "error", "debug"] as const;
-    const spies = methods.map((method) => spyOn(console, method).mockImplementation(() => undefined));
-
-    try {
-      await store.save(secret);
-      safeStorage.encryptString = () => {
-        throw new Error(`cannot encrypt ${secret}`);
-      };
-      await expect(store.save(secret)).rejects.toThrow(/^server token storage failed$/);
-
-      const written = spies
-        .flatMap((spy) => spy.mock.calls)
-        .map((call) => Bun.inspect(call))
-        .join("\n");
-      expect(written).not.toContain(secret);
-    } finally {
-      for (const spy of spies) spy.mockRestore();
-    }
-  });
 });
 
 describe("トークンの IPC ハンドラ", () => {
@@ -279,6 +254,35 @@ describe("トークンの IPC ハンドラ", () => {
       expect(reply.error?.kind).toBe("unknown");
     }
     expect(store.save).not.toHaveBeenCalled();
+  });
+
+  test("保存 IPC の成功と失敗で、ログにトークンを出さない", async () => {
+    using scratch = temporaryDirectory();
+    const safeStorage = fakeSafeStorage();
+    const store = createServerTokenStore(scratch.directory, safeStorage);
+    const handlers = register(store);
+    const save = handlers.get(SERVER_TOKEN_SAVE_CHANNEL)!;
+    const secret = "test-token-canary";
+    const methods = ["log", "info", "warn", "error", "debug"] as const;
+    const spies = methods.map((method) => spyOn(console, method).mockImplementation(() => undefined));
+
+    try {
+      await expect(save(trusted, { token: secret })).resolves.toEqual({ saved: true });
+      safeStorage.encryptString = () => {
+        throw new Error(`cannot encrypt ${secret}`);
+      };
+      await expect(save(trusted, { token: secret })).resolves.toEqual({
+        error: { kind: "unknown", messageKey: "error.unknown", reference: "PW-UNKNOWN-ERR_TOKEN_STORAGE" },
+      });
+
+      const written = spies
+        .flatMap((spy) => spy.mock.calls)
+        .map((call) => Bun.inspect(call))
+        .join("\n");
+      expect(written).not.toContain(secret);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
   });
 
   test("保存の結果とエラーにトークンを出さない", async () => {
