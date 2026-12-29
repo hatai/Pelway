@@ -273,7 +273,7 @@ hatai への報告は、変化があった回だけ出す。変化は、判断�
 | Claude | `~/.claude/settings.json`、リポジトリの `.claude/settings.json` と `.claude/settings.local.json`、管理設定（`/etc/claude-code/managed-settings.json` と `managed-settings.d/`）のそれぞれに `jq '.permissions.deny' <ファイル>`。どれか 1 つの deny でも効く。サーバーから配布される管理設定は `claude doctor \| grep 'Managed settings (remote)'` で読む: 読み込めたと出たら `~/.claude/remote-settings.json` に同じ `jq` を使い、組織に設定が無いと出たら規則なし、取得の失敗・省略・途中と出たか行が出なければ「未確認」とする（このファイルはキャッシュなので、有無だけで決めない） |
 | Devin CLI | `~/.config/devin/config.json`、リポジトリの `.devin/config.local.json` と `.devin/config.json` のそれぞれに `sed 's#^[[:space:]]*//.*##' <ファイル> \| jq '.permissions \| {deny, allow}'`。前のファイルほど優先し、同じファイルの中では deny が勝つ。組織の設定はこれより優先する |
 | Codex | `codex execpolicy check --rules <規則ファイル> -- git push -u origin HEAD`（引き継ぎの形も同じ）の `decision`。規則ファイルは `~/.codex/rules/*.rules` とリポジトリの `.codex/rules/*.rules`。管理設定（`/etc/codex/requirements.toml` と `/etc/codex/managed_config.toml`）は、下の Codex のコマンドで `rules` の全体を読み、`pattern` が push の形の先頭に一致する規則の `decision` を見る。`forbidden` が拒否。TOML として読めなければ「未確認」とする |
-| opencode | リポジトリで、下の opencode のコマンドを push の形ごとに実行する。ユーザー・プロジェクト・管理の設定を合わせた規則のうち、最後に一致した 1 行が出る。`effect` が `deny` なら拒否。出力が無いか `null` なら「未確認」とする |
+| opencode | リポジトリで、下の opencode のコマンドを push の形ごとに実行する。ユーザー・プロジェクト・管理の設定を合わせた規則のうち、最後に一致した 1 行が出る。`effect` が `deny` なら拒否。`null` は一致する規則が無いことを表し、拒否なしとして扱う。コマンドが失敗したか出力が無ければ「未確認」とする |
 | Antigravity | `jq '.permissions.deny' ~/.gemini/antigravity-cli/settings.json`。プロジェクトの規則は CLI の `/permissions` の画面にだけ出るので、画面を読めなければ「未確認」とする |
 
 Codex の管理設定を読むコマンド:
@@ -288,7 +288,7 @@ opencode の規則を判定するコマンド（`*` は 0 文字以上、`?` は
 opencode debug agents | jq -c --arg cmd 'git push -u origin HEAD' '
   def hit($s): gsub("(?<c>[.+^${}()|\\[\\]\\\\])"; "\\\(.c)") | gsub("\\*"; ".*") | gsub("\\?"; ".")
     | sub(" \\.\\*$"; "( .*)?") | . as $re | $s | test("^" + $re + "$");
-  [.[] | select(.id == "build") | .permissions[] | select((.action | hit("shell")) and (.resource | hit($cmd)))] | last'
+  .[] | select(.id == "build") | [.permissions[] | select((.action | hit("shell")) and (.resource | hit($cmd)))] | last'
 ```
 
 **使用上限**: 起動に使うインスタンスとモデルに当たる窓を読む。
