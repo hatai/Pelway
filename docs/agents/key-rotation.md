@@ -188,10 +188,10 @@ renew_age_key() {
       value="$(fnox -c fnox.toml get "$name" </dev/null)" && printf '%s' "$value" | fnox -c fnox.local.toml set --provider <名前> "$name" >/dev/null || { echo "移せない。止まる: $name" >&2; break; }
       sed -i "/^$name *=/ s/, if_missing = \"[a-z]*\"//" fnox.local.toml
     done; unset value
-    for name in <値の名前>...; do fnox -c fnox.local.toml get "$name" >/dev/null </dev/null || echo "読めない: $name"; done   # 何も出ないことを確かめる。出たら下の git checkout を打たない
+    for name in <値の名前>...; do grep -qE "^$name[[:space:]]*=.*provider = \"<名前>\"" fnox.local.toml || echo "移っていない: $name"; done   # 何も出ないことを確かめる。出たら下の git checkout を打たない
     ```
 
-    読めない値が 1 つでもあったときは `fnox.toml` を変えずに止まる（値は `fnox.toml` に残っている）。すべて読めたことを確かめてから、別に打つ。
+    `fnox.local.toml` に値が無くても `fnox get` は同じ場所の `fnox.toml` から読んで通るので、移せたかの確認は `grep` で行を見る。移っていない値が 1 つでもあったときは `fnox.toml` を変えずに止まる（値は `fnox.toml` に残っている）。何も出なかったことを確かめてから、別に打つ。
 
     ```bash
     git diff fnox.toml   # 移す値の行だけが変わっていることを確かめる
