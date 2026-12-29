@@ -17,6 +17,22 @@ def anchors(p):
   s=re.sub(r'\s','-',s);n=seen.get(s,0);seen[s]=n+1
   ids.append(s if n==0 else f'{s}-{n}')
  return ids
+def anchored_headings(p):
+ lines=p.read_text().splitlines();out=[];fence=None
+ for i,line in enumerate(lines):
+  fm=re.match(r'^\s*(`{3,}|~{3,})',line)
+  if fm:
+   if fence is None:fence=(fm.group(1)[0],len(fm.group(1)))
+   elif fm.group(1)[0]==fence[0] and len(fm.group(1))>=fence[1]:fence=None
+   continue
+  if fence:continue
+  ms=list(re.finditer(r'<a\s+id=["\x27]([^"\x27]+)',line))
+  if not ms:continue
+  j=i+1
+  while j<len(lines) and not lines[j].strip():j+=1
+  if j<len(lines) and re.match(r'^#{1,6}\s',lines[j]):
+   for m in ms:out.append((m.group(1),j+1,lines[j]))
+ return out
 manifest=json.loads((V/'source-preservation.json').read_text())['files']
 changed=[];missing=[];copyerr=[];copies=0
 # 原本ツリー（/workspace/pelway-technical-docs）は原本作成環境にだけ存在する。
@@ -54,12 +70,17 @@ for p in md:
 rows=json.loads((V/'section-correspondence.json').read_text())
 original=json.loads((V/'source-sections.json').read_text())
 om=[a for a in original if not any(b['source']==a['source'] and b['source_heading']==a['heading'] for b in rows)]
-cur=json.loads((V/'current-sections.json').read_text());cm=[]
+cur=json.loads((V/'current-sections.json').read_text());cm=[];registered=set()
 for filename,sects in cur.items():
+ lines=(R/'body'/filename).read_text().splitlines()
  for sec in sects:
-  target='body/'+filename+'#'+sec['anchor']
+  target='body/'+filename+'#'+sec['anchor'];registered.add((filename,sec['anchor']))
   if not any(a['target']==target for a in rows):cm.append(target)
   if sec['anchor'] not in anchors(R/'body'/filename):cm.append('target missing: '+target)
+  if sec['line']<1 or sec['line']>len(lines) or lines[sec['line']-1]!=sec['heading']:cm.append('line mismatch: '+target)
+for p in sorted((R/'body').glob('*.md')):
+ for anchor,line,heading in anchored_headings(p):
+  if (p.name,anchor) not in registered:cm.append('unregistered section: body/'+p.name+'#'+anchor)
 dup=[]
 for p in (R/'body').glob('*.md'):
  ids=re.findall(r'<a\s+id=["\x27]([^"\x27]+)',p.read_text())
