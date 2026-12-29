@@ -22,6 +22,9 @@
 //!   （判断待ち一覧）。一覧用のデータは保存せず、台帳
 //!   （[`pelway_contract::ledger::ApprovalLedger`]）の承認カードを検索して
 //!   その場で組み立てる。
+//! - チャンネルの承認カードの ID の一覧
+//!   （[`CHANNEL_APPROVALS_PATH`](pelway_contract::approval::CHANNEL_APPROVALS_PATH)。`GET`、
+//!   actor はクエリで必須）。判断待ち一覧と違い、見る人とカードの状態では絞らない。
 //! - #328 で加えた **A/B 決定（判断待ち）の経路**（送信承認 API とは別。
 //!   経路は契約のテンプレート定数 `pelway_contract::decision::DECISIONS_PATH` /
 //!   `DECIDE_PATH` と照合）:
@@ -37,6 +40,10 @@
 //!   （投稿・取得。取得は `after_seq` で差分だけを取る）。GET 系は actor が
 //!   クエリで必須、投稿は合成ヘッダー・`purpose_id` は P01 固定・
 //!   `client_msg_id` 必須（再送は冪等、違う内容は 409）。
+//! - #460 で加えた **添付** （[`attachments`]。[`serve_with_attachments`] で保存層を付けたとき
+//!   だけ）: 発言の投稿は `multipart/form-data` でも受け取り、
+//!   `GET /v1/channels/{c}/attachments/{a}?actor={member_id}` で中身を返す。添付の参照と中身は、
+//!   その発言をいま読める人にだけ出す。
 //! - サーバーの状態 `GET /v1/server/status`（契約の `SERVER_STATUS_PATH`）。データベースを
 //!   安全に使えないときの安全モード（[`serve_safe_mode`]）では、この経路だけが応じる。
 //! - 認証は無い（デモ用）。comments/approve/revise の要求者は合成ヘッダー
@@ -61,7 +68,7 @@
 //!   本物の送信では、開始を保存したらロックを離し、提供元の応答を待つ間はほかの要求を通す。
 //!   ロックが poison した場合は 500 を返して状態を変えない
 //!   （[`pelway_contract::store::DataStore`] も同じ扱い）。
-//! - 要求本文の上限は [`MAX_BODY_BYTES`]（64 KiB）。`Content-Length` が上限を超えたら
+//! - 要求本文の上限は [`MAX_BODY_BYTES`]（64 KiB。添付を付けた投稿だけは別の上限と期限）。`Content-Length` が上限を超えたら
 //!   **本文を読み込む前に** 413 を返す（残余の読み捨ては応答の後）。
 //!   ヘッダーは大きさ [`MAX_HEAD_BYTES`] と行数 [`MAX_HEADER_LINES`] で制限し、超えたら 431。
 //!   大きさはヘッダーの終端（空行）までのバイト数で判定し、同じ読み取りに本文の
@@ -76,7 +83,8 @@
 //!   1 回の読み取りのタイムアウトは「3 秒」と「全体期限までの残り」の短いほうで、
 //!   残りが 0 以下なら読まずに打ち切る（レビュー5 指摘2）。
 //!   ヘッダー読み取り・本文読み取り・413 後の読み捨てを合わせた 1 接続あたりの全体期限
-//!   [`CONNECTION_DEADLINE`]（10 秒）を超えても 408 を返して接続を閉じる
+//!   [`CONNECTION_DEADLINE`]（10 秒。添付を付けた投稿の本文だけは
+//!   `attachments::TRANSFER_DEADLINE`）を超えても 408 を返して接続を閉じる
 //!   （リード決定 2026-11-09 19:15、20:36 に本文の読み取りへ拡大）。止まった接続が
 //!   あっても、接続ごとにスレッドを割り当てるため他の要求は処理される。
 //! - 応答のエラー本文は契約エラー（`ApproveError` / `CommentError`）と同じ形の
@@ -90,6 +98,8 @@
 //!   本番のログ付き起動はこの入口。QA-GDPR-02 の保存部を渡すのは
 //!   [`serve_with_store_and_logger_urandom`]）。
 
+use std::borrow::Cow;
+use std::cell::RefCell;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
@@ -97,9 +107,10 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use pelway_contract::approval::{
-    ApprovalCard, ApproveError, ApproveRequest, CommentError, ConfirmOutcomeError,
+    ApprovalCardDetail, ApproveError, ApproveRequest, CommentError, ConfirmOutcomeError,
     ConfirmOutcomeRequest, ReviseError, ReviseRequest, SaveCommentRequest,
 };
+use pelway_contract::assignee::{AssigneeError, ChangeAssigneeRequest};
 use pelway_contract::decision::{
     CreateDecisionError, CreateDecisionRequest, DecideRequest, DecisionError,
 };
@@ -108,12 +119,14 @@ use pelway_contract::ids::{BasisId, CardId, ChannelId, MemberId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::member::MemberKind;
 use pelway_contract::message::PostMessageRequest;
+use pelway_contract::reply_guard::ReplyGuardSettings;
+use pelway_contract::reply_guard_pipeline::{REPLY_GUARD_AI_REJECTION, ReplyGuardAuditKey};
 use pelway_contract::server_status::{SERVER_STATUS_PATH, SafeModeReason, ServerStatus};
 use pelway_contract::store::{
-    CreateBasisRecordRequest, CreateUsePolicyRequest, DataStore, NewBasisRecord, NewMessage,
-    NewUsePolicy, PurposeId, StoreError, WithdrawBasisRecordRequest,
+    CreateBasisRecordRequest, CreateUsePolicyRequest, DataStore, NewAttachment, NewBasisRecord,
+    NewMessage, NewUsePolicy, PurposeId, ReplyGuardSettingsError, StoreError,
+    WithdrawBasisRecordRequest,
 };
-use pelway_contract::task::ActionKind;
 use pelway_mail::SendOutcome;
 use serde::Serialize;
 
@@ -122,9 +135,11 @@ use serde::Serialize;
 /// 環境変数 `PELWAY_DEMO_BIND_ADDR` で差し替えられるが、待ち受けは `127.0.0.1` のみに限る（`127.0.0.2` や `::1` も拒否する）。
 pub const DEMO_SERVER_DEFAULT_BIND_ADDR: &str = "127.0.0.1:8787";
 
+pub mod attachments;
 pub mod log;
 pub mod mail;
 pub mod trace;
+mod uploads;
 
 // GDPR-07「本文を残さないログ」の検証（QA 用）。もともと tests/no_body_logs.rs の
 // 結合テストだったが、r3 で `Logger::with_sink` をクレート外に公開しない形にした
@@ -346,7 +361,7 @@ pub enum HttpError {
     MethodNotAllowed,
     /// 同じ `client_msg_id` の再投稿だが内容が違う（04 §2 の 409）。
     Conflict,
-    /// 本文が [`MAX_BODY_BYTES`] を超えた。
+    /// 本文が [`MAX_BODY_BYTES`] を超えた。添付を付けた投稿では、要求全体・1 件・件数のどれかの上限を超えた。
     PayloadTooLarge,
     /// 読み取りが [`READ_TIMEOUT`] 秒を超えた、または接続全体が
     /// [`CONNECTION_DEADLINE`] を超えた（1 回の読み取りのタイムアウトは
@@ -358,10 +373,23 @@ pub enum HttpError {
     OriginNotAllowed,
     /// Host がループバックの許可リストに無い（DNS rebinding の遮断）。
     HostNotAllowed,
+    /// 操作者にこの操作の権限が無い。
+    Forbidden,
+    /// reply-guard が人以外の発言を止めた。`message` は固定の汎用文だけ。
+    ReplyGuardBlocked {
+        /// AI へ返す固定の汎用文（理由・パターン・一致位置・本文は入れない）。
+        message: &'static str,
+    },
     /// ロックが poison するなど、内部状態に触れない。
     Internal,
     /// 安全モードで動いていて、状態を問う経路のほかは応じない（ADR 0024）。
     SafeMode,
+    /// 受け付けない種類の添付。
+    UnsupportedMediaType,
+    /// 添付を置く容量が足りない。
+    QuotaExceeded,
+    /// 同時に扱える添付の数を超えた。時間をおけば受け付ける。
+    Busy,
 }
 
 impl HttpError {
@@ -378,57 +406,71 @@ impl HttpError {
             Self::HeadersTooLarge => 431,
             Self::OriginNotAllowed => 403,
             Self::HostNotAllowed => 403,
+            Self::Forbidden => 403,
+            Self::ReplyGuardBlocked { .. } => 422,
             Self::Internal => 500,
             Self::SafeMode => 503,
+            Self::UnsupportedMediaType => 415,
+            Self::QuotaExceeded => 507,
+            Self::Busy => 503,
         }
+    }
+
+    fn response(&self, code: log::Code) -> Response {
+        Response::error(self.http_status(), self, code)
     }
 }
 
-/// 応答（状態コードと JSON 本文）。`code` は拒否ログ用の結果コード（4xx/5xx で設定）。
+/// 応答（状態コードと、JSON か添付の本文）。`code` は拒否ログ用の結果コード（4xx/5xx で設定）。
 struct Response {
     status: u16,
-    body: String,
+    body: Vec<u8>,
     /// CORS などの追加ヘッダー。本文や要求の中身は入れない（例外的に、許可済みの Origin だけは応答へ返す）。
     headers: Vec<(&'static str, String)>,
     /// JSON の Content-Type を付けるか。204 の空応答では付けない。
     json_content_type: bool,
-    /// 応答を書いた後に読み捨てる残りバイト数（413 のとき。本文を読み込む前に応答するため）。
+    /// 応答を書いた後に読み捨てる残りバイト数（413 と、添付を付けた投稿を途中で断ったとき）。
     drain_after_write: Option<usize>,
     /// 拒否の結果コード。成功応答では `None`。
     code: Option<log::Code>,
+    /// 添付を送り終えるまで持つ、同時に送る数の 1 つ分。
+    _slot: Option<attachments::Slot>,
 }
 
 impl Response {
     fn json<T: Serialize + ?Sized>(status: u16, value: &T) -> Self {
         Self {
             status,
-            body: serde_json::to_string(value).expect("response serializes"),
+            body: serde_json::to_vec(value).expect("response serializes"),
             headers: Vec::new(),
             json_content_type: true,
             drain_after_write: None,
             code: None,
+            _slot: None,
         }
     }
 
     fn error<E: Serialize>(status: u16, error: &E, code: log::Code) -> Self {
         Self {
             status,
-            body: serde_json::to_string(error).expect("error serializes"),
+            body: serde_json::to_vec(error).expect("error serializes"),
             headers: Vec::new(),
             json_content_type: true,
             drain_after_write: None,
             code: Some(code),
+            _slot: None,
         }
     }
 
     fn empty(status: u16) -> Self {
         Self {
             status,
-            body: String::new(),
+            body: Vec::new(),
             headers: Vec::new(),
             json_content_type: false,
             drain_after_write: None,
             code: None,
+            _slot: None,
         }
     }
 
@@ -640,6 +682,37 @@ pub fn serve_with_mailer(
         Integrations {
             runner,
             mailer: mailer.map(Arc::new),
+            attachments: None,
+        },
+        Admission::new(CorsConfig::from_env().map_err(ServeError::InvalidCorsConfig)?),
+    )
+}
+
+/// [`serve_with_store_and_logger_urandom`] に、添付の受け取りとダウンロード（#460）を加えたもの。
+/// `store` には、`attachments` の保存層をここで付ける。
+///
+/// # Errors
+/// salt の読み取りに失敗、127.0.0.1 以外のアドレス、ソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
+pub fn serve_with_attachments(
+    addr: SocketAddr,
+    ledger: SharedLedger,
+    store: SharedDataStore,
+    attachments: attachments::Attachments,
+    sink: Arc<dyn log::LogSink>,
+) -> Result<Server, ServeError> {
+    let salt = log::read_salt_from(Path::new(log::SALT_SOURCE)).map_err(ServeError::Io)?;
+    if let Ok(mut store) = store.lock() {
+        store.attach_attachment_storage(attachments.vault.clone());
+    }
+    serve_inner_with_cors(
+        addr,
+        ledger,
+        store,
+        CONNECTION_DEADLINE,
+        Arc::new(log::Logger::with_sink(sink, salt.to_vec())),
+        Integrations {
+            attachments: Some(attachments),
+            ..Integrations::default()
         },
         Admission::new(CorsConfig::from_env().map_err(ServeError::InvalidCorsConfig)?),
     )
@@ -767,7 +840,7 @@ fn serve_inner(
         logger,
         Integrations {
             runner,
-            mailer: None,
+            ..Integrations::default()
         },
         Admission::new(cors),
     )
@@ -778,6 +851,7 @@ fn serve_inner(
 struct Integrations {
     runner: Option<Arc<pelway_runner::Runner>>,
     mailer: Option<Arc<mail::Mailer>>,
+    attachments: Option<attachments::Attachments>,
 }
 
 /// 経路処理へ進めるかを決める入口の判定材料。CORS の Origin 許可リスト、Host ヘッダーを
@@ -814,6 +888,13 @@ fn serve_inner_with_cors(
     // 127.0.0.2 など 127/8 のほか、`::1` を含む IPv6 も拒否する。
     if addr.ip() != std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST) {
         return Err(ServeError::NotLoopback(addr));
+    }
+    // 監査 hash は鍵付きにする。サーバー起動ごとに OS の CSPRNG から読み、
+    // 固定の開発用鍵のまま監査レコードを作らない。ロックが poison 済みの store は
+    // 要求処理でも使えないため、ここで無理に回復はしない。
+    let audit_key = log::read_salt_from(Path::new(log::SALT_SOURCE)).map_err(ServeError::Io)?;
+    if let Ok(mut store) = store.lock() {
+        store.set_reply_guard_audit_key(ReplyGuardAuditKey::from(audit_key));
     }
     let listener = TcpListener::bind(addr).map_err(ServeError::Io)?;
     let addr = listener.local_addr().map_err(ServeError::Io)?;
@@ -854,6 +935,8 @@ struct Request {
     path: String,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
+    /// 添付を付けた投稿の、まだ読んでいない本文。このとき `body` は空。
+    upload: Option<RefCell<uploads::Upload>>,
 }
 
 /// 接続開始時刻 `now` から全体期限（`Instant`）を作る。`budget` が `Instant` で
@@ -888,10 +971,21 @@ fn handle_conn(
     // ヘッダー読み取り・本文読み取り・413 後の読み捨てを合わせた全体。
     // 1 回の読み取りのタイムアウトは read_once / drain が読み取りのたびに設定する。
     let deadline = deadline_at(std::time::Instant::now(), connection_deadline);
-    let (response, route) = match read_request(stream, deadline) {
-        Ok(req) => route(&req, ledger, store, logger, integrations, admission),
-        Err(resp) => (resp, log::Route::Unknown),
+    let accept_uploads = integrations.attachments.is_some();
+    let (mut response, route, upload) = match read_request(stream, deadline, accept_uploads) {
+        Ok(req) => {
+            let (response, route) = route(&req, ledger, store, logger, integrations, admission);
+            (response, route, req.upload)
+        }
+        Err(resp) => (resp, log::Route::Unknown, None),
     };
+    let mut drain_deadline = deadline;
+    if let Some(upload) = upload {
+        // 途中で断っても、送り手が応答を読めるように、残りを読み捨てる。添付の受け取りは
+        // `deadline` より長くかかることがあるので、期限を取り直す。
+        drain_deadline = deadline_at(std::time::Instant::now(), connection_deadline);
+        response.drain_after_write = Some(upload.into_inner().unreceived());
+    }
     let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     // 拒否（4xx）と内部エラー（5xx）の出来事。結果コードは応答と一緒に作ったもの。
     if response.status >= 500 {
@@ -911,9 +1005,9 @@ fn handle_conn(
         elapsed_ms,
     });
     write_response(stream, &response);
-    // 413 のときは応答を先に書き、残りはこの後で読み捨てる。
+    // 応答を先に書き、届いていない本文はこの後で読み捨てる。
     if let Some(remaining) = response.drain_after_write {
-        drain(stream, remaining, deadline);
+        drain(stream, remaining, drain_deadline);
     }
 }
 
@@ -998,7 +1092,12 @@ fn is_tchar(b: u8) -> bool {
 
 /// 要求を読む。ヘッダ上限・Content-Length の検査・本文上限・全体期限をここで行う。
 /// `Err` のときはそのまま書くべき応答（413 は応答後に読み捨てる分を含む）。
-fn read_request(stream: &mut TcpStream, deadline: std::time::Instant) -> Result<Request, Response> {
+/// `accept_uploads` なら、添付を付けた投稿の本文は読まずに [`Request::upload`] で渡す。
+fn read_request(
+    stream: &mut TcpStream,
+    deadline: std::time::Instant,
+    accept_uploads: bool,
+) -> Result<Request, Response> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     let head_end = loop {
@@ -1052,6 +1151,7 @@ fn read_request(stream: &mut TcpStream, deadline: std::time::Instant) -> Result<
     }
 
     let mut content_length: Option<usize> = None;
+    let mut content_type = None;
     for (name, value) in &headers {
         match name.as_str() {
             "content-length" => {
@@ -1064,6 +1164,7 @@ fn read_request(stream: &mut TcpStream, deadline: std::time::Instant) -> Result<
                     return Err(bad_request()); // 重複は断る
                 }
             }
+            "content-type" => content_type = content_type.or(Some(value.as_str())),
             "transfer-encoding" => return Err(bad_request()), // chunked は非対応
             _ => {}
         }
@@ -1072,7 +1173,20 @@ fn read_request(stream: &mut TcpStream, deadline: std::time::Instant) -> Result<
     // preflight（OPTIONS）は通常 Content-Length を付けない。
     let content_length = content_length.unwrap_or(0);
 
-    if content_length > MAX_BODY_BYTES {
+    let is_upload = accept_uploads
+        && method == "POST"
+        && uploads::is_form(content_type)
+        && match_path(
+            pelway_contract::message::CHANNEL_MESSAGES_PATH,
+            &route_path(path).split('/').collect::<Vec<_>>(),
+        )
+        .is_some();
+    let max_body = if is_upload {
+        uploads::MAX_UPLOAD_BYTES
+    } else {
+        MAX_BODY_BYTES
+    };
+    if content_length > max_body {
         // 本文を読み込む前に 413 を返す（QA 18:21 の2点目）。
         // 応答後に読み捨てる残り。大きすぎる（>1 MiB）場合は読み捨てない。
         let already = buf.len().saturating_sub(head_end + 4);
@@ -1084,7 +1198,14 @@ fn read_request(stream: &mut TcpStream, deadline: std::time::Instant) -> Result<
     }
 
     let mut body = buf[head_end + 4..].to_vec();
-    while body.len() < content_length {
+    let mut upload = None;
+    if is_upload {
+        let stream = stream.try_clone().map_err(|_| internal_error())?;
+        let deadline = deadline_at(std::time::Instant::now(), attachments::TRANSFER_DEADLINE);
+        let body = std::mem::take(&mut body);
+        upload = Some(uploads::Upload::new(stream, body, content_length, deadline));
+    }
+    while upload.is_none() && body.len() < content_length {
         // 本文の読み取りにも同じ全体期限をかける（リード決定 2026-11-09 20:36）。
         let n = read_once(stream, &mut chunk, deadline)?;
         if n == 0 {
@@ -1099,6 +1220,7 @@ fn read_request(stream: &mut TcpStream, deadline: std::time::Instant) -> Result<
         path: path.to_owned(),
         headers,
         body,
+        upload: upload.map(RefCell::new),
     })
 }
 
@@ -1167,6 +1289,11 @@ fn pct_decode(v: &str) -> Option<String> {
 /// すべてこの値（要求の値は正本にしない）。
 fn now_ms() -> u64 {
     log::unix_millis(SystemTime::now())
+}
+
+/// 要求のパスから、経路の判定に使わないクエリを除く。
+fn route_path(path: &str) -> &str {
+    path.split_once('?').map_or(path, |(path, _)| path)
 }
 
 /// パステンプレート（`/v1/approvals/{card_id}/comments` など）と経路のセグメントを
@@ -1298,7 +1425,7 @@ fn route_inner(
     logger: &log::Logger,
     integrations: &Integrations,
 ) -> (Response, log::Route) {
-    let path = req.path.split('?').next().unwrap_or("");
+    let path = route_path(&req.path);
     let segments: Vec<&str> = path.split('/').collect();
     let method = if req.method == "POST" {
         log::Method::Post
@@ -1322,6 +1449,10 @@ fn route_inner(
         params.first().map(|&card| (card, log::Route::Card))
     } else if let Some(params) = match_path(pelway_contract::handoff::HANDOFFS_PATH, &segments) {
         params.first().map(|&card| (card, log::Route::Handoffs))
+    } else if let Some(params) = match_path(pelway_contract::assignee::ASSIGNEE_PATH, &segments) {
+        params.first().map(|&card| (card, log::Route::Assignee))
+    } else if let Some(params) = match_path(pelway_contract::assignee::HANDOVER_PATH, &segments) {
+        params.first().map(|&card| (card, log::Route::Handover))
     } else {
         None
     };
@@ -1339,8 +1470,14 @@ fn route_inner(
             }
             (log::Route::Revise, "POST") => handle_revise(req, card, ledger, logger),
             (log::Route::Outcome, "POST") => handle_confirm_outcome(req, card, ledger, logger),
-            (log::Route::Card, "GET") => handle_get_card(req, card, ledger, logger),
+            (log::Route::Card, "GET") => {
+                handle_get_card(req, card, ledger, logger, integrations.mailer.as_deref())
+            }
             (log::Route::Handoffs, "POST") => handle_handoffs(req, card, ledger, logger),
+            (log::Route::Assignee, "POST") => {
+                handle_change_assignee(req, card, ledger, store, logger)
+            }
+            (log::Route::Handover, "GET") => handle_get_handover(req, card, ledger, logger),
             _ => Response::error(
                 405,
                 &HttpError::MethodNotAllowed,
@@ -1411,6 +1548,27 @@ fn route_inner(
         };
         return (resp, log::Route::Channels);
     }
+    if let Some(params) = match_path(
+        pelway_contract::message::CHANNEL_REPLY_GUARD_SETTINGS_PATH,
+        &segments,
+    ) {
+        let channel = params[0];
+        logger.emit(log::Event::RequestReceived {
+            route: log::Route::ReplyGuardSettings,
+            method,
+            card: None,
+        });
+        let resp = match req.method.as_str() {
+            "GET" => handle_get_reply_guard_settings(req, channel, store),
+            "POST" => handle_set_reply_guard_settings(req, channel, store),
+            _ => Response::error(
+                405,
+                &HttpError::MethodNotAllowed,
+                log::Code::MethodNotAllowed,
+            ),
+        };
+        return (resp, log::Route::ReplyGuardSettings);
+    }
     if let Some(params) = match_path(pelway_contract::message::CHANNEL_MESSAGES_PATH, &segments) {
         let channel = params[0];
         logger.emit(log::Event::RequestReceived {
@@ -1419,10 +1577,11 @@ fn route_inner(
             card: None,
         });
         let resp = match req.method.as_str() {
-            "POST" => {
-                handle_post_message(req, channel, store, logger, integrations.runner.as_deref())
+            "POST" => handle_post_message(req, channel, store, logger, integrations),
+            "GET" => {
+                let attachments = integrations.attachments.as_ref();
+                handle_list_channel_messages(req, channel, store, logger, attachments)
             }
-            "GET" => handle_list_channel_messages(req, channel, store, logger),
             _ => Response::error(
                 405,
                 &HttpError::MethodNotAllowed,
@@ -1430,6 +1589,33 @@ fn route_inner(
             ),
         };
         return (resp, log::Route::Messages);
+    }
+    if let Some(params) = match_path(pelway_contract::approval::CHANNEL_APPROVALS_PATH, &segments) {
+        logger.emit(log::Event::RequestReceived {
+            route: log::Route::ChannelApprovals,
+            method,
+            card: None,
+        });
+        let resp = match req.method.as_str() {
+            "GET" => handle_list_channel_approvals(req, params[0], ledger, logger),
+            _ => HttpError::MethodNotAllowed.response(log::Code::MethodNotAllowed),
+        };
+        return (resp, log::Route::ChannelApprovals);
+    }
+    if let Some(params) = match_path(pelway_contract::message::CHANNEL_ATTACHMENT_PATH, &segments) {
+        logger.emit(log::Event::RequestReceived {
+            route: log::Route::Attachment,
+            method,
+            card: None,
+        });
+        let attachments = integrations.attachments.as_ref();
+        let resp = match req.method.as_str() {
+            "GET" => {
+                attachments::handle_download(req, params[0], params[1], store, logger, attachments)
+            }
+            _ => HttpError::MethodNotAllowed.response(log::Code::MethodNotAllowed),
+        };
+        return (resp, log::Route::Attachment);
     }
     if let Some(params) = match_path(pelway_contract::message::CHANNEL_PATH, &segments) {
         let channel = params[0];
@@ -1455,7 +1641,12 @@ fn route_inner(
             card: None,
         });
         let resp = match req.method.as_str() {
-            "GET" => Response::json(200, &ServerStatus::Ready),
+            "GET" => Response::json(
+                200,
+                &ServerStatus::Ready {
+                    llm: integrations.runner.as_ref().map(|r| r.llm_mode()),
+                },
+            ),
             _ => Response::error(
                 405,
                 &HttpError::MethodNotAllowed,
@@ -1554,6 +1745,7 @@ fn approve_error_code(e: &pelway_contract::approval::ApproveError) -> log::Code 
         E::NotDecider => log::Code::NotDecider,
         E::VersionConflict { .. } => log::Code::VersionConflict,
         E::SnapshotMismatch => log::Code::SnapshotMismatch,
+        E::SendRouteMismatch => log::Code::SendRouteMismatch,
         E::NotAwaitingApproval { .. } => log::Code::NotAwaitingApproval,
         E::ApprovalInProgress => log::Code::ApprovalInProgress,
         E::IdempotencyKeyReused => log::Code::IdempotencyKeyReused,
@@ -1605,6 +1797,18 @@ fn handoff_error_code(e: &pelway_contract::handoff::HandoffError) -> log::Code {
         E::CardIdMismatch => log::Code::CardIdMismatch,
         E::NotCurrentDecider { .. } => log::Code::NotCurrentDecider,
         E::SelfHandoff => log::Code::SelfHandoff,
+    }
+}
+
+/// 契約の担当変更エラー → 拒否ログの結果コード（#335）。
+fn assignee_error_code(e: &AssigneeError) -> log::Code {
+    match e {
+        AssigneeError::CardNotFound => log::Code::CardNotFound,
+        AssigneeError::CardIdMismatch => log::Code::CardIdMismatch,
+        AssigneeError::NotHuman => log::Code::NotHuman,
+        AssigneeError::NotCurrentAssignee { .. } => log::Code::NotCurrentAssignee,
+        AssigneeError::SameAssignee => log::Code::SameAssignee,
+        AssigneeError::InvalidAssignee => log::Code::InvalidAssignee,
     }
 }
 
@@ -1712,11 +1916,8 @@ fn handle_approve(
     let shared = ledger;
     match ledger.lock() {
         Ok(mut ledger) => {
-            // メールとして送るのは顧客への送信だけ。ほかの操作は疑似送信のまま。
-            let is_mail = |c: &ApprovalCard| c.payload.action_kind == ActionKind::CustomerSend;
-            if let Some(mailer) = mailer
-                && ledger.card(&approve_req.card_id).is_some_and(is_mail)
-            {
+            let card = ledger.card(&approve_req.card_id);
+            if let Some(mailer) = card.and_then(|c| mail::mailer_for(mailer, c)) {
                 let operator = MemberId::from(member_id);
                 let result = mail::approve_and_send(
                     mailer,
@@ -1866,13 +2067,14 @@ fn handle_confirm_outcome(
 }
 
 /// 承認カードの読み取り（#332）: `GET /v1/approvals/{card_id}?actor={member_id}`。
-/// 承認と改訂に使う版・`snapshot_hash` と、固定した宛先・本文を返す。actor は
+/// 応答は [`ApprovalCardDetail`]。actor は
 /// 記録用で、ほかの GET 経路と同じく閲覧の可否は検査しない（認証の無いデモ用）。
 fn handle_get_card(
     req: &Request,
     path_card: &str,
     ledger: &SharedLedger,
     logger: &log::Logger,
+    mailer: Option<&mail::Mailer>,
 ) -> Response {
     let Some(actor) = query_param_decoded(&req.path, "actor").filter(|a| !a.is_empty()) else {
         return bad_request();
@@ -1886,7 +2088,11 @@ fn handle_get_card(
                 card: logger.id(path_card),
                 actor: logger.id(&actor),
             });
-            Response::json(200, card)
+            let detail = ApprovalCardDetail {
+                card: card.clone(),
+                send_route: mail::send_route(mailer, card),
+            };
+            Response::json(200, &detail)
         }
         None => Response::error(404, &ReviseError::CardNotFound, log::Code::CardNotFound),
     }
@@ -1948,6 +2154,86 @@ fn handle_handoffs(
     }
 }
 
+/// 担当変更（#335）。今の担当かどうかなどの検査は台帳が行う。ここでは、次の担当が
+/// カードのチャンネルにいるかを保存部で調べて渡す。
+fn handle_change_assignee(
+    req: &Request,
+    path_card: &str,
+    ledger: &SharedLedger,
+    store: &SharedDataStore,
+    logger: &log::Logger,
+) -> Response {
+    let Some(member_id) = header(req, MEMBER_ID_HEADER).filter(|v| !v.is_empty()) else {
+        return bad_request();
+    };
+    let Some(kind) = header(req, MEMBER_KIND_HEADER).and_then(MemberKind::parse) else {
+        return bad_request();
+    };
+    let Ok(change_req) = serde_json::from_slice::<ChangeAssigneeRequest>(&req.body) else {
+        return bad_request();
+    };
+    let reject = |e: &AssigneeError| Response::error(e.http_status(), e, assignee_error_code(e));
+    if change_req.card_id.as_str() != path_card {
+        return reject(&AssigneeError::CardIdMismatch);
+    }
+    // 台帳と保存部のロックは重ねない。カードのチャンネルは後から変わらない。
+    let channel_id = match ledger.lock() {
+        Ok(ledger) => ledger
+            .card(&change_req.card_id)
+            .map(|c| c.channel_id.clone()),
+        Err(_) => return internal_error(),
+    };
+    let Some(channel_id) = channel_id else {
+        return reject(&AssigneeError::CardNotFound);
+    };
+    let to_kind = match store.lock() {
+        Ok(store) => store.channel(&channel_id).and_then(|c| {
+            let member = c.members.iter().find(|m| m.member_id == change_req.to);
+            member.map(|m| m.member_kind)
+        }),
+        Err(_) => return internal_error(),
+    };
+    let Ok(mut ledger) = ledger.lock() else {
+        return internal_error();
+    };
+    let operator = MemberId::from(member_id);
+    match ledger.change_assignee(change_req, &operator, kind, to_kind, now_ms()) {
+        Ok(change) => {
+            logger.emit(log::Event::AssigneeChanged {
+                card: logger.id(path_card),
+                from: logger.id(change.from.as_str()),
+                to: logger.id(change.to.as_str()),
+            });
+            Response::json(200, &change)
+        }
+        Err(e) => reject(&e),
+    }
+}
+
+/// 引き継ぎ欄の読み取り（#335）。actor の扱いは [`handle_get_card`] と同じ。
+fn handle_get_handover(
+    req: &Request,
+    path_card: &str,
+    ledger: &SharedLedger,
+    logger: &log::Logger,
+) -> Response {
+    let Some(actor) = query_param_decoded(&req.path, "actor").filter(|a| !a.is_empty()) else {
+        return bad_request();
+    };
+    let Ok(ledger) = ledger.lock() else {
+        return internal_error();
+    };
+    let Some(handover) = ledger.handover(&CardId::from(path_card)) else {
+        let e = AssigneeError::CardNotFound;
+        return Response::error(e.http_status(), &e, assignee_error_code(&e));
+    };
+    logger.emit(log::Event::HandoverRead {
+        card: logger.id(path_card),
+        actor: logger.id(&actor),
+    });
+    Response::json(200, &handover)
+}
+
 /// 根拠記録の作成（QA-GDPR-02 の仮の経路）。要求からは ID・時刻・status・epoch を
 /// 受け取らない（`deny_unknown_fields` で拒否）。正本はすべてサーバーが付ける。
 /// `scope` と参照列（`*_ref`）は保存部が合成の参照形式だけを受け付け、形式に合わない
@@ -1974,10 +2260,13 @@ fn handle_create_basis_record(
         Ok(record) => record,
         // 参照形式以外の値(本文等の複製)は保存しない。列名は応答に出さない。
         Err(StoreError::InvalidReference { .. }) => return bad_request(),
-        // create で NotFound・Conflict は起こらない(網羅のための安全側)。
-        Err(StoreError::NotFound | StoreError::Conflict | StoreError::Unavailable) => {
-            return internal_error();
-        }
+        // create で NotFound・Conflict・ReplyGuardBlocked は起こらない(網羅のための安全側)。
+        Err(
+            StoreError::NotFound
+            | StoreError::Conflict
+            | StoreError::Unavailable
+            | StoreError::ReplyGuardBlocked,
+        ) => return internal_error(),
     };
     // 保存した: 仮名 ID・種別だけ。参照列（evidence_ref 等）の中身は出さない。
     logger.emit(log::Event::BasisRecordSaved {
@@ -2051,8 +2340,10 @@ fn handle_withdraw_basis_record(
         Err(StoreError::NotFound) => {
             Response::error(404, &HttpError::NotFound, log::Code::NotFound)
         }
-        // 撤回で Conflict は起こらない(網羅のための安全側)。
-        Err(StoreError::Conflict | StoreError::Unavailable) => internal_error(),
+        // 撤回で Conflict・ReplyGuardBlocked は起こらない(網羅のための安全側)。
+        Err(StoreError::Conflict | StoreError::Unavailable | StoreError::ReplyGuardBlocked) => {
+            internal_error()
+        }
     }
 }
 
@@ -2080,10 +2371,13 @@ fn handle_create_use_policy(
     ) {
         Ok(policy) => policy,
         Err(StoreError::InvalidReference { .. }) => return bad_request(),
-        // create で NotFound・Conflict は起こらない(網羅のための安全側)。
-        Err(StoreError::NotFound | StoreError::Conflict | StoreError::Unavailable) => {
-            return internal_error();
-        }
+        // create で NotFound・Conflict・ReplyGuardBlocked は起こらない(網羅のための安全側)。
+        Err(
+            StoreError::NotFound
+            | StoreError::Conflict
+            | StoreError::Unavailable
+            | StoreError::ReplyGuardBlocked,
+        ) => return internal_error(),
     };
     logger.emit(log::Event::UsePolicySaved {
         workspace: workspace_pid,
@@ -2115,6 +2409,28 @@ fn handle_list_use_policies(
         actor: actor_pid,
     });
     Response::json(200, &policies)
+}
+
+/// チャンネルの承認カードの ID の一覧（#1623）。`actor` は記録用で、カードの読み取り
+/// （[`handle_get_card`]）と同じく閲覧の可否は検査しない。
+fn handle_list_channel_approvals(
+    req: &Request,
+    channel: &str,
+    ledger: &SharedLedger,
+    logger: &log::Logger,
+) -> Response {
+    let Some(actor) = query_param_decoded(&req.path, "actor").filter(|a| !a.is_empty()) else {
+        return bad_request();
+    };
+    let Ok(ledger) = ledger.lock() else {
+        return internal_error();
+    };
+    let ids = ledger.channel_card_ids(&ChannelId::from(channel));
+    logger.emit(log::Event::ChannelApprovalsListed {
+        channel: logger.id(channel),
+        actor: logger.id(&actor),
+    });
+    Response::json(200, &ids)
 }
 
 /// 判断待ち一覧の読み取り（#88 の仮の経路 `GET /v1/workspaces/{id}/inbox`）。
@@ -2324,29 +2640,120 @@ fn handle_get_channel(
     }
 }
 
+fn member_headers(req: &Request) -> Option<(&str, MemberKind)> {
+    let id = header(req, MEMBER_ID_HEADER).filter(|v| !v.is_empty())?;
+    let kind = MemberKind::parse(header(req, MEMBER_KIND_HEADER)?)?;
+    Some((id, kind))
+}
+
+/// reply-guard のチャンネル設定の変更（#453）。チャンネル管理者とみなされる
+/// 人間の操作者だけ。操作者の ID と種別の組はサーバー側のメンバー記録と照合し、
+/// 緩和できるのは大量貼り付けの観点だけ（緩和対象外の検査は [`ReplyGuardSettings`]
+/// 側の適用で保つ）。
+fn handle_set_reply_guard_settings(
+    req: &Request,
+    path_channel: &str,
+    store: &SharedDataStore,
+) -> Response {
+    let Some((member_id, member_kind)) = member_headers(req) else {
+        return bad_request();
+    };
+    let Ok(settings) = serde_json::from_slice::<ReplyGuardSettings>(&req.body) else {
+        return bad_request();
+    };
+    let Ok(mut store) = store.lock() else {
+        return internal_error();
+    };
+    let channel_id = ChannelId::from(path_channel);
+    match store.set_reply_guard_settings(
+        &channel_id,
+        &MemberId::from(member_id),
+        member_kind,
+        settings,
+    ) {
+        Ok(settings) => Response::json(200, &settings),
+        Err(error) => reply_guard_settings_error(error),
+    }
+}
+
+/// reply-guard の今の設定と、最後に設定した操作者（#1690）。見られるのは、
+/// 変更できる操作者と同じ。
+fn handle_get_reply_guard_settings(
+    req: &Request,
+    path_channel: &str,
+    store: &SharedDataStore,
+) -> Response {
+    let Some((member_id, member_kind)) = member_headers(req) else {
+        return bad_request();
+    };
+    let Ok(store) = store.lock() else {
+        return internal_error();
+    };
+    match store.reply_guard_settings_state(
+        &ChannelId::from(path_channel),
+        &MemberId::from(member_id),
+        member_kind,
+    ) {
+        Ok(state) => Response::json(200, &state),
+        Err(error) => reply_guard_settings_error(error),
+    }
+}
+
+fn reply_guard_settings_error(error: ReplyGuardSettingsError) -> Response {
+    match error {
+        ReplyGuardSettingsError::ChannelNotFound => {
+            Response::error(404, &HttpError::NotFound, log::Code::NotFound)
+        }
+        ReplyGuardSettingsError::Forbidden => {
+            Response::error(403, &HttpError::Forbidden, log::Code::Forbidden)
+        }
+    }
+}
+
 /// メッセージ投稿（#327。04 §3 の `POST /v1/channels/{id}/messages`）。投稿者は
 /// 合成ヘッダー、`purpose_id` は P01（指定参加者への保存・配送）に固定。
 /// 無いチャンネルは 404。同じ `client_msg_id` の再送は冪等、違う内容は 409。
+/// 添付を付けた投稿は、チャンネルのメンバーの人だけができる（[`uploads::check_uploader`]）。
 fn handle_post_message(
     req: &Request,
     path_channel: &str,
     store: &SharedDataStore,
     logger: &log::Logger,
-    runner: Option<&pelway_runner::Runner>,
+    integrations: &Integrations,
 ) -> Response {
-    let Some(member_id) = header(req, MEMBER_ID_HEADER).filter(|v| !v.is_empty()) else {
+    let Some((member_id, member_kind)) = member_headers(req) else {
         return bad_request();
     };
-    let Some(kind) = header(req, MEMBER_KIND_HEADER) else {
-        return bad_request();
-    };
-    // 種類は仕様 04 §2 の 4 値。ここでは形式だけでなく投稿者の member_kind として保存する。
-    let Some(member_kind) = MemberKind::parse(kind) else {
-        return bad_request();
+    let channel_id = ChannelId::from(path_channel);
+    let check_uploader = |store: &DataStore| {
+        uploads::check_uploader(store.channel(&channel_id), member_id, member_kind)
     };
 
-    let Ok(post_req) = serde_json::from_slice::<PostMessageRequest>(&req.body) else {
-        return bad_request();
+    let (post_req, files) = match (&req.upload, &integrations.attachments) {
+        (Some(upload), Some(attachments)) => {
+            // 本文を読む前に確かめる。
+            let checked = match store.lock() {
+                Ok(store) => check_uploader(&store),
+                Err(_) => return internal_error(),
+            };
+            let received = checked.and_then(|workspace_id| {
+                let is_sent = |message: &PostMessageRequest| {
+                    let author_id = MemberId::from(member_id);
+                    store.lock().is_ok_and(|store| {
+                        store.is_sent(&workspace_id, &author_id, &message.client_msg_id)
+                    })
+                };
+                attachments.receive(&workspace_id, uploads::content_type(req), upload, is_sent)
+            });
+            match received {
+                Ok(received) => received,
+                Err(response) => return response,
+            }
+        }
+        _ => match serde_json::from_slice::<PostMessageRequest>(&req.body) {
+            Ok(post_req) => (post_req, vec![]),
+            Err(_) => return bad_request(),
+        },
     };
     let channel_pid = logger.id(path_channel);
     let author_pid = logger.id(member_id);
@@ -2354,8 +2761,14 @@ fn handle_post_message(
         let Ok(mut store) = store.lock() else {
             return internal_error();
         };
+        // 受け取っている間に、メンバーから外れたかもしれない。
+        if req.upload.is_some()
+            && let Err(response) = check_uploader(&store)
+        {
+            return response;
+        }
         let Some((workspace_id, channel_id)) = store
-            .channel(&ChannelId::from(path_channel))
+            .channel(&channel_id)
             .map(|c| (c.workspace_id.clone(), c.channel_id.clone()))
         else {
             return Response::error(404, &HttpError::NotFound, log::Code::NotFound);
@@ -2369,6 +2782,14 @@ fn handle_post_message(
             body: post_req.body,
             thread_root: post_req.thread_root,
             client_msg_id: Some(post_req.client_msg_id),
+            attachments: files
+                .iter()
+                .map(|(name, staged)| NewAttachment {
+                    name: name.clone(),
+                    staged: staged.id().clone(),
+                    origin_ref: None,
+                })
+                .collect(),
         };
         match store.post_message(input, now_ms()) {
             Ok(message) => {
@@ -2385,19 +2806,29 @@ fn handle_post_message(
                 Response::error(409, &HttpError::Conflict, log::Code::Conflict),
                 None,
             ),
+            // 検査で止めた発言は保存しない。AI へ返すのは固定の汎用文だけで、
+            // 分類・パターン・一致位置・元の本文は応答にもログにも入れない。
+            Err(StoreError::ReplyGuardBlocked) => (
+                Response::error(
+                    422,
+                    &HttpError::ReplyGuardBlocked {
+                        message: REPLY_GUARD_AI_REJECTION,
+                    },
+                    log::Code::ReplyGuardBlocked,
+                ),
+                None,
+            ),
             // Unavailable は保存先で確定できなかった投稿。同じ client_msg_id で送り直せる。
             // NotFound は、チャンネルがあるのに workspace が未登録という内部の不整合。
-            // InvalidReference は post_message では起こらない（網羅のための安全側）。
-            Err(
-                StoreError::Unavailable
-                | StoreError::NotFound
-                | StoreError::InvalidReference { .. },
-            ) => (internal_error(), None),
+            Err(StoreError::Unavailable | StoreError::NotFound) => (internal_error(), None),
+            // 使えない一時添付か転送元を指した投稿。一時添付の ID はサーバーがこの要求の中で
+            // 付けるので、いまの入口からは起こらない。
+            Err(StoreError::InvalidReference { .. }) => (bad_request(), None),
         }
     };
     // runner-lite（#329）: 保存が済んでロックを離してからメンションを通知する。
     // runner の LLM 呼び出しがこのロックを長く持つことはない。
-    if let (Some(runner), Some(message)) = (runner, posted) {
+    if let (Some(runner), Some(message)) = (&integrations.runner, posted) {
         let _ = runner.on_message_posted(&message);
     }
     response
@@ -2405,18 +2836,20 @@ fn handle_post_message(
 
 /// メッセージ取得（#327）。`after_seq` より後・`before_seq` より前を seq の
 /// 昇順で最大 `limit` 件返す（ポーリングは `after_seq` で差分だけを取る）。
-/// 数値でないクエリは 400、無いチャンネルは 404。
+/// 数値でないクエリは 400、無いチャンネルは 404。actor がいま読めない添付の参照は除く。
 fn handle_list_channel_messages(
     req: &Request,
     path_channel: &str,
     store: &SharedDataStore,
     logger: &log::Logger,
+    attachments: Option<&attachments::Attachments>,
 ) -> Response {
     let Some(actor) = query_param_decoded(&req.path, "actor").filter(|a| !a.is_empty()) else {
         return bad_request();
     };
     let channel_pid = logger.id(path_channel);
     let actor_pid = logger.id(&actor);
+    let actor_id = MemberId::from(actor.as_str());
     let mut after_seq = None;
     let mut before_seq = None;
     let mut limit = None;
@@ -2442,6 +2875,17 @@ fn handle_list_channel_messages(
     let messages: Vec<_> = store
         .channel_messages_between(&channel_id, after_seq, before_seq)
         .take(limit.unwrap_or(u64::MAX) as usize)
+        .map(|message| {
+            if message.attachments.is_empty() {
+                return Cow::Borrowed(message);
+            }
+            let mut shown = message.clone();
+            shown.attachments.retain(|saved| {
+                attachments
+                    .is_some_and(|a| a.readable(&store, &actor_id, message, &saved.attachment_id))
+            });
+            Cow::Owned(shown)
+        })
         .collect();
     logger.emit(log::Event::MessagesListed {
         channel: channel_pid,
@@ -2461,10 +2905,12 @@ fn reason_phrase(status: u16) -> &'static str {
         408 => "Request Timeout",
         409 => "Conflict",
         413 => "Payload Too Large",
+        415 => "Unsupported Media Type",
         422 => "Unprocessable Entity",
         431 => "Request Header Fields Too Large",
         500 => "Internal Server Error",
         503 => "Service Unavailable",
+        507 => "Insufficient Storage",
         _ => "Unknown",
     }
 }
@@ -2488,7 +2934,20 @@ fn write_response(stream: &mut TcpStream, resp: &Response) {
     }
     head.push_str("Connection: close\r\n\r\n");
     let _ = stream.write_all(head.as_bytes());
-    let _ = stream.write_all(resp.body.as_bytes());
+    // 受け取らない相手に、同時に送る数とメモリを持たせ続けない。
+    let deadline = deadline_at(std::time::Instant::now(), attachments::TRANSFER_DEADLINE);
+    let mut rest = resp.body.as_slice();
+    while !rest.is_empty() {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() || stream.set_write_timeout(Some(left)).is_err() {
+            break;
+        }
+        match stream.write(rest) {
+            Ok(sent) if sent > 0 => rest = &rest[sent..],
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+            _ => break,
+        }
+    }
     let _ = stream.flush();
     // 応答を先に届かせる（Connection: close）。読み捨てはこの後。
     let _ = stream.shutdown(std::net::Shutdown::Write);

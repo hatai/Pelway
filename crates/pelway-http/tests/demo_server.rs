@@ -22,7 +22,8 @@ use pelway_contract::store::{DEMO_CHANNEL_ID, DEMO_WORKSPACE_ID};
 use pelway_contract::task::ActionKind;
 use pelway_db::chat::ChatDb;
 use pelway_http::mail::{
-    ACCOUNT_ENV, ALLOWED_ENV, DATABASE_URL_ENV, ENABLED_ENV, FROM_ENV, LOOPBACK_ENV, TOKEN_ENV,
+    ACCOUNT_ENV, ALLOWED_ENV, DATABASE_URL_ENV, DRAFT_RECIPIENT_ENV, ENABLED_ENV, FROM_ENV,
+    LOOPBACK_ENV, TOKEN_ENV,
 };
 use serde_json::{Value, json};
 use sqlx::migrate::Migrate;
@@ -124,6 +125,7 @@ fn demo_server_command() -> Command {
         // 上書きしないことを確かめる。起動口が読むのは PELWAY_DEMO_BIND_ADDR だけ。
         .env("PELWAY_BIND_ADDR", "127.0.0.1:0")
         .env_remove(pelway_runner::demo::API_KEY_ENV)
+        .env_remove(pelway_runner::demo::MODE_ENV)
         .env_remove("PELWAY_LLM_KEY_ENV")
         .env_remove("PELWAY_LLM_PROVIDER")
         .env_remove("PELWAY_LLM_BASE_URL")
@@ -133,7 +135,8 @@ fn demo_server_command() -> Command {
         .env_remove("PELWAY_LLM_RESPONSE_FORMAT")
         .env_remove("PELWAY_LLM_TIMEOUT_SECS")
         .env_remove("PELWAY_LLM_BASIS")
-        .env_remove(ENABLED_ENV);
+        .env_remove(ENABLED_ENV)
+        .env_remove(DRAFT_RECIPIENT_ENV);
     cmd
 }
 
@@ -258,8 +261,10 @@ fn default_addr_is_fixed_loopback_and_seed_is_served() {
         bodies,
         vec![
             "案件B、顧客から納期延長の相談が来ています",
-            "対応方針を次のミーティングで決めましょう",
-            "了解です。資料を確認しておきます",
+            "B社の受け入れテストの準備が遅れていて、今の納期では確認が終わらないそうです",
+            "開発は予定どおりです。納期を延ばす間も、テスト環境は残せます",
+            "返事は今日のうちにしたいです。案が出たら私が決めます",
+            "了解です。ハルに案を出してもらいます",
         ]
     );
 }
@@ -311,6 +316,34 @@ fn restart_restores_initial_state() {
     assert!(!restarted.contains(&"再起動で消える投稿".to_owned()));
 }
 
+fn server_status(addr: SocketAddr) -> Value {
+    let (status, body) = http(addr, "GET", SERVER_STATUS_PATH, &[], b"");
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).expect("status json")
+}
+
+// #336: キーがあっても台本モードに切り替えられ、状態の API で画面に知らせる。
+// 接続先は、誰も待ち受けていない loopback にする（メンションを送らないので、つなぎもしない）。
+#[test]
+fn script_mode_can_be_chosen_with_a_key_and_is_reported() {
+    let _guard = PROCESS_LOCK.lock().expect("process lock");
+    for (mode, word) in [(Some("script"), "script"), (None, "live")] {
+        let mut cmd = demo_server_command();
+        cmd.env(pelway_runner::demo::API_KEY_ENV, "synthetic-key")
+            .env("PELWAY_LLM_CUSTOM_BASE_URL", "http://127.0.0.1:9");
+        if let Some(mode) = mode {
+            cmd.env(pelway_runner::demo::MODE_ENV, mode);
+        }
+        let server = spawn_command(cmd, Some("127.0.0.1:0"));
+        let expected = format!(" llm={word} ");
+        assert!(server.ready.contains(&expected), "{}", server.ready);
+        assert_eq!(
+            server_status(server.addr),
+            json!({"status": "ready", "llm": word})
+        );
+    }
+}
+
 // 受け入れ条件5: LLM API キーが無くても起動し、メンションには台本の応答が載る。
 #[test]
 fn missing_llm_key_starts_script_mode_and_mention_returns_script() {
@@ -320,6 +353,10 @@ fn missing_llm_key_starts_script_mode_and_mention_returns_script() {
         server.ready.contains("llm=script"),
         "readiness says script mode: {}",
         server.ready
+    );
+    assert_eq!(
+        server_status(server.addr),
+        json!({"status": "ready", "llm": "script"})
     );
 
     let (status, resp) = post_message(
@@ -447,6 +484,27 @@ fn incomplete_mail_settings_fail_startup() {
         assert!(err.contains(name), "{err}");
         assert!(!err.contains("canary-token"), "{err}");
     }
+    // #1730: 下書きの宛先は、送信が有効で、許可リストにあるときだけ使える。
+    const OTHER: &str = "other@example.invalid";
+    let err = run(DRAFT_RECIPIENT_ENV, OTHER);
+    assert!(
+        err.contains(DRAFT_RECIPIENT_ENV) && err.contains(ALLOWED_ENV),
+        "{err}"
+    );
+    assert!(!err.contains("example.invalid"), "{err}");
+    let output = demo_server_command()
+        .stdin(Stdio::null())
+        .env("PELWAY_DEMO_BIND_ADDR", "127.0.0.1:0")
+        .env(DRAFT_RECIPIENT_ENV, OTHER)
+        .output()
+        .expect("run pelway-demo-server");
+    assert!(!output.status.success() && output.stdout.is_empty());
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        err.contains(DRAFT_RECIPIENT_ENV) && err.contains(ENABLED_ENV),
+        "{err}"
+    );
+    assert!(!err.contains("example.invalid"), "{err}");
     let err = run(LOOPBACK_ENV, "192.0.2.1:80");
     assert!(err.contains("PELWAY_MAIL_LOOPBACK_ADDR"), "{err}");
 }
@@ -474,6 +532,7 @@ fn unknown_mail_outcome_is_not_sent_again_after_restart() {
             "card_id": id,
             "card_version": card["card_version"],
             "snapshot_hash": card["snapshot_hash"],
+            "send_route": card["send_route"]["kind"],
             "idempotency_key": key,
         });
         let headers = [
@@ -577,16 +636,20 @@ fn database_is_used_by_one_server_at_a_time() {
     rt.block_on(db.dispose());
 }
 
-// #1529: 本物の送信が有効なとき、AI の下書きから作るカードの送信元はサーバーの送信元になる。
+// #1529、#1730: 本物の送信が有効なとき、台本モードの下書きから作るカードも、サーバーの
+// 送信元から設定した宛先へ送れる。
 #[test]
-fn drafted_card_uses_the_mail_sender() {
+fn drafted_card_is_sent_to_the_configured_recipient() {
     let rt = tokio::runtime::Runtime::new().expect("runtime");
     let Some(db) = rt.block_on(common::TestDb::new()) else {
         eprintln!("skip: PELWAY_DATABASE_URL が未設定（PostgreSQL が必要）");
         return;
     };
+    const TO: &str = "customer@example.invalid";
+    let mock = mail_mock::MailMock::start(mail_mock::Reply::Accept);
     let mut cmd = demo_server_command();
-    enable_mail(&mut cmd, &db.url(), "127.0.0.1:1");
+    enable_mail(&mut cmd, &db.url(), &mock.addr.to_string());
+    cmd.env(DRAFT_RECIPIENT_ENV, TO);
     let server = spawn_command(cmd, Some("127.0.0.1:0"));
     let (status, body) = post_message(server.addr, "cm-sender", "@ハル 納期延長の案を2つ作って");
     assert_eq!(status, 200, "{body}");
@@ -621,6 +684,26 @@ fn drafted_card_uses_the_mail_sender() {
     let card_id = CardId::from(card_id.as_str().expect("card_id"));
     let (_, card) = get_json(server.addr, &card_path(&card_id), "m-yamamoto");
     assert_eq!(card["payload"]["account"], MAIL_FROM, "{card}");
+    assert_eq!(card["payload"]["recipient"], TO, "{card}");
+    let request = json!({
+        "card_id": card_id,
+        "card_version": card["card_version"],
+        "snapshot_hash": card["snapshot_hash"],
+        "send_route": card["send_route"]["kind"],
+        "idempotency_key": "mail-drafted-000001",
+    });
+    let request = request.to_string();
+    let (status, body) = http(
+        server.addr,
+        "POST",
+        &approve_path(&card_id),
+        &headers,
+        request.as_bytes(),
+    );
+    assert_eq!(status, 200, "{body}");
+    let requests = mock.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].1["to"], TO, "{requests:?}");
     drop(server);
     rt.block_on(db.dispose());
 }
@@ -671,6 +754,7 @@ fn restart_keeps_approval_card_with_database() {
         "card_id": id,
         "card_version": edited["card_version"],
         "snapshot_hash": edited["snapshot_hash"],
+        "send_route": "simulated",
         "idempotency_key": "restart-approve-0001",
     });
     post(server.addr, &approve_path(&id), approve);
@@ -736,6 +820,13 @@ fn unsafe_database_starts_safe_mode_with_reason_word_only() {
 
     // どれも 2 つ目の SQL で元に戻る。
     for (reason, damage, repair) in [
+        // 承認台帳の読み込みだけが失敗する。保存部は読み込みに成功し、接続を持っている。
+        (
+            "load_failed",
+            "INSERT INTO approval_cards (workspace_id, card_id, card) \
+             SELECT id, 'broken', '{}' FROM workspaces",
+            "DELETE FROM approval_cards WHERE card_id = 'broken'",
+        ),
         (
             "load_failed",
             "UPDATE workspaces SET created_at = created_at - interval '1000 years'",

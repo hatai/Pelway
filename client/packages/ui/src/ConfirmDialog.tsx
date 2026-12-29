@@ -1,3 +1,4 @@
+/** @jsxImportSource octane */
 import { useEffect, useId, useRef } from "octane";
 import { Button } from "./Button";
 import { pushDialog, topDialog } from "./dialog-stack";

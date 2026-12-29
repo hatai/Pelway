@@ -26,9 +26,9 @@ lockfile = true
 # 試行で不採用になったときは、この 2 つを components と mise.lock から外して戻す。
 # 1.99.1 は rig-core 0.46 の MSRV（1.97.1）を満たす版（ADR 0008、#95）。
 rust = { version = "1.101.0", mr_boxington = true, components = ["rustfmt", "clippy", "llvm-tools", "rust-analyzer", "rust-src"] }
-mr-boxington = "v2.6.0"
+mr-boxington = "v2.6.1"
 hk = "2.19.0"
-fnox = "v1.55.0"
+fnox = "v1.56.0"
 pitchfork = "2.41.0"
 # スペルチェッカ（typos）。git hook（hk.pkl の Builtins.typos ステップ）と
 # hk check --all（verify タスク・CI）で実行する。担当が公式リリースを確認の上でピン。
@@ -37,7 +37,7 @@ typos = "1.53.0"
 # CI（GitHub Actions）の workflow 静的 lint。v3 で jactionlint から arbitre に改名された。
 # 担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/jdx/arbitre/releases/tag/v3.0.0
-arbitre = "v3.1.0"
+arbitre = "v3.2.0"
 # workflow YAML の構造をテストから確かめる YAML parser。actions.lock の照合自体は
 # arbitre が担い、yq は workflow 配線テストだけに使う。担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/mikefarah/yq/releases/tag/v4.54.3
@@ -121,6 +121,8 @@ CARGO_HTTP_MULTIPLEXING = "false"
 CARGO_NET_RETRY = "10"
 # クライアントの E2E の道具（e2e）が、使い方の統計を外へ送らないようにする。
 E2E_TELEMETRY_DISABLED = "1"
+# Storybook の利用状況の送信を止める。.storybook/main.ts の設定は、main.ts を読めずに失敗したときのエラーの送信には効かない。
+STORYBOOK_DISABLE_TELEMETRY = "1"
 
 # ---- 日常タスク（mise run <タスク名>） ----
 
@@ -155,7 +157,7 @@ run = "scripts/test-db"
 # --jobs はマシンに応じて調整（cargo-mutants の設定ファイルに jobs キーは
 # 無いためタスク側に書く。既定は直列の 1）。
 [tasks.mutants]
-description = "ミューテーションテスト全体（#437）。対象は .cargo/mutants.toml の examine_globs（pelway-contract と承認ポリシー）"
+description = "ミューテーションテスト全体（#437）。対象は .cargo/mutants.toml の examine_globs（pelway-contract）"
 run = "env -u PELWAY_LLM_API_KEY cargo mutants --jobs 4"
 
 [tasks."mutants:diff"]
@@ -257,7 +259,7 @@ description = "cargo-deny で依存クレートを検査（RustSec 脆弱性・y
 run = "bun scripts/deny-check.ts"
 
 [tasks.ael-check]
-description = "AEL で crate の境界を検査し（仕様は .ael/）、開発用に留める依存を Cargo.toml で確かめる。コミットしていない仕様の変更は、承認を得たあと PELWAY_AEL_SPEC_APPROVED=1 を付けて通す"
+description = "AEL で crate の境界を検査し（仕様は .ael/）、AEL が見ない依存の区分と extern crate の別名を確かめる。コミットしていない仕様の変更は、承認を得たあと PELWAY_AEL_SPEC_APPROVED=1 を付けて通す"
 run = ["bun scripts/ael-check.ts", "bun scripts/crate-deps-check.ts"]
 
 [tasks.pr-size]
@@ -341,7 +343,7 @@ description = "開発環境の確認（既定は差分ベースで必要な検�
 # 既定では scripts/verify-plan.ts --run が差分を判定し、必要な検査だけを実行する（未分類・共通設定・
 # 差分なし・ベース解決不可は fail-closed で 3 グループと ael-check の全体を実行）。
 # --all で全体実行、--dry-run で対象確認のみ。
-# CI は常に verify-lint / verify-test / verify-static の 3 グループと ael-check を実行する。
+# CI のジョブの分け方と、skip されることがあるジョブは docs/dev-environment.md の「CI（GitHub Actions）」にある。
 # ローカルの verify は開発者向けの確認であり、push の関門ではない（#1272。
 # CI の verify が唯一の関門）。
 run = "bun scripts/verify-plan.ts --run"
@@ -399,6 +401,12 @@ run = [
   "bun scripts/perf.ts measure",
 ]
 
+[tasks."client:storybook"]
+description = "UI 部品のカタログ（Storybook）を開く。サーバーも Electron も要らない"
+depends = ["client:bootstrap"]
+dir = "{{config_root}}/client/packages/ui"
+run = "node node_modules/storybook/dist/bin/dispatcher.js dev --port 6006 --no-version-updates"
+
 # TypeScript の未導入の厳格化オプションのエラー件数を、type-ratchet-baseline.json 以下に縛る。
 [tasks."client:type-ratchet"]
 description = "client/ の TypeScript 厳格化オプションの型エラーラチェット"
@@ -421,10 +429,10 @@ dir = "{{config_root}}/client"
 usage = 'arg "<option>" help="追加する TypeScript compiler option"'
 run = 'node scripts/type-ratchet.ts --add="${usage_option?}"'
 
-# 整形・lint・文言検査・UI の基盤の検査・未使用コードの検査・型検査・試験。verify-static（CI の static ジョブ）から回す。
+# 整形・lint・文言検査・UI の基盤の検査・未使用コードの検査・型検査・試験・Storybook のビルド。verify-static（CI の static ジョブ）から回す。
 # 試験は electron を起動しないので、Electron の本体は取ってこない。
 [tasks."client:verify"]
-description = "client/ の整形・lint（bun lint）・型検査・文言検査・UI の基盤の検査・未使用コードの検査（knip）・試験"
+description = "client/ の整形・lint（bun lint）・型検査・文言検査・UI の基盤の検査・未使用コードの検査（knip）・試験・Storybook のビルド"
 depends = ["client:type-ratchet"]
 dir = "{{config_root}}/client"
 run = [
@@ -436,6 +444,7 @@ run = [
   "node node_modules/knip/bin/knip.js",
   "bun check",
   "bun test --reporter=junit --reporter-outfile junit.xml --retry=0",
+  "cd packages/ui && node node_modules/storybook/dist/bin/dispatcher.js build --quiet --output-dir ../../out/storybook",
 ]
 
 # Electron とブラウザを起動するので、mise run verify には入れない。CI では client-e2e.yml が回す。
@@ -444,9 +453,20 @@ description = "ビルドしたクライアントを Electron とブラウザで�
 depends = ["client:bootstrap"]
 run = "scripts/client-e2e"
 
+# 書体は固定した版を使い、OS は Linux に限る。ブラウザを起動するので、mise run verify には入れない。CI では client-e2e.yml が回す。
+[tasks."client:vrt"]
+description = "Storybook の全ストーリーを撮り、コミットした基準の画像と比べる（-- -u で基準を撮り直す。Linux だけ）"
+depends = ["client:bootstrap"]
+dir = "{{config_root}}/client/packages/ui"
+usage = 'arg "[args]" var=#true help="e2e run に渡す引数"'
+run = [
+  "node node_modules/storybook/dist/bin/dispatcher.js build --quiet --output-dir ../../out/storybook",
+  "FONTCONFIG_FILE=$PWD/vrt/fonts.conf node node_modules/e2e/dist/cli/bin.js run ${usage_args:-}",
+]
+
 # ブラウザの本体は client:e2e が無ければ取ってくるが、Linux で要る OS のライブラリはこのタスクでしか入らない。
 [tasks."client:e2e-browsers"]
-description = "client:e2e が使うブラウザと、Linux で要る OS のライブラリ（sudo）を入れる"
+description = "client:e2e と client:vrt が使うブラウザと、Linux で要る OS のライブラリ（sudo）を入れる"
 depends = ["client:bootstrap"]
 dir = "{{config_root}}/client/apps/desktop"
 usage = 'arg "<browser>" var=#true help="chromium・firefox・webkit"'

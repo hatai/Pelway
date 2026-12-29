@@ -11,11 +11,11 @@ hatai が、デスクトップアプリを Electron にすると決めた。画�
 ## 決定
 
 - デスクトップアプリは Electron で作る。画面は Web UI（TypeScript）で作り、ブラウザ版とデスクトップアプリで同じ画面のコードを使う。
-- Web UI は Octane で作る。React も UI ライブラリ（shadcn・Radix・Kobalte など）も使わず、UI 部品は自前で実装する。
+- Web UI は Octane で作る。React も UI ライブラリ（shadcn・Radix・Kobalte など）も使わず、UI 部品は自前で実装する。例外は開発用の部品のカタログ（Storybook）だけで、Octane の公式の例に合わせて、ストーリーを React で描く（#767）。製品のコードと配布物には React を入れない。
 - Windows・macOS・Linux の 3 つの OS に配る。
 - Electron は外枠（窓、メニュー、OS との連携、資格情報の保存）だけを担い、業務のロジックや承認の判定は持たない。承認の確定はこれまでどおりオンラインの server だけで行う（[04](../technical/v0.7/body/04-data-api-realtime.md)）。
 - サーバー側（server: axum、runner、gateway、DB 層）と `pelway-contract` の契約は変えない。
-- 切り替えの時期：D1（友人デモ通し）から Electron で作る。`client/` の土台（ディレクトリ、道具の設定、最小の窓、検査）は既にある。Electron 版の画面・サーバーとの通信・E2E はまだ完成していないので、D1 に向けた実装 Issue で完成させる。Slint の `pelway-client-ui` は凍結し、新しい機能は足さず、D1 の中で #766 の順で消す。D3（社内で毎日使える最小版）も Electron で出す。
+- 切り替えの時期：D1（友人デモ通し）から Electron で作る。`client/` の土台（ディレクトリ、道具の設定、最小の窓、検査）は既にある。Electron 版の画面・サーバーとの通信・E2E はまだ完成していないので、D1 に向けた実装 Issue で完成させる。Slint の版は残さない。D3（社内で毎日使える最小版）も Electron で出す。
 
 ## 検討した案
 
@@ -33,20 +33,20 @@ hatai が、デスクトップアプリを Electron にすると決めた。画�
 | Rustベースのネイティブ、非WebViewを既定 | [02](../technical/v0.7/body/02-stack-comparison.md) 冒頭と「Discordの事例」の「Rust・非WebViewはユーザー要件として維持」 | Electron（Chromium 同梱）。日本語入力・読み上げ（NVDA/VoiceOver/Orca）・文字選択はブラウザの機能を使い、3 つの OS の実機で確かめる。v0.7 [05](../technical/v0.7/body/05-local-dev.md) の「headless試験だけでIME/読み上げ合格にしない」は残す |
 | ネイティブの初期メモリ目標 300MiB 以下（仮置き） | [07](../technical/v0.7/body/07-performance-plan.md) | ひとまず 800MiB 以下。対象は Electron の main・renderer・GPU・utility の子プロセスを含めたプロセス木の合計（コンテナ・DB・LLM は含まない）。OS ごとの測り方は 07 の「GUIメモリ」の行のまま |
 
-## 共通核（pelway-client-core）
+## 共通核（client/packages/core）
 
-TypeScript に移す。WASM にはしない（v0.7 A2 の「状態と同期はRust/WASM」を置き換える）。置き場所は `client/packages/core/` で、Rust 版は TypeScript 版（#752）のマージ後に #827 で消す。進み具合の評価は #723 のコメント（`adr-0014-research`）にある。
+TypeScript で書く。WASM にはしない（v0.7 A2 の「状態と同期はRust/WASM」を置き換える）。Rust 版は残さない。進み具合の評価は #723 のコメント（`adr-0014-research`）にある。
 
 契約の型の正本は `crates/pelway-contract` のままにし、TS の型は ts-rs で書き出す（[slint-tauri-client-measurements.md](../research/slint-tauri-client-measurements.md) 7 節）。
 
 ## Web UI のフレームワーク
 
-Octane（[octanejs/octane](https://github.com/octanejs/octane)。MIT。React の書き方をコンパイルする方式。[oss-platform-and-client.md](../research/oss-platform-and-client.md) 6.5 節、[08](../technical/v0.7/body/08-decisions-open.md) の A2 の行）を使い、版は完全に固定する。React も UI ライブラリも使わない。UI 部品（ボタン、入力欄、一覧、ダイアログ、メニュー、トーストなど）は自前で作る。08 の「A2 の Web UI（Octane）で実装時に決める事項」のうち、「React の併用」は「使わない」で決まり。ビルド基盤（Vite。electron-vite の中で使う）とテスト（`@octanejs/testing-library`）は「運用の仕組み」の「決定」に書いた。それ以外は、その事項に初めて触れる Issue で決める。
+Octane（[octanejs/octane](https://github.com/octanejs/octane)。MIT。React の書き方をコンパイルする方式。[oss-platform-and-client.md](../research/oss-platform-and-client.md) 6.5 節、[08](../technical/v0.7/body/08-decisions-open.md) の A2 の行）を使い、版は完全に固定する。React も UI ライブラリも使わない。例外は「決定」に書いたカタログ（Storybook）だけ。UI 部品（ボタン、入力欄、一覧、ダイアログ、メニュー、トーストなど）は自前で作る。08 の「A2 の Web UI（Octane）で実装時に決める事項」のうち、「React の併用」は「使わない」で決まり。ビルド基盤（Vite。electron-vite の中で使う）とテスト（`@octanejs/testing-library`）は「運用の仕組み」の「決定」に書いた。それ以外は、その事項に初めて触れる Issue で決める。
 
 自前の UI 部品にすると、次の作業を自分たちで持つ。決定は変えず、工数の見込みに入れる。
 
 - アクセシビリティ：ダイアログのフォーカスの閉じ込めと戻し、メニューと一覧の矢印キー操作、`aria-*` の付け方。部品ごとに NVDA・VoiceOver・Orca での確認が要る。
-- IME：入力欄とメンション候補で、変換中の Enter・Esc を扱う（QA-APR-01・QA-MEN-01。今は `pelway-client-core` の `on_key`）。`compositionstart`／`compositionend` と `isComposing` の扱いを、3 つの OS の差を含めて試す。
+- IME：入力欄とメンション候補で、変換中の Enter・Esc を扱う（QA-APR-01・QA-MEN-01。`client/packages/core/` の `on_key`）。`compositionstart`／`compositionend` と `isComposing` の扱いを、3 つの OS の差を含めて試す。
 - 仮想スクロール：会話の一覧は行ごとに高さが違う。可変高の仮想リスト（高さの測り直し、下端への追従、上への読み足し）を自前で作るか、Octane の移植版（`@octanejs/tanstack-virtual` など）を使うかは、D3 で決める。D1 は件数が少ないので、仮想スクロールを入れず素の一覧にする（#820）。
 - 発言の書式の表示：Markdown の変換、対応する書式、リンクの検査、使う部品は [ADR 0020](0020-chat-markdown-rendering.md) で決めた。
 - テーマとトークン：4 つのテーマとデザイントークン（`docs/design-system/tokens/pelway.tokens.json`）を CSS 変数に落とす仕組み。
@@ -62,8 +62,6 @@ Cargo.toml              Rust のワークスペース（crates/*。変えない�
 crates/
   pelway-contract/      契約の型の正本。ts-rs で TS の型を書き出す（feature を足す）
   pelway-http/ ほか      サーバー側（変えない）
-  pelway-client-ui/     Slint。D1 の中で #826 で廃止
-  pelway-client-core/   Slint 用の核。#752 の TypeScript 版のマージ後に #827 で廃止（TS 版は client/packages/core）
 client/                 Web と Electron（Node。版は mise で固定）
   package.json          workspaces（apps/*・packages/*）
   apps/
@@ -74,18 +72,17 @@ client/                 Web と Electron（Node。版は mise で固定）
     web/                ブラウザ版（同じ部品を使う。`client/apps/web` は今は作らない。作る時期は別に決める）
   packages/
     contracts/          pelway-contract から書き出した TS の型（生成物）と、IPC のチャンネルの一覧と送り受けの型
-    core/               pelway-client-core を TS に移したもの（承認カードの状態機械、判断待ちの盤、on_key）。DOM も Electron も使わない
+    core/               共通核（承認カードの状態機械、判断待ちの盤、on_key）。DOM も Electron も使わない
     ui/                 自前の UI 部品（基本の部品は src/、機能ごとの部品は src/features/<domain>/）。preload の API も main も呼ばず、props と callback で受ける
     tokens/             docs/design-system/tokens/pelway.tokens.json から CSS 変数を作る
     i18n/               画面の文言（ja・en）
     user-errors/        エラーを種類に分け、文のキーと参照番号に変える
 ```
 
-- workflow の Slint のビルド用 `libfontconfig1-dev` は、#825・#826・#827 の後の #828 で外す。
 - 型の流れ：`crates/pelway-contract` が正本。ts-rs で `client/packages/contracts/src/generated/` に書き出し、`.gitattributes` で `linguist-generated` を付ける。CI で書き出し直し、差分が無いことを確かめる。
 - IPC：チャンネルの一覧と送り受けの型は `packages/contracts` の 1 か所で宣言する。main はドメインごとのファイルで受け、引数を解読する前に送り元を確かめる。チャンネルを足すときは、宣言・main・preload・画面の模擬を同じ変更で直す。チャンネルを使う画面を別の変更（分割した PR など）に分けるときは、画面とその模擬はチャンネルを使い始める側で足す。
 - `@octanejs/electron`：画面の側のフック（`useInvoke`・`useIpcEvent` など）と、試験用の模擬（`installElectronBridge`）だけを使う。preload と main は自前で書く。preload は、このパッケージのフックが読む形の橋（`invoke`/`on`）を出すが、通すのは `packages/contracts` で宣言したチャンネルだけにする。`registerOctaneElectronMain` と `exposeOctaneElectron` は使わず、組み込みの `octane:*` のチャンネル（`shell.openExternal`・クリップボードなどを確認なしで呼べる）を登録しない。
-- client-core：`client/packages/core/` に置き、Rust の試験（`crates/pelway-client-core/tests/*.rs`）と同じ振る舞いの試験を `*.test.ts` で持つ。
+- client-core：`client/packages/core/` に置き、振る舞いの試験を `*.test.ts` で持つ。
 - 依存の向き：`apps/desktop/src/renderer` → `packages/ui`・`packages/core`・`packages/contracts`・`packages/i18n`・`packages/user-errors`。`packages/ui` → `packages/tokens`・`packages/i18n`。`packages/core` → `packages/contracts` だけ。`packages/user-errors` → `packages/contracts`・`packages/i18n` だけで、main からも読む。逆向きの import と、renderer から main・preload への import は `bun lint` の規則で止める。規則は `client/bunfig.toml` の `lint.overrides` に置き、`client/scripts/dependency-direction.test.ts` で確かめる。
 
 ## 運用の仕組み
@@ -106,7 +103,7 @@ client/                 Web と Electron（Node。版は mise で固定）
 - **lint と format**：lint は `bun lint`、format は `bun fmt` にする。`bun lint` は npm の `bun` 包み（`bun lint` を持つ canary `1.4.5-canary.20261215.1`。`bun --version` は 1.5.0）を `client/package.json` の devDependency にして lockfile で固定し、`client/scripts/canary-bun.ts` から呼ぶ。安定版の 1.4.5 には `bun lint` が無い。安定版に `bun lint` が入り、npm の `@types/bun` との組で `bun check` が通ることを確かめるまでは安定版へ戻さない。その間、npm の `bun`・`@oven/bun-<OS>`・`@types/bun` は Renovate の自動更新から外す。依存の postinstall は走らせない（`client/bunfig.toml` の `ignoreScripts = true` と、`client/package.json` の `trustedDependencies: []`）。npm の `bun` の postinstall は本体が無いと lockfile で照合せずに取り直すので、使わない。代わりに `client/scripts/canary-bun.ts` が、lockfile の sha512 で照合して入った本体 `@oven/bun-<OS>` を直接起動し、本体が見つからないときと `client/node_modules` の外にあるときは失敗する。`package.json` に同じ名前の script があっても本体の `bun lint` を使うよう `--no-script` を付け、本体が `lint --no-script --help` を通らないときと `package.json` の script へ戻ってきたときは、再帰せずに原因を示して失敗する。Bun は script 本体の起動に失敗しても exit 0 で返ることがある（`posix_spawn` の失敗や spawn 自体の失敗）ため、行頭の `error: Failed to run script lint:` を ANSI の色を除いた写しで検出したときもラッパーが失敗に直す。利用者へ返す stderr はそのままにする。ただし `bun run lint` 側で script 本体の起動に失敗したときは wrapper が始まらず検出できないので、自動検査は package.json の script を介さず `node scripts/canary-bun.ts lint` を直接実行する。`bun fmt` の対象は `client/` の下だけにし、`hk.pkl` の pre-commit で `bun fmt --check`（直さずに検査だけ）を回す。typos は今のまま全体にかける。
 - **型検査**：`bun check` で回す。Octane の JSX の型を `bun check` が扱えないときは、Octane の `octane-tsc` に替える。
 - **単体の試験**：`bun test` で回し、`*.test.ts`・`*.test.tsx` を対象のファイルの隣に置く。Octane の部品は、Octane のコンパイラを `environment: 'client'` で通す bun のプラグインと、happy-dom・`@octanejs/testing-library` で試験する。main の試験では `electron` を読み込まず、対象の関数にセッションや WebContents の代わりの物（試験に要るメソッドだけを持つ物）を渡す（`client/apps/desktop/src/main/security.test.ts`）。
-- **client の検査**：`mise run client:verify` にまとめ、`mise run verify` から呼ぶ。`client:verify` は依存で `client:type-ratchet` を先に回し、`client:type-ratchet` は `client:bootstrap`（`bun install --frozen-lockfile`）に依存する。その後に `bun fmt --check`・`node scripts/canary-bun.ts lint`・`bun scripts/i18n-check.ts`・`bun scripts/ui-text-check.ts`・`bun scripts/ui-foundation-check.ts`・`node node_modules/knip/bin/knip.js`・`bun check`・`bun test --reporter=junit --reporter-outfile junit.xml --retry=0` を回す。
+- **client の検査**：`mise run client:verify` にまとめ、`mise run verify` から呼ぶ。`client:verify` は依存で `client:type-ratchet` を先に回し、`client:type-ratchet` は `client:bootstrap`（`bun install --frozen-lockfile`）に依存する。その後に `bun fmt --check`・`node scripts/canary-bun.ts lint`・`bun scripts/i18n-check.ts`・`bun scripts/ui-text-check.ts`・`bun scripts/ui-foundation-check.ts`・`node node_modules/knip/bin/knip.js`・`bun check`・`bun test --reporter=junit --reporter-outfile junit.xml --retry=0`・Storybook のビルドを回す。
 
 ### 運用の Issue で決める案
 
@@ -156,17 +153,12 @@ Electron 公式の[セキュリティチェックリスト](https://www.electron
 
 - 3 つの OS の配布物は CI の同じ sha から作り、sha256 を一緒に出す（#551 の条件を Electron 向けに書き換えて引き継ぐ）。
 - About から開くサードパーティライセンスの一覧には、Electron・Chromium・Node.js と npm の依存を入れる。画面側に Rust を残さない（共通核は TypeScript に移す）ので、Rust の依存（cargo-about）は含めない。
-- Slint の Royalty-free の条件（AboutSlint の表示）は、Slint を廃止した後は要らない。依存が残る間は `deny.toml` の台帳を維持し、#826 で依存と一緒に外す。
+- Slint の Royalty-free の条件（AboutSlint の表示）は、Slint の依存を #826 で外したので要らない。
 - D1 は署名なしの開発版を `mise run client:dev` で動かす。D1 の配布物は作らない。D3 の配布では最初は署名なしで行い、署名付きの配布物と自動更新を D3 の対象として整える。自動更新は Windows と Linux だけで、配布経路は国内ホストが GitHub Releases を取りに行く形（「運用の仕組み」の「決定」）。署名の選択肢の調査は #723 のコメント（`adr-0014-research`）にある。
 
-## Slint の廃止の時期
+## Slint の廃止
 
-D1 の中で #766 の子 Issue の順に廃止する。それまで `pelway-client-ui`・`deny.toml` の slint の台帳（#229）は今のまま残す。
-
-1. #825 で `dev-client-probe` を消す（#751 のマージの後に着手）
-2. #826 で `pelway-client-ui` を消し、`deny.toml` の slint の台帳とライセンスの例外、`.agents/skills/slint/` を外す（#333・#820 のマージと #754 の後に着手し、#229 を閉じる）
-3. #752 の TypeScript 版がマージされた後、#827 で Rust 版 `pelway-client-core` を消す
-4. #828 で workflow の Slint のビルド用 `libfontconfig1-dev` を外す（workflow の変更なので hatai が扱う）
+Slint の版は残っていない。廃止の経緯は #766 の子 Issue（#825〜#828）にある。
 
 ## 未決
 

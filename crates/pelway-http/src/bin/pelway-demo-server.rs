@@ -14,9 +14,11 @@
 //! - 接続はできてもデータベースを安全に使えないときは、データベースを放し、理由の語だけを
 //!   返す安全モードで動く（ADR 0024）。詳しい理由は標準エラーに出す。
 //! - 承認したメールは疑似送信になる。本物の送信の設定は [`Mailer::from_vars`] で、有効に
-//!   したのに足りない設定があれば起動に失敗する（#1438）。
-//! - LLM 接続設定は [`DemoLlmConfig::from_env`]。キーが無い、または使えない形のときは
-//!   台本モード（[`ScriptGateway`]）で起動し、実提供元には接続しない。
+//!   したのに足りない設定があれば起動に失敗する（#1438）。AI の下書きの宛先を設定で
+//!   決めるときは [`draft_recipient_from_vars`]（#1730）。
+//! - LLM 接続設定は [`DemoLlmConfig::from_env`]。キーが無い、または使えない形のときと、
+//!   `PELWAY_LLM_MODE=script` のときは、台本モード（`pelway_runner::demo::ScriptGateway`）で
+//!   起動し、実提供元には接続しない。どちらで動いているかは `GET /v1/server/status` でも分かる。
 //! - 待ち受けを始めたら標準出力に 1 行だけ出す:
 //!   `pelway-demo-server ready addr=127.0.0.1:<port> pid=<pid> llm=<script|live> store=<memory|postgres> mail=<simulated|loopback|live>`
 //!   安全モードでは `pelway-demo-server safe-mode addr=127.0.0.1:<port> pid=<pid> reason=<理由の語>`
@@ -34,13 +36,13 @@ use pelway_contract::server_status::SafeModeReason;
 use pelway_contract::store::{DEMO_HAL_MEMBER_ID, DataStore};
 use pelway_db::chat::{ChatDb, OpenError};
 use pelway_db::server_lock::ServerLock;
-use pelway_http::mail::{DATABASE_URL_ENV, Mailer};
+use pelway_http::mail::{DATABASE_URL_ENV, Mailer, draft_recipient_from_vars};
 use pelway_http::trace::init_local_tracing;
 use pelway_http::{
     DEMO_SERVER_DEFAULT_BIND_ADDR, SharedDataStore, SharedLedger, serve_safe_mode,
     serve_with_mailer,
 };
-use pelway_runner::demo::{DemoLlmConfig, ScriptGateway};
+use pelway_runner::demo::DemoLlmConfig;
 use pelway_runner::{Runner, RunnerConfig, SIMULATED_ACCOUNT};
 
 /// デモ seed で判断待ちの決定者になる人（山本）。
@@ -190,17 +192,17 @@ fn main() {
         Ok(mailer) => mailer,
         Err(message) => fail(&message),
     };
+    let draft_recipient =
+        match draft_recipient_from_vars(mailer.as_ref(), |name| std::env::var_os(name)) {
+            Ok(to) => to,
+            Err(message) => fail(&message),
+        };
     let mail_mode = mailer.as_ref().map_or("simulated", Mailer::mode);
     let account = mailer
         .as_ref()
         .map_or(SIMULATED_ACCOUNT, Mailer::from_address)
         .to_owned();
     let gateway = config.build_gateway();
-    let llm_mode = if gateway.as_any().is::<ScriptGateway>() {
-        "script"
-    } else {
-        "live"
-    };
     let mut store = DataStore::new_demo_seeded_with_basis(now_ms(), config.llm_basis);
     let mut ledger = ApprovalLedger::new();
     let store_mode = match attach_database_from_env(&mut store, &mut ledger) {
@@ -226,11 +228,13 @@ fn main() {
             llm_basis: config.llm_basis,
             llm_timeout: config.timeout,
             account,
+            draft_recipient,
         },
         Arc::clone(&store),
         Arc::clone(&ledger),
         gateway,
     ));
+    let llm_mode = runner.llm_mode().as_str();
     let server = match serve_with_mailer(addr, ledger, store, Some(runner), mailer) {
         Ok(server) => server,
         Err(err) => fail(&format!("{addr} で待ち受けを始められませんでした: {err}")),

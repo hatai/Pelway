@@ -16,6 +16,7 @@ import {
   originOf,
   secureWebPreferences,
 } from "./security";
+import { WINDOW_SIZE } from "./window-size";
 
 // 開発版では electron-vite の開発サーバーが画面を出す。
 const devServerUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL;
@@ -36,8 +37,9 @@ app.on("web-contents-created", (_event, contents) => hardenWebContents(contents,
 
 function createWindow(): void {
   const window = new BrowserWindow({
-    width: 1024,
-    height: 720,
+    ...WINDOW_SIZE,
+    // 枠を除いた大きさにしないと、3 列が並ぶ幅に足りなくなる。
+    useContentSize: true,
     webPreferences: secureWebPreferences(join(import.meta.dirname, "../preload/index.cjs")),
   });
   void window.loadURL(devServerUrl ?? `${APP_ORIGIN}/index.html`);

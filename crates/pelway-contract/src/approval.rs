@@ -6,10 +6,10 @@
 //! | method/path | 入力 | 動作 |
 //! |---|---|---|
 //! | `POST /v1/approvals/{card_id}/comments` | [`SaveCommentRequest`] | コメントを保存するだけ。状態・`card_version`・`snapshot_hash` のいずれも変えず、送信しない。現在の `snapshot_hash` を返す。送信承認待ちでないカードには 409 `not_awaiting_approval` |
-//! | `POST /v1/approvals/{card_id}/approve` | [`ApproveRequest`] | 版・snapshot・冪等キーを検査し、送信を 1 回だけ行う。既定は疑似送信 |
+//! | `POST /v1/approvals/{card_id}/approve` | [`ApproveRequest`] | 版・snapshot・送り方・冪等キーを検査し、送信を 1 回だけ行う。既定は疑似送信 |
 //! | `POST /v1/approvals/{card_id}/revise` | [`ReviseRequest`] | 「直す」。本文だけを差し替えて版を上げる。前の版への承認は通らなくなり、状態は送信承認待ちのまま。送信しない |
 //! | `POST /v1/approvals/{card_id}/outcome` | [`ConfirmOutcomeRequest`] | 結果不明の送信を、承認者が「送信済み」か「未送信」に確定する。送信しない |
-//! | `GET /v1/approvals/{card_id}?actor={member_id}` | なし | 現在のカード（[`ApprovalCard`]）を返す。承認と改訂に使う版と `snapshot_hash` はここで読む |
+//! | `GET /v1/approvals/{card_id}?actor={member_id}` | なし | 現在のカードと、承認したときの送り方（[`ApprovalCardDetail`]）を返す。承認と改訂に使う版と `snapshot_hash` はここで読む |
 //!
 //! # UI とサーバーの役割分担
 //!
@@ -21,7 +21,7 @@
 //!
 //! 1. `approve` が呼ばれない限り、何も送らない（コメント保存は送信状態へ移さない）。
 //! 2. `approve` は `card_id`・`card_version`・`snapshot_hash` がすべて現在のカードと
-//!    一致したときだけ受け付ける。`snapshot_hash` は正規化した payload
+//!    一致し、`send_route` が今の送り方と同じときだけ受け付ける。`snapshot_hash` は正規化した payload
 //!    （[`crate::snapshot::ActionPayload`]）から計算し、コメント保存では変わらない
 //!    （#87）。変わるのは payload 改訂のときだけで、そのときは版も上がる。
 //! 3. 冪等キーは送信前に「処理中」として (`card_id`, `card_version`, `snapshot_hash`) に
@@ -137,6 +137,10 @@ pub const OUTCOME_PATH: &str = "/v1/approvals/{card_id}/outcome";
 /// カードを読む API のパス。
 pub const CARD_PATH: &str = "/v1/approvals/{card_id}";
 
+/// チャンネルにある承認カードの ID の一覧（`GET`。応答は `Vec<CardId>`）。判断待ち一覧
+/// （[`crate::inbox`]）と違い、見る人とカードの状態では絞らない。
+pub const CHANNEL_APPROVALS_PATH: &str = "/v1/channels/{channel_id}/approvals";
+
 /// [`COMMENTS_PATH`] の `{card_id}` を差し替えて、要求に使う実際の経路を作る。
 /// サーバー（`pelway-http`）の経路判定もテストもこの関数で経路を作り、
 /// 文字列リテラルで書き写さない（定数と経路の一致を構造的に保つ）。
@@ -161,6 +165,12 @@ pub fn revise_path(card_id: &CardId) -> String {
 #[must_use]
 pub fn outcome_path(card_id: &CardId) -> String {
     OUTCOME_PATH.replace("{card_id}", card_id.as_str())
+}
+
+/// [`CHANNEL_APPROVALS_PATH`] の `{channel_id}` を差し替えて、要求に使う実際の経路を作る。
+#[must_use]
+pub fn channel_approvals_path(channel_id: &ChannelId) -> String {
+    CHANNEL_APPROVALS_PATH.replace("{channel_id}", channel_id.as_str())
 }
 
 /// [`CARD_PATH`] の `{card_id}` を差し替えて、要求に使う実際の経路を作る。
@@ -277,6 +287,52 @@ pub struct ApprovalCard {
     pub send_attempts: Vec<SendAttempt>,
 }
 
+/// 今このカードを承認したときの送り方。サーバーの設定で決まり、カードには保存しない。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "serde", serde(tag = "kind", rename_all = "snake_case"))]
+pub enum SendRoute {
+    /// 疑似送信。何も送らない。
+    Simulated,
+    /// 本物と同じ手順で、手元の模擬サーバーへ送る。
+    Loopback { from: String },
+    /// 本物の提供元へ送る。
+    Live { from: String },
+}
+
+impl SendRoute {
+    #[must_use]
+    pub fn kind(&self) -> SendRouteKind {
+        match self {
+            Self::Simulated => SendRouteKind::Simulated,
+            Self::Loopback { .. } => SendRouteKind::Loopback,
+            Self::Live { .. } => SendRouteKind::Live,
+        }
+    }
+}
+
+/// [`SendRoute`] の種類。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum SendRouteKind {
+    Simulated,
+    Loopback,
+    Live,
+}
+
+/// `GET /v1/approvals/{card_id}` の応答。カードの各欄と同じ階層に `send_route` を足す。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct ApprovalCardDetail {
+    #[cfg_attr(feature = "serde", serde(flatten))]
+    pub card: ApprovalCard,
+    pub send_route: SendRoute,
+}
+
 /// 外部への送信 1 回の記録。提供元へ要求を出す前に作り、結果と人の確定を足していく。
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
@@ -374,7 +430,7 @@ pub struct CommentSaved {
     pub state: TaskState,
 }
 
-/// `POST /v1/approvals/{card_id}/approve` の入力。4 項目すべて必須。
+/// `POST /v1/approvals/{card_id}/approve` の入力。すべての欄が必須。
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -385,6 +441,8 @@ pub struct ApproveRequest {
     pub card_version: u64,
     /// 承認者が画面で見ていた snapshot の hash。現在の値と違えば 409。
     pub snapshot_hash: String,
+    /// 承認者が画面で見ていた送り方。サーバーの今の送り方と違えば 409。
+    pub send_route: SendRouteKind,
     pub idempotency_key: IdempotencyKey,
 }
 
@@ -441,6 +499,9 @@ pub enum ApproveError {
     /// 画面の snapshot が古い（payload 改訂のあと）。読み直してから承認し直す。
     #[error("snapshot hash does not match the current payload")]
     SnapshotMismatch,
+    /// 画面で見ていた送り方が、サーバーの今の送り方と違う。読み直してから承認し直す。
+    #[error("send route differs from the one the approver saw")]
+    SendRouteMismatch,
     /// 送信承認待ちではない（承認済み・送信済み・止まっている等）。
     #[error("approval card is not awaiting approval (state: {state:?})")]
     NotAwaitingApproval { state: TaskState },
@@ -494,6 +555,7 @@ impl ApproveError {
             Self::VersionConflict { .. }
             | Self::Expired
             | Self::SnapshotMismatch
+            | Self::SendRouteMismatch
             | Self::NotAwaitingApproval { .. }
             | Self::ApprovalInProgress => 409,
         }

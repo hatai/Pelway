@@ -125,6 +125,7 @@ fn approval(ledger: &ApprovalLedger, key: &str) -> ApproveRequest {
         card_id: CARD.into(),
         card_version: card(ledger).card_version,
         snapshot_hash: card(ledger).snapshot_hash.clone(),
+        send_route: pelway_contract::approval::SendRouteKind::Simulated,
         idempotency_key: IdempotencyKey::new(format!("persist-key-{key}-0000")).expect("key"),
     }
 }
@@ -227,6 +228,7 @@ fn ids_continue_after_restart() {
             card_id: id.into(),
             card_version: card.card_version,
             snapshot_hash: card.snapshot_hash.clone(),
+            send_route: pelway_contract::approval::SendRouteKind::Simulated,
             idempotency_key: IdempotencyKey::new(format!("persist-{id}-0000000")).expect("key"),
         };
         ledger.approve(req, &APPROVER.into()).expect("承認できる")

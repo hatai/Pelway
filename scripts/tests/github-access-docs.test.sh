@@ -84,6 +84,23 @@ check review_pr_external_participants .agents/skills/review-pr/references/basis.
 check codex_review_request .agents/skills/implement-issue/references/review.md \
   '`runtimeMode: "auto"`' \
   'git fetch origin main <PR のブランチ>'
+# 委託元は Issue と PR のコメントの決定を確かめて渡す（Issue #1621）。
+check codex_review_decision_sources .agents/skills/implement-issue/references/review.md \
+  'Issue と PR のコメントにある決定' \
+  '「PR のコメントの決定」' \
+  '「Issue の読み方」'
+check codex_review_decision_makers_rfa .agents/skills/implement-issue/references/review.md \
+  '`[decision_makers]`' \
+  '`ready-for-agent`' \
+  '指示に書く' \
+  '`決定のコメント:` の行は「なし」と書く' \
+  '両方は要らない'
+check basis_pr_decision_command .agents/skills/review-pr/references/basis.md \
+  '## PR のコメントの決定' \
+  'repos/hatai/Pelway/issues/<PR 番号>/comments' \
+  '.user.login == "hatai" and .created_at == .updated_at' \
+  '確かめたものとして扱い' \
+  '確かめの結果が渡されていなければ'
 check codex_review_fallback .agents/skills/review-pr/SKILL.md \
   '`pull_request_read`' \
   '`read_issue`' \

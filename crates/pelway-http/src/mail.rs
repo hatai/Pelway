@@ -11,11 +11,14 @@ use std::net::SocketAddr;
 use std::sync::MutexGuard;
 use std::time::Duration;
 
-use pelway_contract::approval::{ApproveError, ApproveOutcome, ApproveRequest, SendResult};
+use pelway_contract::approval::{
+    ApprovalCard, ApproveError, ApproveOutcome, ApproveRequest, SendResult, SendRoute,
+};
 use pelway_contract::ids::{MemberId, OperationId};
 use pelway_contract::ledger::{ApprovalLedger, BeginApproval};
 use pelway_contract::member::MemberKind;
 use pelway_contract::snapshot::ActionPayload;
+use pelway_contract::task::ActionKind;
 use pelway_mail::{ConfigError, Mail, MailClient, NotSentReason, SendOutcome, UnknownReason};
 use tokio::runtime::{Builder, Runtime};
 
@@ -31,6 +34,8 @@ pub const ACCOUNT_ENV: &str = "PELWAY_MAIL_ACCOUNT_ID";
 pub const FROM_ENV: &str = "PELWAY_MAIL_FROM";
 /// 送ってよい宛先。カンマ区切り。
 pub const ALLOWED_ENV: &str = "PELWAY_MAIL_ALLOWED_RECIPIENTS";
+/// AI の下書きの宛先にするアドレス。許可リストに要る。
+pub const DRAFT_RECIPIENT_ENV: &str = "PELWAY_MAIL_DRAFT_RECIPIENT";
 /// 模擬サーバーの `127.0.0.1:<port>`。あれば、本物の提供元の代わりにここへ送る。
 /// 空の値はエラーにする。
 pub const LOOPBACK_ENV: &str = "PELWAY_MAIL_LOOPBACK_ADDR";
@@ -94,21 +99,22 @@ impl Mailer {
         }
     }
 
+    fn route(&self) -> SendRoute {
+        let from = self.from.clone();
+        if self.client.is_loopback() {
+            SendRoute::Loopback { from }
+        } else {
+            SendRoute::Live { from }
+        }
+    }
+
     /// 変数から組み立てる。無効なら `None`。`get` で変数を読む。
     ///
     /// # Errors
     /// 有効なのに、足りない設定か使えない値があるとき。保存先が無い場合も含む。再起動の
     /// 後に同じ承認で 2 回送らないためには、開始の記録が残っている必要があるため。
     pub fn from_vars(get: impl Fn(&str) -> Option<OsString>) -> Result<Option<Self>, String> {
-        let get = |name: &str| {
-            get(name)
-                .map(|v| {
-                    v.into_string()
-                        .map_err(|_| format!("{name} が UTF-8 ではありません"))
-                })
-                .transpose()
-        };
-        let var = |name: &str| Ok::<_, String>(get(name)?.filter(|v| !v.trim().is_empty()));
+        let var = |name: &str| non_blank_var(&get, name);
         match var(ENABLED_ENV)?.as_deref() {
             None | Some("false") => return Ok(None),
             Some("true") => {}
@@ -131,7 +137,7 @@ impl Mailer {
             .filter(|a| !a.is_empty())
             .collect();
         // 空でも未設定とみなさない。模擬サーバーのつもりで、本物へ送ることになるため。
-        let loopback = get(LOOPBACK_ENV)?;
+        let loopback = utf8_var(&get, LOOPBACK_ENV)?;
         let client = match &loopback {
             Some(addr) => {
                 let addr: SocketAddr = addr.parse().map_err(|_| {
@@ -176,6 +182,62 @@ impl Mailer {
     }
 }
 
+/// AI の下書きの宛先を変数から読む。未設定なら `None`。`get` で変数を読む。
+///
+/// # Errors
+/// 送信が無効のとき（送れるつもりで疑似送信になるのを防ぐ）と、許可リストに無いとき。
+pub fn draft_recipient_from_vars(
+    mailer: Option<&Mailer>,
+    get: impl Fn(&str) -> Option<OsString>,
+) -> Result<Option<String>, String> {
+    let Some(to) = non_blank_var(&get, DRAFT_RECIPIENT_ENV)? else {
+        return Ok(None);
+    };
+    let to = to.trim();
+    let Some(mailer) = mailer else {
+        return Err(format!(
+            "{DRAFT_RECIPIENT_ENV} は {ENABLED_ENV}=true のときだけ使えます"
+        ));
+    };
+    if !normalize_address(to).is_some_and(|to| mailer.allowed.contains(&to)) {
+        return Err(format!(
+            "{DRAFT_RECIPIENT_ENV} の宛先が {ALLOWED_ENV} にありません"
+        ));
+    }
+    Ok(Some(to.to_owned()))
+}
+
+fn utf8_var(get: &impl Fn(&str) -> Option<OsString>, name: &str) -> Result<Option<String>, String> {
+    get(name)
+        .map(|v| {
+            v.into_string()
+                .map_err(|_| format!("{name} が UTF-8 ではありません"))
+        })
+        .transpose()
+}
+
+/// 空白だけの値は未設定とみなす。
+fn non_blank_var(
+    get: &impl Fn(&str) -> Option<OsString>,
+    name: &str,
+) -> Result<Option<String>, String> {
+    Ok(utf8_var(get, name)?.filter(|v| !v.trim().is_empty()))
+}
+
+/// このカードを承認したときに使う送信の部品。メールとして送るのは顧客への送信だけで、
+/// ほかの操作は疑似送信のまま（`None`）。
+pub(crate) fn mailer_for<'a>(
+    mailer: Option<&'a Mailer>,
+    card: &ApprovalCard,
+) -> Option<&'a Mailer> {
+    mailer.filter(|_| card.payload.action_kind == ActionKind::CustomerSend)
+}
+
+/// このカードを承認したときの送り方。
+pub(crate) fn send_route(mailer: Option<&Mailer>, card: &ApprovalCard) -> SendRoute {
+    mailer_for(mailer, card).map_or(SendRoute::Simulated, Mailer::route)
+}
+
 /// 承認の結果と、この要求で送信したときの結果の種類。
 pub(crate) type Approved = (ApproveOutcome, Option<SendOutcome>);
 
@@ -197,6 +259,7 @@ pub(crate) fn approve_and_send(
     let checked = match ledger.card(&req.card_id) {
         _ if kind != MemberKind::Human => Err(ApproveError::NotHuman),
         None => Err(ApproveError::CardNotFound),
+        _ if req.send_route != mailer.route().kind() => Err(ApproveError::SendRouteMismatch),
         Some(card) if card.deadline.is_some_and(|d| d <= now) => Err(ApproveError::Expired),
         Some(card) => mailer.check(&card.payload),
     }

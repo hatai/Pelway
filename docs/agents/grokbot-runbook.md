@@ -65,7 +65,7 @@ Issue・PR のコメントは、書き込み権限のある人と bot の分だ�
 1. **Done**: Issue が閉じられている。閉じられた Issue の経緯をタイムライン（closed イベントと直前のステータス変更の主体、同時刻の PR マージ）で分類し、主 PR のマージに伴うものと人間・指揮役が直接閉じたものと人間が Done へ動かして自動で閉じたものを「意図したクローズ」、それ以外（組み込みのステータス連動、非主 PR のマージに伴うもの）を「復旧対象」として補助記録に残す。復旧対象であり、かつ完了条件を満たすマージが無く、証跡不明・記録欠損の確認待ちにも当たらない場合だけ、巡回が再オープンし、ステータスをクローズ直前の確定状態（前回ステータス）に戻してから導出値に補正する。前回ステータスが無い場合は Backlog に戻して確認待ちにする。完了条件: 実装 Issue は記録された主 PR のマージ、調査 Issue は記録された報告 PR のマージ
 2. **Needs human**: `needs-human` が付いている。付ける主体はその時点のステータスを「戻り先」として補助記録に残す。外れたら、再開待ちの印がある場合は再開待ち（Todo 固定）に戻し、それ以外は戻り先に戻して再計算する
 3. **停止・再開待ち**（巡回の先頭で、導出より前に判定する）: 前回が作業系ステータス（Todo、Working、In review、Changes requested、Ready to merge、Needs human）で今回 Backlog にあり `agent:working` が付いている場合は停止処理に入る。変更履歴で、前回巡回以降の人間のステータス変更のうち最後のものが Backlog への変更の場合も、現在の値が自動変更で変わっていても停止として検知する。人間の操作の識別は主体では行わず、指揮役が自分のステータス変更をすべて補助記録の変更ログに残し、照合できる変更を指揮役の操作として除外する（照合できない変更は人間の操作として扱う）。作業状態の印が「再開待ち」のカードは Todo に固定する（`needs-human` が付いている間は 2 を優先し、印は残す）
-4. **Changes requested**: 未対応の差し戻しがある。レビューのコメント（`<!-- ai-review … -->`）で「この PR で直す」が 1 件以上あるものは、主 PR だけが対象。hatai の未対応の指摘は、検知と伝達は紐づく全 PR のうち open な PR が対象で、非主 PR への指摘も Issue 単位で集約する。closed な PR への指摘は引き継がない。対応済みの条件: レビューの指摘は、次のどれか。(ア)「この PR で直す」の指摘のそれぞれについて、直したこと、または別の分類に変えたことが、PR の作成者のコメントか 2 回目のレビューのコメントで確かめられる。(イ) 指摘の後に push があり、実装スレッドの状態の行が `waiting-review` である（2 回目のレビュー待ち。In review として扱う）。(ウ) 人のレビューが dismiss された。hatai の指摘は、実装スレッドが対応（修正の push、または対応不要の返答）し、指揮役が確認して ID を補助記録に残した時点
+4. **Changes requested**: 未対応の差し戻しがある。レビューのコメント（`<!-- ai-review … -->`）で「この PR で直す」が 1 件以上あるものは、主 PR だけが対象。レビューの結果として扱うのは、書き込み権限のある人と `pelway-review[bot]` のコメントだけで、skill `review-pr` の手順 1 のコマンドで読む。hatai の未対応の指摘は、検知と伝達は紐づく全 PR のうち open な PR が対象で、非主 PR への指摘も Issue 単位で集約する。closed な PR への指摘は引き継がない。対応済みの条件: レビューの指摘は、次のどれか。(ア)「この PR で直す」の指摘のそれぞれについて、直したこと、または別の分類に変えたことが、PR の作成者のコメントか 2 回目のレビューのコメントで確かめられる。(イ) 指摘の後に push があり、実装スレッドの状態の行が `waiting-review` である（2 回目のレビュー待ち。In review として扱う）。(ウ) 人のレビューが dismiss された。hatai の指摘は、実装スレッドが対応（修正の push、または対応不要の返答）し、指揮役が確認して ID を補助記録に残した時点
 5. **Ready to merge**: 主 PR が、skill `command-team` の「マージ」の投入の条件（必須チェック、必要な数の担当のレビュー結果のコメント、レビューの指摘の扱い）を満たしている。または「hatai 待ち」（詳細文書の「hatai のレビューの扱い」）で `needs-human` が付いておらず、下の「hatai のレビューに関する連動」の完了証跡（必要な数の担当のレビュー結果のコメントを含む）がそろっているもの。どちらの分岐でも、レビュー結果のコメントが無い PR は Ready to merge にしない
 6. **In review**: 主 PR がレビューの手番にある。証跡は、実装スレッドの状態の行が `waiting-review` であること、指揮役が立てたレビュースレッドが動いていること、または現在の head にレビューのコメントが付いていて指摘の扱いが済んでいないこと。Ready for review であることだけではならない
 7. **Working**: `agent:working` が付いている
@@ -100,7 +100,7 @@ Issue・PR のコメントは、書き込み権限のある人と bot の分だ�
 投入は `/trunk merge` のコメントで行う。投入した後の確かめ方、断られたとき、キューから外れたときの扱いは、skill `command-team` の `references/merge.md` の「投入したあと」に従う。
 
 - 補助記録の `waiting_on` は、見張りが GitHub の `reviewDecision` から決める。レビューは PR のコメントで残すので、レビューが済んだ PR やキューに入った PR でも `review` のままのことがある。実際の待ち先は、レビューのコメント・必須チェック・`trunk-io[bot]` のコメントで確かめる
-- Trunk の main への追いつき方・競合時の通知・`/trunk cancel` の効果はこのリポジトリでは未確認である。未確認の動作を実測済みのように扱わない。Trunk の動作の公式文書: https://docs.trunk.io/merge-queue/using-the-queue/reference.md 、https://docs.trunk.io/merge-queue/getting-started.md 、https://docs.trunk.io/merge-queue/administration/advanced-settings.md
+- Trunk の main への追いつき方・`/trunk cancel` の効果はこのリポジトリでは未確認である。競合で止まった PR の見分け方は skill `implement-issue` の `references/results.md` の「マージする」に従う。未確認の動作を実測済みのように扱わない。Trunk の動作の公式文書: https://docs.trunk.io/merge-queue/using-the-queue/reference.md 、https://docs.trunk.io/merge-queue/getting-started.md 、https://docs.trunk.io/merge-queue/administration/advanced-settings.md
 - Trunk が競合や必須チェックで進めないまま PR が長時間 open のときは、実装スレッドに main の取り込みと衝突の解消をさせる。キューが詰まる・応答しないときは hatai に知らせる
 
 ### 割り当て・停止・再開
@@ -431,6 +431,7 @@ Assigned: role=implement agent=devin model=<モデル名> effort=high"
 | `stalled` | 7 の「停滞」 | 7 の「停滞」 |
 | `bad-title`（`scripts/conductor-watch.sh`） | タイトルを skill `command-team` の「スレッド名」の形式に直す（`t3_thread_update` の rename） | 同じ |
 | `shared-worktree`（`scripts/conductor-watch.sh`。行は `THREAD shared-worktree path=<パス> threads=<threadId>,…`） | 人間が立てたスレッド（`createdBy` が `agent` でないもの）を含むときは、どれも止めずに人間に知らせる。チームのスレッドだけのときは、後から立ったスレッドをすべて止め（`t3_thread_interrupt`。本数によらず、最も早く立った 1 本だけを残す）、人間に知らせる | 同じ |
+| `approval-hidden`（`scripts/conductor-watch.sh`。行は `THREAD approval-hidden <threadId> <題名> count=<N> since=<見張りが気づいた時刻>`） | 許可の問い合わせで止まっているのに、`t3_pending_request` の一覧には出ていない（一覧に出るのは質問だけ）。Codex が実行を止めずに出した質問と、T3 の再起動後に残った質問でも誤って出ることがあり、スレッドを見て質問だったなら許可待ちとして扱わない。受けた担当は、まず許可の種類（`external_directory` など。コマンド本文やパスは写さない）を巡回の記録に書き、スレッドの `link` を付けて hatai に伝える。許可は代わりに通さない | 同じ |
 
 実装担当のレビュー委託の子スレッドは `t3 thread list` に現れない（委託の結果は実装スレッドが処理する）。この表の「レビュースレッド」は、指揮役が立てたトップレベルのレビュースレッドのこと。
 
@@ -770,6 +771,19 @@ Grok Bot が動かない（レート制限、障害）とき、人間が別の�
 | 判断の記録 | Issue・PR のコメントと、代行の作業ログ `docs/worklogs/<日付>-conductor-substitute.md` |
 
 開始と終了のチェックは skill `command-team` の手順 5。Grok Bot が戻るときは、Grok Bot が代行の作業ログを読み、GitHub の状態から続ける。
+
+### 利用上限で止まった指揮役の立て直し
+
+指揮役スレッドが GLM（opencode）の利用上限で止まったとき（`t3_thread_read` の `view: activity` の error が「Usage limit reached」）は、リセットを待たずに、Devin CLI で新しい指揮役スレッドを立てる。同じ GLM で立て直しても利用上限は直らないためである。立てるのは、動いている指揮役（Grok Bot、または代行中の指揮役）とする。止まった指揮役が立てる側にあたるときは、hatai が同じ手順で立てる。
+
+- モデル: provider インスタンスは `acpRegistry_devin`、モデルは `swe-2-high`（通常の選定の `[agents.devin].models` ではなく、hatai の決定による指定。skill `command-team` の `references/assign.md` の「GLM の実装・調査スレッドが止まったとき」と同じ値）。`mode` は `smart` までとし、`bypass` は使わない（正本は `docs/superpowers/specs/agent-team.md` の「制約」）。`mode` の option の名前は `scripts/agent-team-config effective <login>` の `[agents.devin]` から読む。`swe-2-high` で起動できないときは、ほかのモデルに替えず 7 のエスカレーションにする
+- 権限（`runtimeMode`）: 前の指揮役と同じ値（`t3 thread show '<前の指揮役のスレッド ID>' --json` で読む）。起動元より広い権限のスレッドは立てられない（「4. 仕事の始め方」の「MCP の `t3_thread_launch` と `t3_thread_send` の引数」）。前の指揮役が `full-access` で、起動元の権限がそれより狭いときは、権限を下げて立てず、hatai に立ててもらう
+- 立て方: MCP の `t3_thread_launch`。引数の形は「4. 仕事の始め方」と同じで、`title` は `[指揮役] ...` とし、`workspaceStrategy` は `{"type": "worktree", "baseRef": "main"}` とする
+- 最初の送信（`message`）: 1 行目を `$command-team` とし、続けて引き継ぎのメモを書く。引き継ぎのメモには、前の指揮役のスレッド ID、止まった理由（利用上限）、止まった時刻、進行中の Issue・PR と待っているものを書く
+
+新しい指揮役は、上の「引き継ぎの発動条件と順序」のとおりに引き継ぐ。scheduled task は「指揮役の定期巡回（スケジュール起床）」の `bindToCurrentThread` の項のとおりに作り直す。見張りの起こしの宛先は、代行の開始のチェックと同じく hatai が `pelway-agent-watch --register` で新しい指揮役に替える。代行の作業ログ `docs/worklogs/<日付>-conductor-substitute.md` を作り、切り替えた事実（日時、前後のスレッド、切り替え前後のモデル、理由）を巡回記録と割り当ての記録にも残す。
+
+前の指揮役スレッドは消さず、そこには何も送らない。指揮する者は新しい指揮役 1 人だけにする。GLM がリセットされて前の指揮役に戻すときは、hatai の指示があってから、同じ順序で引き継ぐ。
 
 ### 引き継ぎの発動条件と順序
 

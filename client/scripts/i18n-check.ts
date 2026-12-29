@@ -222,24 +222,13 @@ export function referencedKeys(fileName: string, sourceText: string): Set<string
   return keys;
 }
 
-/** Slint 版の画面が使うキー。Slint の廃止までは、移した文言をここにあるだけで使用中と数える。 */
-export function rustUsedKeys(rustSource: string): string[] {
-  const code = rustSource.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
-  const list = /pub const USED_KEYS[^=]*=\s*&\[([^\]]*)\]/.exec(code)?.[1];
-  if (list === undefined) throw new Error("i18n.rs に USED_KEYS の宣言がありません");
-  return [...list.matchAll(/"([^"]+)"/g)].map((match) => match[1] ?? "");
-}
-
 export function runI18nCheck(clientDir: string, err: (line: string) => void = console.error): number {
-  const repoRoot = join(clientDir, "..");
   const roots = [
     join(clientDir, "apps/desktop/src/renderer"),
     join(clientDir, "packages/ui"),
     join(clientDir, "packages/user-errors"),
   ];
-  const used = new Set(
-    rustUsedKeys(ast.readRegularFile(join(repoRoot, "crates/pelway-client-ui/src/i18n.rs"), repoRoot)),
-  );
+  const used = new Set<string>();
   for (const file of ast.sourceFilesInRoots(roots, clientDir)) {
     for (const key of referencedKeys(file, ast.readRegularFile(file))) used.add(key);
   }
