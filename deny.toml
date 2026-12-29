@@ -26,10 +26,6 @@ unsound = "none"
 unused-ignored-advisory = "allow"
 # 例外の台帳。1 件ごとに理由と解消用のフォロー Issue の番号を必ず添える。
 ignore = [
-    # rsa の Marvin Attack（秘密鍵を使う処理の時間差からの鍵復元）。対象は openidconnect が
-    # 必須の依存として要求する rsa 0.9 系。修正は rsa 0.10 以上で、openidconnect の対応版が
-    # 出るまで上げられない。
-    { id = "RUSTSEC-2023-0071", reason = "rsa 0.10 以上への更新が openidconnect の対応待ち。解消は #228" },
     # 以下は unmaintained（脆弱性ではない。上流の soft-deprecate による。勧告は jiff / time への置き換えを挙げる）。
     { id = "RUSTSEC-2026-0543", reason = "chrono 0.4.46（pelway-schedule の直接依存、pelway-auth の dev 依存、croner・oauth2・openidconnect・object_store 経由）。解消は #1617" },
     { id = "RUSTSEC-2026-0555", reason = "chrono-tz 0.10.4（pelway-schedule の dev 依存）。解消は #1617" },

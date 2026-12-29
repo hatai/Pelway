@@ -3,8 +3,3 @@
 # 1 件ごとに理由を書く。cargo-deny（deny.toml）の ignore と同じ勧告は、同じ理由と Issue を書く。
 # unmaintained の告知（RUSTSEC の informational が unmaintained）はここに足さない: security-scan.sh が報告だけにし、
 # ジョブを失敗させない（cargo-deny の第1段の unmaintained = "none" と同じ扱い）。
-
-# rsa の Marvin Attack。deny.toml の ignore と同じ（修正版の rsa 0.10 以上は openidconnect の対応待ち）。
-[[IgnoredVulns]]
-id = "RUSTSEC-2023-0071"
-reason = "rsa 0.10 以上への更新が openidconnect の対応待ち。解消は #228"
