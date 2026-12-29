@@ -258,7 +258,7 @@ CI で mbx を外すための環境変数（`MISE_RUST_MR_BOXINGTON`）は置か
   - OSV-Scanner: unmaintained の告知（RUSTSEC の `informational` が `unmaintained`。OSV の `affected[].database_specific.informational` で見分ける）以外の勧告が付いたパッケージ。unmaintained は報告のみにする（cargo-deny の第1段が unmaintained を失敗させないのと同じ扱い）。`unsound` など他の告知は失敗させる。サマリーでは、告知の勧告の後ろに種類を書く。
 - ツールの診断（標準エラー）: 3 つのツールとも、診断には PR の作者が決められる値（設定の行・パス・取得先の URL など）が入りうり、失敗が終了コードに出ないことがある。そのため次のように扱う。
   - 標準エラーは公開のジョブログに出さず、ランナー上の一時ファイルにだけ書く。ログには失敗の種類と行数だけを出す。中身は手元で `SECURITY_SCAN_OUT=<dir> bash scripts/security-scan.sh <tool>` を実行し、`<dir>/<tool>.stderr` を読む（`MISE_ENV=security mise exec --` の下で実行する。Semgrep はイメージの中で実行する）。
-  - Gitleaks と OSV-Scanner はログの水準を error に絞り（`--log-level error`・`--verbosity error`）、標準エラーに 1 行でもあれば、終了コードが検出なし・検出ありでも失敗にする。Gitleaks 8.30.1 は git log の失敗を、OSV-Scanner 2.7.1 はロックファイルの抽出の失敗を、ログに出すだけで終了コードに出さない。
+  - Gitleaks と OSV-Scanner はログの水準を error に絞り（`--log-level error`・`--verbosity error`）、標準エラーに 1 行でもあれば、終了コードが検出なし・検出ありでも失敗にする。Gitleaks 8.30.1 は git log の失敗を、ログに出すだけで終了コードに出さない。OSV-Scanner は、ロックファイルの抽出に失敗しても、検出があれば検出ありの終了コード 1 を返す。
   - Semgrep は解析エラーを JSON の errors に書き、検出の終了コード 1 をエラーより優先して返す。そのため level が error のエラーがあれば失敗にし、level が warn の構文エラーなどは件数だけをサマリーに出す。
 - OSV-Scanner は `Cargo.lock` の照合だけにする: `--x-no-default-plugins --x-plugins rust/cargolock` で、抽出器を `Cargo.lock` 用だけにする。既定の抽出器（同梱の C/C++ ソースのパスとハッシュを OSV.dev に送る `directory` など）も、`lockfile` プリセット（`pom.xml`・`go.mod` などマニフェストの抽出器を含む）も使わない。PR の作者が足したマニフェストの依存を OSV.dev に照会しないため。別のエコシステムのロックファイルを入れるときは、その抽出器の名前を `scripts/security-scan.sh` に足す。`--no-resolve` でマニフェスト（`pom.xml` など）の推移的な依存を、PR の作者が指定できるレジストリへ取りに行かない。`--no-call-analysis=all` で呼び出し解析も使わない。
 - サマリー: 件数は各ツールの JSON の検出の数から数える。表のセルはコードスパンにする（パスなどは PR の作者が決められるため、リンク・装飾・HTML・メールアドレスの自動リンクとして解釈させない）。改行は空白に、`|` は `\|` にする。ジョブサマリーは 1 ステップ 1 MiB を超えると丸ごと載らないため、一覧の行は UTF-8 のバイト数の合計が 900,000 バイトに収まる先頭の行までにし、省略した件数を書く。
@@ -267,7 +267,7 @@ CI で mbx を外すための環境変数（`MISE_RUST_MR_BOXINGTON`）は置か
 |---|---|---|---|
 | `gitleaks (secrets)` | Gitleaks 8.30.1（MIT） | Pull Request では `<base>..HEAD`、main への push・手動実行・手元では HEAD から辿れる git 履歴全体。マージコミットの差分（競合解消で足した行）も含める（checkout は `fetch-depth: 0`） | `mise.security.toml`（`MISE_ENV=security`）と `mise.security.lock` |
 | `semgrep (code patterns)` | Semgrep CE 1.186.0（LGPL-2.1） | 作業ツリーのファイル（`tests/` の下を含む。リポジトリ直下の `.semgrepignore` が Semgrep の組み込みの既定の除外パターンを置き換え、今はここでは何も除外しない。ファイルの大きさやバイナリかどうか、未追跡のファイルへの `.gitignore` による Semgrep の選別は残る）。ルールセットは `p/rust`・`p/github-actions`・`r/bash`（`github-actions-mutable-action-tag` を除く） | 公式イメージ `semgrep/semgrep` を digest 固定した job コンテナ |
-| `osv-scanner (dependencies)` | OSV-Scanner 2.7.1（Apache-2.0） | 作業ツリーのロックファイル（今は `Cargo.lock`） | `mise.security.toml` と `mise.security.lock` |
+| `osv-scanner (dependencies)` | OSV-Scanner（Apache-2.0。版は `mise.security.toml`） | 作業ツリーのロックファイル（今は `Cargo.lock`） | `mise.security.toml` と `mise.security.lock` |
 
 - Gitleaks の範囲: `security-scan.yml` は Pull Request の step にだけ `SECURITY_SCAN_BASE_SHA: ${{ github.event.pull_request.base.sha }}` を渡し、`scripts/security-scan.sh` は `--log-opts="-m <base>..HEAD"` で走査する。`HEAD` は checkout 後の HEAD（Pull Request では通常 GitHub が作る合成 merge commit）で、範囲には PR のコミットと合成 merge commit が入る。main への push・手動実行・手元ではこの変数を設定せず、`--log-opts="-m HEAD"` で履歴全体を走査する。変数が設定されているときは空文字を含めて小文字 40 桁の 16 進だけを受け付け、不正なら gitleaks を起動せず終了コード 2 で止める。Semgrep と OSV-Scanner はこの変数を検証しない。base の解決や git の実行に失敗したときは標準エラーの検査で失敗にするが、有効な range にコミットが無いときは走査対象が無いだけなので成功とする。
 - 秘密の値は出さない: Gitleaks は `--redact` で値を伏せ、サマリーには規則・場所・コミットだけを書く。`-m` で同じ値が複数のマージコミットに重ねて出るため、サマリーには規則と場所の重複を除いた数も書く。
@@ -289,7 +289,7 @@ CI で mbx を外すための環境変数（`MISE_RUST_MR_BOXINGTON`）は置か
 
 #### 報告のみの検出の台帳
 
-ジョブを失敗させない検出（Semgrep の INFO と OSV-Scanner の unmaintained）のうち、コードを直さずに残しているものの一覧。新しい検出が出たら、直すか、理由を書いてここに足す。検出が消えたら行を消す。行番号は書かない。同じファイルに同じ規則の検出が複数あるときは 1 行にまとめ、理由はそのすべてに当てはまるものを書く。
+ジョブを失敗させない検出（Semgrep の INFO と OSV-Scanner の unmaintained）のうち、コードを直さずに残しているものの一覧。新しい検出が出たら、直すか、理由を書いてここに足す。検出が消えたら行を消す。`scripts/security-scan.sh` がスキャンの結果と比べ、ずれを `::warning::` とジョブサマリーに出す（ジョブは失敗させない）。見出しと表の列の形を変えるときは、このスクリプトの読み方も直す。行番号は書かない。同じファイルに同じ規則の検出が複数あるときは 1 行にまとめ、理由はそのすべてに当てはまるものを書く。
 
 Semgrep（規則は `check_id` の最後の部分）:
 
@@ -307,8 +307,12 @@ Semgrep（規則は `check_id` の最後の部分）:
 | `temp-dir` | `crates/pelway-agent-watch/src/io.rs` | テスト（`#[cfg(test)]`）だけ。置くのは合成したファイルと偽の `/proc` で、秘密を含まない |
 | `temp-dir` | `crates/pelway-agent-watch/tests/once.rs` | テストだけ。置くのは偽のコマンドと合成した状態で、秘密を含まない |
 | `temp-dir` | `crates/pelway-at-rest/src/attachments.rs` | テスト（`#[cfg(test)]`）だけ。置くのは合成データの添付で、秘密を含まない |
+| `temp-dir` | `crates/pelway-at-rest/src/vault.rs` | テスト（`#[cfg(test)]`）だけ。置くのは合成データの添付で、秘密を含まない |
+| `temp-dir` | `crates/pelway-at-rest/tests/message_attachments.rs` | テストだけ。置くのは合成データの添付で、秘密を含まない |
+| `temp-dir` | `crates/pelway-at-rest/tests/staging.rs` | テストだけ。置くのは合成データの添付で、秘密を含まない |
 | `temp-dir` | `crates/pelway-audit-checkpoint/tests/formats.rs` | テストだけで、`CARGO_TARGET_TMPDIR` が無いときの代わり。置くのは合成したチェックポイントで、秘密を含まない |
 | `temp-dir` | `crates/pelway-audit-checkpoint/tests/tamper.rs` | テストだけで、`CARGO_TARGET_TMPDIR` が無いときの代わり。置くのは合成したチェックポイントで、秘密を含まない |
+| `temp-dir` | `crates/pelway-http/tests/attachment_fixture/mod.rs` | テストだけ。置くのは合成データの添付で、秘密を含まない |
 | `unquoted-command-substitution-in-command` | `scripts/tests/conductor-rebuild.test.sh` | `seq` の出力を語に分け、`printf` に桁数分の引数として渡すため、引用符を付けない |
 | `unquoted-variable-expansion-in-command` | `.agents/skills/implement-issue/required-checks` | テストが `gh` の代わりに `bash <偽の gh>` の 2 語を渡すため、`$GH` を語に分ける |
 | `unquoted-variable-expansion-in-command` | `.agents/skills/pr-watch/pr-digest.test.sh` | `${mode:+"$mode"}` は中で引用済み。外側に引用符を付けると、値が空のときに空の引数が渡る |

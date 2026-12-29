@@ -20,10 +20,14 @@
 #   - 標準エラーは公開のジョブログに出さず、$out_dir/<tool>.stderr にだけ書く。ログには
 #     失敗の種類と行数だけを出す（中身は手元で同じコマンドを実行して確かめる）
 #   - gitleaks と osv-scanner はログの水準を error に絞り、標準エラーに 1 行でもあれば、
-#     終了コードが検出なし・検出ありでも失敗にする（gitleaks 8.30.1 は git log の失敗を、
-#     osv-scanner 2.7.1 は抽出の失敗を、ログに出すだけで終了コードに出さない）
+#     終了コードが検出なし・検出ありでも失敗にする（gitleaks 8.30.1 は git log の失敗を
+#     ログに出すだけで終了コードに出さない。osv-scanner は、抽出の失敗があっても、
+#     検出があれば検出ありの 1 を返す）
 #   - semgrep は解析エラーを JSON の errors に書くため、level が error のものがあれば失敗にする
 #     （semgrep は検出の終了コード 1 をエラーより優先して返す）
+#
+# 報告のみの検出は、docs/dev-environment.md の「報告のみの検出の台帳」と比べ、ずれの件数を
+# ::warning:: に、中身をジョブサマリーに出す。ずれは終了コードを変えない。
 #
 # 秘密の値は出さない: gitleaks は --redact で値を伏せ、サマリーにも規則・場所・コミットだけを書く
 # （レポートの Secret / Match は読まない）。
@@ -161,14 +165,71 @@ case "$tool" in
     ;;
 esac
 
+# 報告のみの検出と台帳のずれ。台帳の表は見出しの行で探し、見つからなければ「読めない」と警告する
+# （ずれなしと取り違えないため）。osv-scanner では、検出の無い台帳の行は知らせない（Cargo.lock に
+# 無い間も残す勧告があるため）。
+ledger_doc="docs/dev-environment.md"
+# shellcheck disable=SC2016 # jq の式をそのまま渡す
+case "$tool" in
+  semgrep)
+    ledger_header='| 規則 | ファイル |'
+    ledger_cols=2
+    reported='[.results[] | select(.extra.severity == "INFO") | [(.check_id | split(".") | last), .path]]'
+    new_label='台帳に無い（規則, ファイル）の組'
+    ;;
+  osv-scanner)
+    ledger_header='| 勧告 | パッケージ |'
+    ledger_cols=1
+    reported="$info"' [.results[]?.packages[]?.vulnerabilities[] | select(info == "unmaintained") | [.id]]'
+    new_label='台帳に無い unmaintained の勧告'
+    ;;
+esac
+drift_json='[]'
+if [[ -n "${ledger_header:-}" ]]; then
+  ledger="$out_dir/$tool.ledger.json"
+  echo null >"$ledger"
+  if [[ -f "$ledger_doc" ]]; then
+    # shellcheck disable=SC2016 # jq の式をそのまま渡す
+    jq -Rn --arg header "$ledger_header" --argjson cols "$ledger_cols" '
+      def until_line(f): . as $l | (first(range(length) | select($l[.] | f)) // length) as $i | $l[:$i];
+      def after_line(f): . as $l | first(range(length) | select($l[.] | f)) as $i | $l[$i + 1:];
+      [inputs]
+      | first(after_line(. == "#### 報告のみの検出の台帳") | until_line(test("^#+ "))
+          | after_line(startswith($header)) | .[1:] | until_line(startswith("|") | not)
+          | map(split("|")[1:$cols + 1] | map(gsub("^[ `]+|[ `]+$"; "")))) // null' \
+      "$ledger_doc" >"$ledger"
+  fi
+  if [[ "$(jq -r type "$ledger")" == null ]]; then
+    echo "::warning::$tool: 台帳を読めないため、報告のみの検出とのずれを確かめていません（$ledger_doc の「報告のみの検出の台帳」）"
+  else
+    drift="$(jq --slurpfile ledger "$ledger" --arg tool "$tool" "($reported"' | unique) as $found | $ledger[0] as $rows
+      | {new: ($found - $rows), stale: (if $tool == "semgrep" then $rows - $found else [] end)}' "$report")"
+    new="$(jq '.new | length' <<<"$drift")"
+    stale="$(jq '.stale | length' <<<"$drift")"
+    drift_json="$(jq "$cell"' [(.new[] | ["台帳に無い", .]), (.stale[] | ["検出に無い", .])
+      | "| \(.[0]) | \(.[1] | join(" ") | cell) |"]' <<<"$drift")"
+    if [[ "$new" != 0 ]]; then
+      echo "::warning::$tool: $new_label $new 件。直すか、理由を書いて台帳に足す（一覧はジョブサマリー。台帳は $ledger_doc）"
+    fi
+    if [[ "$stale" != 0 ]]; then
+      echo "::warning::$tool: 検出に無い台帳の行 $stale 件。台帳から消す（一覧はジョブサマリー。台帳は $ledger_doc）"
+    fi
+  fi
+fi
+
 # ジョブサマリーは 1 ステップ 1 MiB を超えると丸ごと載らない。一覧の行は UTF-8 のバイト数の
-# 合計が row_budget に収まる先頭の行までにする（見出しや注記の分の余裕を残す）。
+# 合計が上限に収まる先頭の行までにする（検出とずれの上限の合計に、見出しや注記の分の余裕を残す）。
 row_budget="${SECURITY_SCAN_ROW_BUDGET:-900000}"
-rows="$(jq -r --argjson b "$row_budget" '
+drift_budget=100000
+fit_rows() {
+  jq -r --argjson b "$1" '
   reduce .[] as $r ({n: 0, out: [], full: false};
     if .full then . elif .n + ($r | utf8bytelength) + 1 > $b then .full = true
     else .n += ($r | utf8bytelength) + 1 | .out += [$r] end)
-  | .out[]' <<<"${rows_json:-[]}")"
+  | .out[]'
+}
+rows="$(fit_rows "$row_budget" <<<"${rows_json:-[]}")"
+drift_rows="$(fit_rows "$drift_budget" <<<"$drift_json")"
 shown=0
 if [[ -n "$rows" ]]; then shown="$(printf '%s\n' "$rows" | wc -l)"; fi
 
@@ -191,6 +252,14 @@ if [[ -n "$rows" ]]; then shown="$(printf '%s\n' "$rows" | wc -l)"; fi
       echo
       echo "一覧は先頭 ${shown} 件だけ載せた（残り $((count - shown)) 件は、ジョブサマリーの大きさの上限のため省略。全件は手元で同じコマンドを実行して確かめる）。"
     fi
+  fi
+  if [[ "$drift_json" != '[]' ]]; then
+    echo
+    echo "報告のみの検出の台帳（$ledger_doc）とのずれ $(jq length <<<"$drift_json") 件（多いときは先頭だけを載せる）。"
+    echo
+    echo '| ずれ | 対象 |'
+    echo '|---|---|'
+    if [[ -n "$drift_rows" ]]; then printf '%s\n' "$drift_rows"; fi
   fi
   if [[ "${errors:-0}" != 0 ]]; then
     echo
