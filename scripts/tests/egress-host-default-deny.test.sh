@@ -83,8 +83,9 @@ check_plan print_plan_podman podman
 expect_rc print_plan_docker 0 python3 "$SCRIPT" print-plan --runtime docker
 check_plan print_plan_docker docker
 
-# fake runtime: network create / inspect / container inspect だけを持つ。
-# state ファイルは $FAKE_STATE/networks/<name> で、中身は internal=true|false と scope=<値>（scope が無ければ network 名から決める）。
+# fake runtime: network create / inspect / container inspect / ps だけを持つ。
+# state ファイルは $FAKE_STATE/networks/<name> で、中身は internal=true|false と scope=<値>（scope が無ければ network 名から決める。none は label なし）。
+# ps は $FAKE_STATE/members/<network> にあるコンテナの ID を返す。
 FAKE_BIN="$TMP/fake-runtime"
 cat > "$FAKE_BIN" <<'FAKE'
 #!/usr/bin/env bash
@@ -128,7 +129,9 @@ if [[ "$1" == "network" && "$2" == "inspect" ]]; then
     scope=egress-external
     [[ "$name" == "pelway-sandbox-internal" ]] && scope=sandbox-internal
   fi
-  if [[ "${FAKE_DOCKER_STYLE:-0}" == 1 ]]; then
+  if [[ "$scope" == none ]]; then
+    printf '[{"name":"%s","internal":%s,"labels":{}}]\n' "$name" "$internal"
+  elif [[ "${FAKE_DOCKER_STYLE:-0}" == 1 ]]; then
     printf '[{"Name":%s,"Internal":%s,"Labels":{"pelway.egress.scope":%s}}]\n' \
       "$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$name")" \
       "$internal" \
@@ -142,19 +145,47 @@ if [[ "$1" == "network" && "$2" == "inspect" ]]; then
   exit 0
 fi
 
+if [[ "$1" == "ps" ]]; then
+  [[ "${FAKE_PS_FAIL:-0}" == 1 ]] && { echo "ps failed" >&2; exit 125; }
+  network="$(last_arg "$@")"
+  cat "$state/members/${network#network=}" 2>/dev/null
+  exit 0
+fi
+
 if [[ "$1" == "container" && "$2" == "inspect" ]]; then
   case "$3" in
+    multi-gateway)
+      printf '[{"NetworkSettings":{"Networks":{"task-a":{},"task-b":{},"pelway-egress-external":{}}},"State":{"Status":"running"}}]\n'
+      ;;
+    no-internal-gateway)
+      printf '[{"NetworkSettings":{"Networks":{"pelway-egress-external":{}}},"State":{"Status":"running"}}]\n'
+      ;;
+    two-network-sandbox)
+      printf '[{"Id":"id-two","Config":{"Labels":null},"NetworkSettings":{"Networks":{"task-a":{},"task-b":{}}},"HostConfig":{"Privileged":false,"CapAdd":null}}]\n'
+      ;;
+    trusted-label-sandbox)
+      printf '[{"Id":"id-good","Config":{"Labels":{"pelway.egress.role":"trusted-peer"}},"NetworkSettings":{"Networks":{"pelway-sandbox-internal":{}}},"HostConfig":{"Privileged":false,"CapAdd":null}}]\n'
+      ;;
+    id-gateway)
+      printf '[{"Id":"id-gateway","Config":{"Labels":{"pelway.egress.role":"trusted-peer"}}}]\n'
+      ;;
+    id-sandbox2)
+      printf '[{"Id":"id-sandbox2","Config":{"Labels":null}}]\n'
+      ;;
+    id-no-config)
+      printf '[{"Id":"id-no-config"}]\n'
+      ;;
     good-sandbox)
-      printf '[{"NetworkSettings":{"Networks":{"pelway-sandbox-internal":{}}},"HostConfig":{"Privileged":false,"CapAdd":null}}]\n'
+      printf '[{"Id":"id-good","Config":{"Labels":null},"NetworkSettings":{"Networks":{"pelway-sandbox-internal":{}}},"HostConfig":{"Privileged":false,"CapAdd":null}}]\n'
       ;;
     bad-sandbox)
-      printf '[{"NetworkSettings":{"Networks":{"pelway-sandbox-internal":{},"pelway-egress-external":{}}},"HostConfig":{"Privileged":false,"CapAdd":null}}]\n'
+      printf '[{"Id":"id-bad","Config":{"Labels":null},"NetworkSettings":{"Networks":{"pelway-sandbox-internal":{},"pelway-egress-external":{}}},"HostConfig":{"Privileged":false,"CapAdd":null}}]\n'
       ;;
     privileged-sandbox)
-      printf '[{"NetworkSettings":{"Networks":{"pelway-sandbox-internal":{}}},"HostConfig":{"Privileged":true,"CapAdd":null}}]\n'
+      printf '[{"Id":"id-privileged","Config":{"Labels":null},"NetworkSettings":{"Networks":{"pelway-sandbox-internal":{}}},"HostConfig":{"Privileged":true,"CapAdd":null}}]\n'
       ;;
     net-admin-sandbox)
-      printf '[{"NetworkSettings":{"Networks":{"pelway-sandbox-internal":{}}},"HostConfig":{"Privileged":false,"CapAdd":["CAP_NET_ADMIN"]}}]\n'
+      printf '[{"Id":"id-net-admin","Config":{"Labels":null},"NetworkSettings":{"Networks":{"pelway-sandbox-internal":{}}},"HostConfig":{"Privileged":false,"CapAdd":["CAP_NET_ADMIN"]}}]\n'
       ;;
     good-gateway)
       printf '[{"NetworkSettings":{"Networks":{"pelway-sandbox-internal":{},"pelway-egress-external":{}}},"State":{"Status":"running"}}]\n'
@@ -224,6 +255,9 @@ expect_contains check_sandbox_same_name_err "$TMP/check_sandbox_same_name.err" '
 expect_rc check_gateway_same_name 1 python3 "$SCRIPT" check-gateway good-gateway --runtime-bin "$FAKE_BIN" --egress-network pelway-sandbox-internal
 expect_contains check_gateway_same_name_err "$TMP/check_gateway_same_name.err" '別名'
 
+mkdir -p "$FAKE_STATE/members"
+MEMBERS="$FAKE_STATE/members/pelway-sandbox-internal"
+printf 'id-good\n' > "$MEMBERS"
 expect_rc check_sandbox_good 0 python3 "$SCRIPT" check-sandbox good-sandbox --runtime-bin "$FAKE_BIN"
 expect_rc check_sandbox_bad 1 python3 "$SCRIPT" check-sandbox bad-sandbox --runtime-bin "$FAKE_BIN"
 expect_contains check_sandbox_bad_err "$TMP/check_sandbox_bad.err" 'pelway-egress-external'
@@ -231,7 +265,65 @@ expect_rc check_sandbox_privileged 1 python3 "$SCRIPT" check-sandbox privileged-
 expect_rc check_sandbox_net_admin 1 python3 "$SCRIPT" check-sandbox net-admin-sandbox --runtime-bin "$FAKE_BIN"
 expect_contains check_sandbox_net_admin_err "$TMP/check_sandbox_net_admin.err" 'NET_ADMIN'
 
-# egress gateway は内部 network と外部 network のちょうど 2 つに接続していること。
+# check_sandbox_case <名前> <期待する終了コード> <network にいるコンテナの ID（空白区切り）> [stderr に含む文字列]
+check_sandbox_case() {
+  tr ' ' '\n' <<<"$3" > "$MEMBERS"
+  expect_rc "$1" "$2" python3 "$SCRIPT" check-sandbox good-sandbox --runtime-bin "$FAKE_BIN"
+  [[ -z "${4:-}" ]] || expect_contains "$1_err" "$TMP/$1.err" "$4"
+}
+
+# 同じ内部 network には、信頼する peer の管理 label を持つコンテナだけが同居できる。
+# label の無いコンテナは、停止中でも 2 つ目の task sandbox として数える。
+: > "$FAKE_LOG"
+check_sandbox_case check_sandbox_trusted_peer 0 'id-good id-gateway'
+expect_contains check_sandbox_lists_stopped "$FAKE_LOG" 'ps --all '
+check_sandbox_case check_sandbox_shared 1 'id-good id-gateway id-sandbox2' 'id-sandbox2'
+expect_rc check_sandbox_trusted_label 1 python3 "$SCRIPT" check-sandbox trusted-label-sandbox --runtime-bin "$FAKE_BIN"
+expect_contains check_sandbox_trusted_label_err "$TMP/check_sandbox_trusted_label.err" 'pelway.egress.role'
+
+# 一覧や peer の情報を読めない、または一覧に検査対象がいないときは合格にしない。
+check_sandbox_case check_sandbox_peer_gone 1 'id-good id-gone' 'id-gone'
+check_sandbox_case check_sandbox_peer_unreadable 1 'id-good id-no-config' 'id-no-config'
+check_sandbox_case check_sandbox_ps_empty 1 '' '一覧'
+check_sandbox_case check_sandbox_ps_without_target 1 'id-gateway' '一覧'
+printf 'id-good\n' > "$MEMBERS"
+expect_rc check_sandbox_ps_fail 1 env FAKE_PS_FAIL=1 python3 "$SCRIPT" check-sandbox good-sandbox --runtime-bin "$FAKE_BIN"
+expect_contains check_sandbox_ps_fail_err "$TMP/check_sandbox_ps_fail.err" 'ps failed'
+printf 'not-json\n' > "$TMP/not-json"
+expect_rc check_sandbox_network_unreadable 1 env FAKE_INSPECT_OVERRIDE="$TMP/not-json" python3 "$SCRIPT" check-sandbox good-sandbox --runtime-bin "$FAKE_BIN"
+expect_contains check_sandbox_network_unreadable_err "$TMP/check_sandbox_network_unreadable.err" 'JSON'
+
+# 内部 network の属性か label が違えば、名前が合っていても task sandbox を合格にしない。
+printf 'internal=false\n' > "$FAKE_STATE/networks/pelway-sandbox-internal"
+expect_rc check_sandbox_non_internal 1 python3 "$SCRIPT" check-sandbox good-sandbox --runtime-bin "$FAKE_BIN"
+printf 'internal=true\n' > "$FAKE_STATE/networks/pelway-sandbox-internal"
+
+# 正しい内部 network でも、2 つに接続した task sandbox は拒否する。
+printf 'internal=true\nscope=sandbox-internal\n' | tee "$FAKE_STATE/networks/task-a" > "$FAKE_STATE/networks/task-b"
+printf 'id-two\n' | tee "$FAKE_STATE/members/task-a" > "$FAKE_STATE/members/task-b"
+expect_rc check_sandbox_two_networks 1 python3 "$SCRIPT" check-sandbox two-network-sandbox --runtime-bin "$FAKE_BIN" --sandbox-network task-a
+expect_contains check_sandbox_two_networks_err "$TMP/check_sandbox_two_networks.err" 'task-b'
+
+# egress gateway は、task sandbox ごとの内部 network 1 つ以上と外部 network ちょうど 1 つに接続していること。
+expect_rc check_gateway_multi 0 python3 "$SCRIPT" check-gateway multi-gateway --runtime-bin "$FAKE_BIN"
+expect_rc check_gateway_multi_named 0 python3 "$SCRIPT" check-gateway multi-gateway --runtime-bin "$FAKE_BIN" --sandbox-network task-b
+expect_rc check_gateway_named_missing 1 python3 "$SCRIPT" check-gateway multi-gateway --runtime-bin "$FAKE_BIN" --sandbox-network task-c
+expect_contains check_gateway_named_missing_err "$TMP/check_gateway_named_missing.err" 'task-c'
+expect_rc check_gateway_no_internal 1 python3 "$SCRIPT" check-gateway no-internal-gateway --runtime-bin "$FAKE_BIN"
+expect_contains check_gateway_no_internal_err "$TMP/check_gateway_no_internal.err" '内部 network'
+
+# check_gateway_task_b <名前> <task-b の state> : 2 つ目の内部 network が規則と違えば拒否する。
+check_gateway_task_b() {
+  printf '%b' "$2" > "$FAKE_STATE/networks/task-b"
+  expect_rc "$1" 1 python3 "$SCRIPT" check-gateway multi-gateway --runtime-bin "$FAKE_BIN"
+  expect_contains "$1_err" "$TMP/$1.err" 'task-b'
+}
+check_gateway_task_b check_gateway_unlabeled 'internal=true\nscope=none\n'
+check_gateway_task_b check_gateway_non_internal 'internal=false\nscope=sandbox-internal\n'
+check_gateway_task_b check_gateway_second_external 'internal=false\nscope=egress-external\n'
+expect_rc check_gateway_network_unreadable 1 env FAKE_INSPECT_OVERRIDE="$TMP/not-json" python3 "$SCRIPT" check-gateway good-gateway --runtime-bin "$FAKE_BIN"
+expect_contains check_gateway_network_unreadable_err "$TMP/check_gateway_network_unreadable.err" 'JSON'
+
 expect_rc check_gateway_good 0 python3 "$SCRIPT" check-gateway good-gateway --runtime-bin "$FAKE_BIN"
 expect_rc check_gateway_bad 1 python3 "$SCRIPT" check-gateway bad-gateway --runtime-bin "$FAKE_BIN"
 expect_contains check_gateway_bad_err "$TMP/check_gateway_bad.err" 'pelway-egress-external'
