@@ -21,6 +21,8 @@ const REMOVED_NAMES = [
   /^XDG_|_HOME$|_CONFIG_DIR$|^GIT_CONFIG_GLOBAL$|^(LOCAL)?APPDATA$/i,
   // 開発版の接続先やデバッグの切り替え。設定したままだと、main や client:dev の試験の結果が変わる。
   /^PELWAY_/i,
+  // node の起動の設定。存在しないモジュールの --require などがあると、試験が起動する node が落ちる。
+  /^NODE_OPTIONS$/i,
   // LANG より優先される言語の指定。
   /^(LC_.*|LANGUAGE)$/i,
 ];
@@ -38,7 +40,6 @@ os.homedir = () => home;
 syncBuiltinESMExports();
 
 // Bun.spawn と Bun.spawnSync は、env を省くと process.env ではなく起動時の環境を子に渡すので、消した秘密が戻る。
-// Worker も起動時の環境を受け取るが、ここでは塞げない。Worker を使う試験は env を明示する。
 function withTestEnv<T extends (...args: never[]) => unknown>(spawn: T): T {
   const wrapped = (first: object, second?: object) =>
     Reflect.apply(spawn, Bun, Array.isArray(first) ? [first, fillEnv(second)] : [fillEnv(first)]);
@@ -60,3 +61,8 @@ function visibleEnv(): Record<string, string> {
 
 Bun.spawn = withTestEnv(Bun.spawn);
 Bun.spawnSync = withTestEnv(Bun.spawnSync);
+
+// グローバルの Worker も、env を省くと起動時の環境を受け取る。node:worker_threads の Worker は process.env を受け取るので、包まない。
+globalThis.Worker = new Proxy(Worker, {
+  construct: (target, [url, options], newTarget) => Reflect.construct(target, [url, fillEnv(options)], newTarget),
+});

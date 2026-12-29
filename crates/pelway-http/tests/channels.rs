@@ -301,6 +301,28 @@ fn repost_is_idempotent_and_conflicting_repost_is_409() {
     assert_eq!(seqs(&list), [1], "{list}");
 }
 
+/// PostgreSQL に保存できない NUL を含む投稿は、どの項目にあっても 400 で断り、保存しない。
+#[test]
+fn post_with_nul_is_rejected_and_not_stored() {
+    let (addr, _store) = spawn_server();
+    let (_, before) = get_messages(addr, CH, "");
+    for (field, request) in [
+        ("body", json!({"client_msg_id": "cm-1", "body": "前\0後"})),
+        (
+            "client_msg_id",
+            json!({"client_msg_id": "cm\0-2", "body": "本文"}),
+        ),
+        (
+            "thread_root",
+            json!({"client_msg_id": "cm-3", "body": "本文", "thread_root": "msg\0-1"}),
+        ),
+    ] {
+        let (status, _) = post_message(addr, CH, ME, "human", &request.to_string());
+        assert_eq!(status, 400, "{field}");
+        assert_eq!(get_messages(addr, CH, "").1, before, "{field}");
+    }
+}
+
 // 経路・入力の検査: 未知チャンネルへの投稿は 404、GET 系は actor が必須、
 // 数値でない after_seq は 400、許さないメソッドは 405。
 #[test]

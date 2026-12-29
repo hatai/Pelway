@@ -1636,5 +1636,14 @@
     "target": "body/11-integrations.md#ch11-revocation-scope",
     "disposition": "追加",
     "reason": "Issue #487 に基づく新設。sandbox-quantum/switch の考え方だけを参照しコードは移植しない"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/pull/92",
+    "source_line": null,
+    "source_heading": "OSSの技術調査を追加し、v0.7の技術選定に採否とRow Level SecurityのADRを反映",
+    "archive": null,
+    "target": "body/02-stack-comparison.md#調査を受けた採否",
+    "disposition": "追加",
+    "reason": "PR #92 に基づく新設。技術調査と競合調査の採否を本文へ統合した"
   }
 ]

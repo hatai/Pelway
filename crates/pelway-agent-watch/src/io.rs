@@ -778,10 +778,11 @@ pub fn t3_bin() -> PathBuf {
 
 /// 動いている T3 サーバーの実行ファイルを `<proc>/<pid>/exe` から探す。
 /// agent-watch はホストの権限で実行するので、受け入れるのは `<home>/.t3/wsl-runtime/` の下の
-/// `t3` で、自分の所有の通常ファイルだけ（sandbox の中から書ける場所に置かれた偽物を選ばない）。
+/// `t3` で、自分の所有の実行できる通常ファイルだけ（sandbox の中から書ける場所に置かれた偽物を選ばない）。
+/// `/proc/<pid>/exe` は実体のパスを返すので、HOME がシンボリックリンクでも一致するよう置き場も実体で比べる。
 fn find_server_t3(proc: &Path, home: &Path) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
-    let runtime = home.join(".t3/wsl-runtime");
+    let runtime = fs::canonicalize(home.join(".t3/wsl-runtime")).ok()?;
     // SAFETY: geteuid は引数を取らず、失敗しない
     let me = unsafe { libc::geteuid() };
     let entries = fs::read_dir(proc).ok()?;
@@ -809,7 +810,7 @@ fn find_server_t3(proc: &Path, home: &Path) -> Option<PathBuf> {
         let Ok(meta) = fs::symlink_metadata(&link) else {
             continue;
         };
-        if meta.file_type().is_file() && meta.uid() == me {
+        if meta.file_type().is_file() && meta.uid() == me && meta.mode() & 0o111 != 0 {
             return Some(link);
         }
     }
@@ -877,8 +878,10 @@ mod tests {
 
     /// 偽の /proc と HOME を作り、`<pid>/exe` の向き先ごとに選ばれるかを確かめる。
     #[test]
-    fn server_t3_only_under_home_runtime() {
-        let root = std::env::temp_dir().join(format!("agent-watch-t3bin-{}", std::process::id()));
+    fn find_server_t3_only_under_home_runtime() {
+        let root = fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("agent-watch-t3bin-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let home = root.join("home");
         let proc_dir = root.join("proc");
@@ -890,6 +893,7 @@ mod tests {
         for f in [&fake, &wt_fake, &real] {
             fs::create_dir_all(f.parent().unwrap()).unwrap();
             fs::write(f, "").unwrap();
+            fs::set_permissions(f, fs::Permissions::from_mode(0o755)).unwrap();
         }
         for (pid, target) in [("1", &fake), ("2", &wt_fake), ("3", &real)] {
             fs::create_dir_all(proc_dir.join(pid)).unwrap();
@@ -897,9 +901,35 @@ mod tests {
         }
         assert_eq!(find_server_t3(&proc_dir, &home), Some(real.clone()));
 
+        // 実行できないファイルは選ばない
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(find_server_t3(&proc_dir, &home), None);
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o755)).unwrap();
+
         // 本物が無ければ、偽物は選ばず None（PATH の t3 に落ちる）
         fs::remove_file(proc_dir.join("3/exe")).unwrap();
         assert_eq!(find_server_t3(&proc_dir, &home), None);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// `/proc/<pid>/exe` は実体のパスを返すので、HOME がシンボリックリンクでも実体と比べて選ぶ。
+    #[test]
+    fn find_server_t3_follows_symlinked_home() {
+        let root = fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("agent-watch-t3link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let real = root.join("home/.t3/wsl-runtime/a/t3");
+        fs::create_dir_all(real.parent().unwrap()).unwrap();
+        fs::write(&real, "").unwrap();
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o755)).unwrap();
+        let home_link = root.join("home-link");
+        symlink(root.join("home"), &home_link).unwrap();
+        let proc_dir = root.join("proc");
+        fs::create_dir_all(proc_dir.join("1")).unwrap();
+        symlink(&real, proc_dir.join("1/exe")).unwrap();
+
+        assert_eq!(find_server_t3(&proc_dir, &home_link), Some(real));
         let _ = fs::remove_dir_all(&root);
     }
 }

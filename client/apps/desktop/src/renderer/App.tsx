@@ -7,7 +7,7 @@ import { toUserError, userErrorMessage } from "@pelway/user-errors";
 import { useEffect, useMemo, useRef, useState } from "octane";
 import { approvalItem } from "./approval-item";
 import { decideComposerKey } from "./composer-keys";
-import { decisionItem, todayMail } from "./decision-item";
+import { decisionItem, todayMails } from "./decision-item";
 import { handoverItem } from "./handover-item";
 import { openLink } from "./open-link";
 import { useLiveSession } from "./useLiveSession";
@@ -105,8 +105,8 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
         today={{
           status: inbox !== null ? "ready" : live.connection === "offline" ? "failed" : "loading",
           decisions: inbox === null ? [] : mine.map((view) => decisionItem(view, nameOf)),
-          mails: (inbox?.needs_my_decision ?? []).map((item) => todayMail(item, live.approvals, nameOf)),
-          requests: (inbox?.my_requests ?? []).map((item) => todayMail(item, live.approvals, nameOf)),
+          mails: todayMails(inbox?.needs_my_decision ?? [], live.approvals, nameOf),
+          requests: todayMails(inbox?.my_requests ?? [], live.approvals, nameOf),
         }}
         aiStatuses={live.botStatuses.map(({ member_id, ...counts }) => ({ memberId: member_id, ...counts }))}
         isScriptMode={live.llmMode === "script"}

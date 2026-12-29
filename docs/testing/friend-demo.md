@@ -50,8 +50,8 @@
 ### 前日まで
 
 - [ ] デモに使う commit で、[起動の手順](windows-client-dev.md#4-起動する) を 1 回通した
-- [ ] リハーサルを 1 回通し、[#535](https://github.com/hatai/Pelway/issues/535) に記録した
-- [ ] リハーサルの間の[外への接続先](windows-client-dev.md#外への接続を確かめる)を記録し、LLM の提供元だけだった
+- [ ] リハーサルを 1 回通し、[#535](https://github.com/hatai/Pelway/issues/535) に記録した。LLM の応答を待つ時間は、下の「始める 30 分前」と同じにした
+- [ ] リハーサルの間の[外への接続先](windows-client-dev.md#外への接続を確かめる)を記録し、LLM の提供元と、リンク先に書いた例外だけだった
 - [ ] 録画を作り、PC の中のファイルとして再生できた
 
 ### 始める 30 分前
@@ -63,6 +63,12 @@
   ```powershell
   Test-Path Env:PELWAY_LLM_CHAT_MODEL
   Test-Path Env:PELWAY_LLM_CUSTOM_BASE_URL
+  ```
+
+- [ ] 起動する PowerShell で、LLM の応答を待つ時間を延ばした。既定のままだと、メールの下書きが間に合わずに固定の文面へ替わることがある
+
+  ```powershell
+  $env:PELWAY_LLM_TIMEOUT_SECS = "60"
   ```
 
 - [ ] キーを渡して起動し、`ready` の行が `llm=live`、`store=memory`、`mail=simulated` である。キーの渡し方は [dev-environment.md の「デモの LLM 接続」](../dev-environment.md#デモの-llm-接続330)。`llm=script` なら、キーが渡っていないか、`PELWAY_LLM_MODE` が残っている

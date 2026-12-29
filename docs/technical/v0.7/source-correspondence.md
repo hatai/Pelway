@@ -186,3 +186,4 @@ v0.6本文の元見出し100件を逆引きし、統合版の全見出しと追�
 | [Issue #184 受け入れ条件: 提供元を差し替えるためのインターフェース境界](https://github.com/hatai/Pelway/issues/184) | [統合先](body/03-ai-bot-runtime.md#ch03-sandbox-provider) | 追加 | Issue #184 に基づく新設。Rakazo の考え方だけを参照しコードは移植しない |
 | [Issue #487 受け入れ条件: 宣言項目の採否、当たる決まり、宣言に無い項目の扱い](https://github.com/hatai/Pelway/issues/487) | [統合先](body/11-integrations.md#ch11-capability-declaration) | 追加 | Issue #487 に基づく新設。sandbox-quantum/switch の考え方だけを参照しコードは移植しない |
 | [Issue #487 受け入れ条件: 取り消しの効き方と revoke の整合](https://github.com/hatai/Pelway/issues/487) | [統合先](body/11-integrations.md#ch11-revocation-scope) | 追加 | Issue #487 に基づく新設。sandbox-quantum/switch の考え方だけを参照しコードは移植しない |
+| [PR #92 OSSの技術調査を追加し、v0.7の技術選定に採否とRow Level SecurityのADRを反映](https://github.com/hatai/Pelway/pull/92) | [統合先](body/02-stack-comparison.md#調査を受けた採否) | 追加 | PR #92 に基づく新設。技術調査と競合調査の採否を本文へ統合した |

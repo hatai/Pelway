@@ -120,3 +120,17 @@ test("重ねて開くと最前面だけが Tab と Esc を受け、閉じると�
   expect(screen.getByRole("dialog")).toBe(below as HTMLElement);
   expect(document.activeElement).toBe(next);
 });
+
+test("収まらない説明は Tab の順に入り、キーボードで読める", () => {
+  openDialog({ onCancel: () => {}, onConfirm: () => {} });
+  const description = screen.getByRole("group", { name: "送信の確認" }) as HTMLElement;
+  Object.defineProperty(description, "scrollHeight", { value: 500 });
+  Object.defineProperty(description, "clientHeight", { value: 100 });
+  const [cancel, confirm] = ["やめる", "実行する"].map((name) => screen.getByRole("button", { name }));
+  for (const stop of [confirm, description, cancel]) {
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Tab" });
+    expect(document.activeElement).toBe(stop ?? null);
+  }
+  fireEvent.keyDown(document.body, { key: "Tab", shiftKey: true });
+  expect(document.activeElement).toBe(description);
+});

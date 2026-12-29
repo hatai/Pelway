@@ -254,6 +254,29 @@ test("「今日」の画面で判断待ちを決めると、会話のカード�
   await expect(screen.getByText(/◆ 決定 · 山本/)).toBeVisible();
 });
 
+test("キーボードで決めると、フォーカスは同じカードに残る。保存されなければ、そのまま選び直せる", async ({
+  keyboard,
+  screen,
+  server,
+}) => {
+  const question = "納期の案を2つ出して";
+  server.addDecision(question, "延ばす", "分けて納品する");
+  await screen.getByRole("option", "山本").tap();
+  const choose = screen.getByRole("button", "案Bに決める");
+  await expect(choose).toBeVisible();
+  server.responder = async (request, serve) => {
+    if (request.path.endsWith("/decide")) return new Response(null, { status: 503 });
+    return serve(request);
+  };
+  await choose.focus();
+  await keyboard.press("Enter");
+  await expect(screen.getByText("決定は保存されていません。もう一度選んでください。")).toBeVisible();
+  await expect(choose).toBeFocused();
+  server.responder = null;
+  await keyboard.press("Enter");
+  await expect(screen.getByRole("heading", question)).toBeFocused();
+});
+
 test("「今日」の文をクリックした後も、PageDown で下へ読み進められる", async ({ keyboard, resize, screen, server }) => {
   await resize(960, 640);
   for (let count = 1; count <= 8; count += 1) server.addDecision(`${count} 件目の判断`, "延ばす", "分けて納品する");
@@ -549,6 +572,27 @@ test("Enter を押し続けてスレッドを開閉しても、書きかけの�
   await expect(reply).toBeFocused();
   await expect(reply).toHaveValue("書きかけ");
   expect(server.messages).toHaveLength(count);
+});
+
+test("AI の発言の長い URL は、確認の画面の中をキーボードだけで回って読める", async ({ keyboard, screen, server }) => {
+  server.addMessage("m-hal", "bot", `[進行表](https://example.com/${"a1b2/".repeat(1200)})`);
+  const link = screen.getByRole("link", "進行表");
+  await link.focus();
+  await keyboard.press("Enter");
+  const dialog = screen.getByRole("dialog");
+  const url = dialog.getByRole("group");
+  const open = dialog.getByRole("button", "ブラウザで開く");
+  await expect(open).toBeFocused();
+  await keyboard.press("Tab");
+  await expect(url).toBeFocused();
+  await keyboard.press("End");
+  await keyboard.press("Tab");
+  await expect(dialog.getByRole("button", "やめる")).toBeFocused();
+  await keyboard.press("Tab");
+  await expect(open).toBeFocused();
+  await keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(link).toBeFocused();
 });
 
 test("Electron の窓は、960×640 より小さくできない", async ({ electron, platform }) => {

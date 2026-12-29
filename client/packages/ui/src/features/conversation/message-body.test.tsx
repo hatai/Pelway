@@ -64,3 +64,10 @@ test("コードのコピーは、その囲みの中身だけを渡す", () => {
   fireEvent.click(screen.getByRole("button", { name: "コードをコピー" }));
   expect(copied).toEqual(["a\n  b"]);
 });
+
+test("囲みの記号と同じ行に書いた文は、見せるがコードのコピーには入れない", () => {
+  const body = html([{ kind: "code", info: "js:app.js", text: "a\n  b" }]);
+  expect(body?.querySelector("pre")?.textContent).toBe("js:app.js\na\n  b");
+  fireEvent.click(screen.getByRole("button", { name: "コードをコピー" }));
+  expect(copied).toEqual(["a\n  b"]);
+});

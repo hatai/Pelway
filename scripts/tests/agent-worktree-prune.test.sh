@@ -4,9 +4,9 @@
 set -uo pipefail
 
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/agent-worktree-prune"
-ROOT="$(mktemp -d)"
-sleeper=""
-trap '[[ -n "$sleeper" ]] && kill "$sleeper" 2>/dev/null; rm -rf "$ROOT"' EXIT
+ROOT="$(cd -P "$(mktemp -d)" && pwd)"
+sleeper="" server=""
+trap '[[ -n "$sleeper" ]] && kill "$sleeper" 2>/dev/null; [[ -n "$server" ]] && kill "$server" 2>/dev/null; rm -rf "$ROOT"' EXIT
 failures=()
 
 BIN="$ROOT/bin"
@@ -376,6 +376,57 @@ check "worktree with process started during rescan kept" kept za-scan
 check "branch of worktree with process started during rescan kept" branch_kept za-scan
 check "process during rescan reported" grep -q "za-scan (プロセスが動いている: pid $sleeper sleep)" <<<"$out"
 kill "$sleeper"; wait "$sleeper" 2>/dev/null; sleeper=""
+
+# 27〜29. T3_BIN を渡さないときの t3 の選び方。
+# start_server <パス>: bash の写しを t3 の名前で置いて走らせ、偽の T3 サーバーにする
+# （/proc/<pid>/exe がその実体のパスを指す）。pid は $server に入れる
+start_server() {
+  mkdir -p "$(dirname "$1")"; cp "$(readlink -f "$(type -P bash)")" "$1"; chmod 755 "$1"
+  "$1" -c 'while :; do read -r -t 60 <> <(:); done' >/dev/null 2>&1 &
+  server=$!
+  for _ in {1..100}; do [[ "$(readlink "/proc/$server/exe")" == "$1" ]] && return 0; sleep 0.05; done
+  echo "fake server did not start: $1" >&2; return 1
+}
+stop_server() { kill "$server"; wait "$server" 2>/dev/null; server=""; }
+# run_unset <HOME>: T3_BIN なしで実行する。サーバーの t3（bash の写し）が選ばれると、カレントの thread を
+# スクリプトとして実行し、自分の場所を t3-used に残す。選ばれなければ PATH の $BIN/t3 が答える
+run_unset() {
+  rm -f "$ROOT/t3-used"
+  printf 'echo "$BASH" >>"%s"\nexec "%s" thread "$@"\n' "$ROOT/t3-used" "$BIN/t3" >"$ROOT/main/thread"
+  (cd "$ROOT/main" && env -u T3_BIN HOME="$1" PATH="$BIN:$PATH" PELWAY_T3_WORKTREES="$ROOT/wt" bash "$SCRIPT" --yes) >/dev/null 2>&1
+}
+mkdir -p "$ROOT/home" "$ROOT/empty-home"
+ln -s "$ROOT/home" "$ROOT/home-link"
+# mise の shim は HOME を変えると動かないため、jq は実体を PATH の先頭に置く
+jq_bin="$(type -P jq)"
+[[ "$jq_bin" != */mise/shims/* ]] || jq_bin="$(mise which jq)"
+ln -s "$jq_bin" "$BIN/jq"
+
+# 27. HOME がシンボリックリンクでも、実行中のサーバーの t3 を使う
+setup
+add_merged zb-link
+age
+start_server "$ROOT/home/.t3/wsl-runtime/a/t3"
+run_unset "$ROOT/home-link"
+stop_server
+check "symlinked HOME: running server's t3 used" grep -qxF "$ROOT/home/.t3/wsl-runtime/a/t3" "$ROOT/t3-used"
+check "symlinked HOME: merged worktree removed" gone zb-link
+
+# 28・29. $HOME/.t3/wsl-runtime/ の外にある、パスの形だけが同じ実行ファイルは使わず、PATH の t3 を使う
+start_server "$ROOT/fake/.t3/wsl-runtime/x/t3"
+setup
+add_merged zc-fake
+age
+run_unset "$ROOT/home"
+check "look-alike outside HOME not executed" [ ! -e "$ROOT/t3-used" ]
+check "look-alike outside HOME: t3 on PATH used" gone zc-fake
+setup
+add_merged zd-none
+age
+run_unset "$ROOT/empty-home"
+check "no runtime dir: look-alike not executed" [ ! -e "$ROOT/t3-used" ]
+check "no runtime dir: t3 on PATH used" gone zd-none
+stop_server
 
 if ((${#failures[@]})); then
   printf '\n%d failed\n' "${#failures[@]}"

@@ -10,7 +10,8 @@ export interface TodayMail {
   recipient: string;
   /** 承認者の表示名。 */
   decider: string;
-  status: "awaiting" | "sending" | "sent" | "unknown" | "other";
+  /** `sent-unchecked` は、送信済みだが、疑似送信かどうかが手元で分からない。 */
+  status: "awaiting" | "sending" | "sent" | "sent-unchecked" | "unknown" | "other";
   /** 疑似送信で送信済みになった。 */
   simulated: boolean;
 }
@@ -38,6 +39,7 @@ export type TodayItemKind = "decision" | "approval";
 const STATUS_KEYS = {
   sending: "approval-sending",
   sent: "approval-sent",
+  "sent-unchecked": "today-mail-sent-unchecked",
   unknown: "approval-unknown",
   other: "approval-closed",
 } as const satisfies Record<Exclude<TodayMail["status"], "awaiting">, MessageKey>;

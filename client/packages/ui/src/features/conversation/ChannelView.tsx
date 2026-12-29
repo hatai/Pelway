@@ -1,6 +1,15 @@
 /** @jsxImportSource octane */
 import { message, type Locale } from "@pelway/i18n";
-import { Banner, Button, countWaiting, DemoBanner, List, TodayView, type TodayViewProps } from "@pelway/ui";
+import {
+  Banner,
+  Button,
+  countWaiting,
+  DemoBanner,
+  List,
+  TodayView,
+  type TodayViewProps,
+  useDecisionAnnouncement,
+} from "@pelway/ui";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "octane";
 import type { KeyboardEvent } from "octane";
 import { Composer, type ComposerProps } from "./Composer";
@@ -147,6 +156,7 @@ export function ChannelView(props: ChannelViewProps) {
   const closeAfterChoice = () => (openSide === "rail" ? dismiss() : closeSide());
   const railLabel = message(locale, "rail-label");
   const infoLabel = message(locale, "info-title");
+  const announcement = useDecisionAnnouncement(locale, [...decisions, ...today.decisions]);
   const isToday = view === "today";
   const waiting = countWaiting(today);
   const todayLabel = message(locale, "rail-today");
@@ -300,6 +310,7 @@ export function ChannelView(props: ChannelViewProps) {
           <InfoPanel locale={locale} members={members} aiStatuses={aiStatuses} />
         </aside>
       </div>
+      {announcement}
     </main>
   );
 }
