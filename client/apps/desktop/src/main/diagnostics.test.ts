@@ -101,13 +101,34 @@ test("読む前にファイルが移されたら数え直し、残っている�
   mkdirSync(dumpDir);
   for (const name of ["a.dmp", "b.dmp"]) writeFileSync(join(dumpDir, name), name);
   const original = fs.readdirSync;
-  const list = spyOn(fs, "readdirSync").mockImplementationOnce(((...args: Parameters<typeof original>) => {
+  const list = spyOn(fs, "readdirSync").mockImplementation(((...args: Parameters<typeof original>) => {
     const listed = original(...args);
-    fs.renameSync(join(dumpDir, "a.dmp"), join(dumpDir, "moved.dmp"));
+    const moving = join(dumpDir, "a.dmp");
+    if (existsSync(moving)) fs.renameSync(moving, join(dumpDir, "moved.dmp"));
     return listed;
   }) as unknown as typeof original);
   await exportDiagnostics({ logDir, dumpDir, destination, redactor: createRedactor(), about: {} });
   list.mockRestore();
   const names = [...readZip(readFileSync(destination)).keys()].sort();
   expect(names).toEqual(["about.json", "crash-dumps/b.dmp", "crash-dumps/moved.dmp"]);
+});
+
+test("列挙する前にダンプのフォルダごと退避されても、ログは書き出す", async () => {
+  const [logDir, dumpDir, destination] = [join(root, "logs"), join(root, "Crashpad"), join(root, "out.zip")];
+  createFileLog({ dir: logDir, redactor: createRedactor() })("info", "起動");
+  mkdirSync(dumpDir);
+  const original = fs.readdirSync;
+  const list = spyOn(fs, "readdirSync").mockImplementation(((...args: Parameters<typeof original>) => {
+    if (args[0] === dumpDir && existsSync(dumpDir)) fs.renameSync(dumpDir, join(root, "退避"));
+    return original(...args);
+  }) as unknown as typeof original);
+  await exportDiagnostics({ logDir, dumpDir, destination, redactor: createRedactor(), about: {} });
+  list.mockRestore();
+  expect([...readZip(readFileSync(destination)).keys()].sort()).toEqual(["about.json", "logs/main.log"]);
+});
+
+test("ファイル名の上限いっぱいの名前にも書き出せる", async () => {
+  const destination = join(root, `${"a".repeat(251)}.zip`);
+  await save(destination);
+  expect(existsSync(destination)).toBe(true);
 });

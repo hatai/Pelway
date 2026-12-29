@@ -1,8 +1,8 @@
 // 診断情報の書き出し（ADR 0014 の「クラッシュとログ」）。zip を手元に作るだけで、外へは送らない。
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, type Dirent } from "node:fs";
 import { rename, rm, writeFile } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { message, type Locale } from "@pelway/i18n";
 import type { Log, Redactor } from "@pelway/logging";
 import { toUserError, userErrorMessage } from "@pelway/user-errors";
@@ -20,12 +20,21 @@ export interface DiagnosticsOptions {
 
 const isMissing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 
+function listFiles(root: string): Dirent[] {
+  try {
+    return readdirSync(root, { recursive: true, withFileTypes: true });
+  } catch (error) {
+    if (!isMissing(error)) throw error;
+    // フォルダがまだ無いか、列挙の途中で中のフォルダが移された。
+    return existsSync(root) ? readdirSync(root, { recursive: true, withFileTypes: true }) : [];
+  }
+}
+
 /** 列挙してから読むまでに、Crashpad や 2 つ目のプロセスがファイルを移すことがある。そのときは数え直す。 */
 function readFiles(root: string, prefix: string, extension: string, attempts = 3): ZipEntry[] {
   const entries: ZipEntry[] = [];
   let hasMissed = false;
-  if (!existsSync(root)) return entries;
-  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+  for (const entry of listFiles(root)) {
     if (!entry.isFile() || !entry.name.endsWith(extension)) continue;
     const path = join(entry.parentPath, entry.name);
     try {
@@ -38,9 +47,10 @@ function readFiles(root: string, prefix: string, extension: string, attempts = 3
   return hasMissed && attempts > 1 ? readFiles(root, prefix, extension, attempts - 1) : entries;
 }
 
-/** 書き終えてから置き換える。途中で失敗しても前の zip は残り、前の zip の権限も引き継がない。 */
+/** 書き終えてから置き換える。途中で失敗しても前の zip は残る。前の zip の緩い権限も引き継がない（Windows では 0600 が効かず、
+ * 保存先のフォルダの権限になる）。 */
 async function replaceFile(destination: string, data: Uint8Array): Promise<void> {
-  const temporary = `${destination}.${randomUUID()}.tmp`;
+  const temporary = join(dirname(destination), `.${randomUUID()}.tmp`);
   try {
     await writeFile(temporary, data, { mode: 0o600, flag: "wx" });
     await rename(temporary, destination);

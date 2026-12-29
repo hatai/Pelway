@@ -6,14 +6,14 @@ export const REDACTED = "[redacted]";
 const NAME_END = String.raw`[\\"']{0,4}\s{0,4}[:=,][\s[]{0,40}`;
 /** 値。順に、JSON の中の JSON の文字列、引用符の中（`\"` を含む）、閉じていない引用符の後ろ、引用符の無い 1 語。
  * `\s` は全角空白や、latin1 で読んだ UTF-8 の一部（0xA0）にも合うので、値の終わりには使わない。 */
-const VALUE = String.raw`\\"[^"\x00-\x1f]*"|"(?:\\.|[^"\\\x00-\x1f])*"|'(?:\\.|[^'\\\x00-\x1f])*'|["'][^\x00-\x1f]*|[^ "',;&\\\x00-\x1f]+`;
+const VALUE = String.raw`\\"[^"\x00-\x08\x0a-\x1f]*"|"(?:\\.|[^"\\\x00-\x08\x0a-\x1f])*"|'(?:\\.|[^'\\\x00-\x08\x0a-\x1f])*'|["'][^\x00-\x08\x0a-\x1f]*|[^ "',;&\\\x00-\x1f]+`;
 
 /** 1 つ目の括りは残す前置き、2 つ目の括りは伏せる値。取りこぼすより、余分に伏せる方を選ぶ。 */
 const PATTERNS: readonly RegExp[] = [
   // 本体を鍵に使う文字に限る。ダンプにある見出しだけの文字列から後ろを、すべて伏せてしまわないため。
   /()(-----BEGIN [A-Z ]*PRIVATE KEY-----[\w\s+/=:,.\\-]*?(?:-----END [A-Z ]*PRIVATE KEY-----|(?![\w\s+/=:,.\\-])))/g,
-  // 値の中に引用符や `;` が入るので、行（バイナリでは文字列）の終わりまで伏せる。
-  new RegExp(String.raw`((?:authorization|cookie)${NAME_END})([^\x00-\x1f]+)`, "gi"),
+  // 値の中に引用符や `;` が入るので、行（バイナリでは文字列）の終わりまで伏せる。タブはヘッダーの値の一部。
+  new RegExp(String.raw`((?:authorization|cookie)${NAME_END})([^\x00-\x08\x0a-\x1f]+)`, "gi"),
   /(\b(?:bearer|basic)(?:\s|%20)+)([\w.~+/=%-]+)/gi,
   /()(\beyJ[\w-]+(?:\.[\w-]*){2,4})/g,
   /()(\b(?:gh[a-z]_|github_pat_|glpat-|npm_|sk-|xox[a-z]-|AIza)[\w-]{16,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b)/g,

@@ -16,6 +16,8 @@ describe("既知の形の秘密を伏せる", () => {
     ["Set-Cookie: sid=opaque-value; HttpOnly", "opaque-value"],
     ["[\n  'x-api-key',\n  'opaque-value',\n  'accept'\n]", "opaque-value"],
     ["token=合言葉\u3000山と川", "山と川"],
+    ['Authorization: Digest username="tanaka",\tresponse="opaque-value"', "opaque-value"],
+    ['password: "correct\topaque-value"', "opaque-value"],
     ["https://user:合言葉\u3000山と川@example.com/", "山と川"],
     ["失敗: Bearer opaque-value を送った", "opaque-value"],
     [`値は ${JWT} です`, JWT],
@@ -92,6 +94,7 @@ test.each([
   ["複数行の PEM", "-----BEGIN PRIVATE KEY-----\r\nopaque-1\r\nopaque-2\r\n-----END PRIVATE KEY-----", "opaque-"],
   ["日本語を含む値", 'password: "合言葉は山と川"', "山と川"],
   ["全角空白を含む値", "password: 合言葉\u3000山と川", "山と川"],
+  ["タブを含むヘッダー", 'Authorization: Digest username="tanaka",\tresponse="opaque-value"', "opaque-value"],
 ])("UTF-16 の%sを、偶数と奇数のどちらの位置から始まっても伏せる", (_name, text, secret) => {
   for (const offset of [0, 1]) {
     const input = Buffer.concat([Buffer.alloc(offset, 1), Buffer.from(text, "utf16le"), Buffer.from([0, 0, 7])]);
