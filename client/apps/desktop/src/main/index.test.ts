@@ -2,10 +2,10 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { SERVER_CONFIG_CHANNEL } from "@pelway/contracts";
+import { OPEN_LINK_CHANNEL, SERVER_CONFIG_CHANNEL } from "@pelway/contracts";
 import type { HeadersReceivedListener } from "./csp";
 
-type Handler = (event: unknown) => unknown;
+type Handler = (event: unknown, value?: unknown) => unknown;
 
 const registered: {
   ipc: Map<string, Handler>;
@@ -13,7 +13,17 @@ const registered: {
   headers: { urls: string[]; listener: HeadersReceivedListener }[];
   loaded: string[];
   switches: Map<string, string>;
-} = { ipc: new Map(), protocol: new Map(), headers: [], loaded: [], switches: new Map() };
+  opened: string[];
+  isPermitted: ((contents: null, permission: string, origin: string) => boolean) | null;
+} = {
+  ipc: new Map(),
+  protocol: new Map(),
+  headers: [],
+  loaded: [],
+  switches: new Map(),
+  opened: [],
+  isPermitted: null,
+};
 
 const app = {
   isPackaged: false,
@@ -39,7 +49,7 @@ void mock.module("electron", () => ({
     fetch: (url: string) =>
       Promise.resolve(new Response(readFileSync(fileURLToPath(url)), { headers: { "Content-Type": "text/html" } })),
   },
-  shell: { openExternal: () => Promise.resolve() },
+  shell: { openExternal: async (url: string) => void registered.opened.push(url) },
   protocol: {
     registerSchemesAsPrivileged() {},
     handle: (scheme: string, handler: (request: { url: string }) => Promise<Response>) =>
@@ -49,7 +59,7 @@ void mock.module("electron", () => ({
     defaultSession: {
       setSpellCheckerLanguages() {},
       setPermissionRequestHandler() {},
-      setPermissionCheckHandler() {},
+      setPermissionCheckHandler: (check: typeof registered.isPermitted) => (registered.isPermitted = check),
       webRequest: {
         onHeadersReceived: (filter: { urls: string[] }, listener: HeadersReceivedListener) =>
           registered.headers.push({ urls: filter.urls, listener }),
@@ -98,6 +108,15 @@ test("配布版は同梱の画面を読み、その応答に、IPC で渡す接�
   expect(registered.ipc.get(SERVER_CONFIG_CHANNEL)!({ senderFrame: { url: page } })).toEqual({
     serverUrl: "http://127.0.0.1:9999",
   });
+});
+
+test("リンクは OS のブラウザに渡し、画面の権限はクリップボードへの書き込みだけを許す", async () => {
+  await startMain(true);
+  const page = "pelway://app/index.html";
+  await registered.ipc.get(OPEN_LINK_CHANNEL)?.({ senderFrame: { url: page } }, "https://example.com/a");
+  expect(registered.opened).toEqual(["https://example.com/a"]);
+  expect(registered.isPermitted?.(null, "clipboard-sanitized-write", page)).toBe(true);
+  expect(registered.isPermitted?.(null, "clipboard-read", page)).toBe(false);
 });
 
 test("開発版は開発サーバーの画面を読み、その応答に、IPC で渡す接続先だけを許す CSP が付く", async () => {

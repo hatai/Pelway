@@ -535,6 +535,10 @@
   overflow-y: auto;
 }
 
+.pw-message-pre > pre {
+  white-space: inherit;
+}
+
 .pw-message-pre > .pw-button {
   margin-block-start: var(--pw-space-8);
   background: var(--pw-bg);

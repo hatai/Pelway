@@ -78,3 +78,8 @@ export const Blocks: Story<MessageBodyProps> = {
     ],
   },
 };
+
+/** 欄の幅より長い行のコードも、折り返して横にあふれない。 */
+export const LongCode: Story<MessageBodyProps> = {
+  args: { content: [{ kind: "code", text: `curl https://example.com/${"a1b2/".repeat(60)} -o plan.pdf` }] },
+};

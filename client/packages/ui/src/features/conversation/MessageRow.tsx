@@ -34,6 +34,11 @@ export interface MessageRowProps extends MessageActions {
   children?: OctaneNode;
 }
 
+/** 押したままの Enter で、リンクやコピーを続けて実行したり、出たばかりの確認を通したりしない。 */
+function ignoreHeldEnter(event: KeyboardEvent<HTMLElement>): void {
+  if (event.repeat && event.key === "Enter") event.preventDefault();
+}
+
 /** 発言 1 件。`ol` の中に置く。 */
 export function MessageRow({ locale, message: item, onOpenLink, onCopy, children }: MessageRowProps) {
   const { author, isAi, body, content, createdAt } = item;
@@ -49,7 +54,7 @@ export function MessageRow({ locale, message: item, onOpenLink, onCopy, children
     <li class="pw-message">
       <Avatar name={author} isAi={isAi} locale={locale} />
       <div class="pw-message-content">
-        <div class="pw-message-meta">
+        <div class="pw-message-meta" onKeyDown={ignoreHeldEnter}>
           <strong class="pw-message-author">{author}</strong>
           {isAi ? <AiBadge locale={locale} /> : null}
           <time dateTime={new Date(createdAt).toISOString()} title={dateTime.format(createdAt)}>
@@ -59,12 +64,7 @@ export function MessageRow({ locale, message: item, onOpenLink, onCopy, children
             {message(locale, "message-copy")}
           </Button>
         </div>
-        <div
-          onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
-            // 押したままの Enter で、リンクを続けて開いたり、出たばかりの確認を通したりしない。
-            if (event.repeat && event.key === "Enter") event.preventDefault();
-          }}
-        >
+        <div onKeyDown={ignoreHeldEnter}>
           <MessageBody
             locale={locale}
             content={content}

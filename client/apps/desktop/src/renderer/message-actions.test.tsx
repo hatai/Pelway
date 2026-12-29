@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@octanejs/t
 import { createFakePelwayServer, type FakePelwayServer } from "../../../../test/fake-pelway-server";
 import { App } from "./App";
 
-const URL = "https://example.com/a?b=1";
+const LINK_URL = "https://example.com/a?b=1";
 let server: FakePelwayServer;
 let opened: string[];
 let copied: string[];
@@ -46,17 +46,17 @@ const pressLink = async () => {
 const dialog = () => within(screen.getByRole("dialog"));
 
 test("人の発言のリンクは、確認なしで OS のブラウザに渡す", async () => {
-  server.addMessage("m-sato", "human", `[資料](${URL})`);
+  server.addMessage("m-sato", "human", `[資料](${LINK_URL})`);
   await pressLink();
-  await waitFor(() => expect(opened).toEqual([URL]));
+  await waitFor(() => expect(opened).toEqual([LINK_URL]));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("AI の発言のリンクは、開く先の全体を見せて、確かめてから開く", async () => {
-  server.addMessage("m-hal", "bot", `[資料](${URL})`);
+  server.addMessage("m-hal", "bot", `[資料](${LINK_URL})`);
   await pressLink();
   expect(dialog().getByText("example.com を開きますか")).toBeDefined();
-  expect(dialog().getByText(URL)).toBeDefined();
+  expect(dialog().getByText(LINK_URL)).toBeDefined();
   fireEvent.click(dialog().getByRole("button", { name: "やめる" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(opened).toEqual([]);
@@ -66,12 +66,24 @@ test("AI の発言のリンクは、開く先の全体を見せて、確かめ�
   fireEvent.click(dialog().getByRole("button", { name: "ブラウザで開く" }), { detail: 2 });
   expect(opened).toEqual([]);
   fireEvent.click(dialog().getByRole("button", { name: "ブラウザで開く" }), { detail: 1 });
-  await waitFor(() => expect(opened).toEqual([URL]));
+  await waitFor(() => expect(opened).toEqual([LINK_URL]));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+test("押したままの Enter の繰り返しでは、リンクも確認もコピーも実行しない", async () => {
+  server.addMessage("m-hal", "bot", `[資料](${LINK_URL})`);
+  await pressLink();
+  // fireEvent は既定の動作が止められると false を返す。止まれば、ブラウザはボタンやリンクを押さない。
+  const held = (element: HTMLElement) => fireEvent.keyDown(element, { key: "Enter", repeat: true });
+  const row = within(screen.getByRole("link", { name: "資料" }).closest("li") as HTMLElement);
+  expect(held(dialog().getByRole("button", { name: "ブラウザで開く" }))).toBe(false);
+  expect(held(row.getByRole("link", { name: "資料" }))).toBe(false);
+  expect(held(row.getByRole("button", { name: "コピー" }))).toBe(false);
+  expect(fireEvent.keyDown(row.getByRole("link", { name: "資料" }), { key: "Enter" })).toBe(true);
+});
+
 test("スレッドの中の確認を Esc で取り消しても、スレッドは閉じない", async () => {
-  server.addMessage("m-hal", "bot", `[資料](${URL})`);
+  server.addMessage("m-hal", "bot", `[資料](${LINK_URL})`);
   render(App, { props: { locale: "ja", fetch: server.fetch } });
   const row = (await screen.findByRole("link", { name: "資料" })).closest("li") as HTMLElement;
   fireEvent.click(within(row).getByRole("button", { name: "スレッドに返信" }));
@@ -99,7 +111,7 @@ test("発言のコピーは、書式の記号も含めた元の文を書き、�
 
 test("リンクを開けなければ、理由の中身は出さずに知らせる", async () => {
   isBroken = true;
-  server.addMessage("m-sato", "human", `[資料](${URL})`);
+  server.addMessage("m-sato", "human", `[資料](${LINK_URL})`);
   await pressLink();
   await screen.findByText("リンクを開けませんでした");
   expect(document.body.textContent).not.toContain("failed:");
