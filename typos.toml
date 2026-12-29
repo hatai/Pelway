@@ -1,7 +1,8 @@
 #:schema https://raw.githubusercontent.com/crate-ci/typos/master/typos.schema.json
 # typos（スペルチェッカ）のリポジトリ共通設定。
 # typos は mise.toml でピンした typos を、hk.pkl の Builtins.typos ステップ
-# （pre-commit・hk check --all＝CI）から --force-exclude 付きで呼び出される形で使う。
+# （pre-commit・nightly の hk check --all）と mise の typos-check タスクから
+# --force-exclude 付きで呼び出される形で使う。
 # このファイルの除外はその経路すべて（素の typos 実行を含む）で効く。
 
 [files]
@@ -14,8 +15,8 @@
 # 凍結文書（docs/）・ブランド素材（assets/）・正本トークンの写し・eval の成果物は検査対象外
 # （hk.pkl の typos ステップも同じ理由で除外していた。除外の正本はここに置く）。
 extend-exclude = [
-  ".agents/skills", ".claude/skills", "evals/agent-team/*/environment/**",
-  "/docs", "/assets", "/crates/pelway-client-ui/tokens", ".eval-workspace",
+  "/.agents/skills", "/.claude/skills", "/evals/agent-team/*/environment/**",
+  "/docs", "/assets", "/crates/pelway-client-ui/tokens", "/.eval-workspace",
 ]
 
 [default.extend-words]
