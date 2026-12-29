@@ -88,60 +88,98 @@ const scanCss = (sourceText: string, tokens: ReadonlySet<string>): Found[] =>
     return kind === undefined ? [] : [{ offset: declaration.offset, kind, text: declaration.text }];
   });
 
-type Binding = { name: string; scope: ast.AstNode; value: ast.AstNode | undefined; at: number };
+type Binding = {
+  name: string;
+  scope: ast.AstNode;
+  execution: ast.AstNode;
+  value: ast.AstNode | undefined;
+  at: number;
+  assigned: boolean;
+};
 type Resolve = (value: unknown) => ast.AstNode | undefined;
 
 const SCOPE =
   /^(?:Program|BlockStatement|FunctionDeclaration|FunctionExpression|ArrowFunctionExpression|For\w*Statement)$/;
+const EXECUTION = /^(?:Program|FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/;
 
 /** 名前を、同じファイルでその名前に入れた式にたどる関数を返す。引数や import のように、値が書かれていない名前は undefined にする。 */
 function bindingsOf(root: ast.AstNode): (identifier: ast.AstNode) => ast.AstNode | undefined {
   const bindings: Binding[] = [];
-  const bind = (pattern: unknown, scope: ast.AstNode, value: ast.AstNode | undefined): void => {
+  const executions: ast.AstNode[] = [];
+  const bind = (
+    pattern: unknown,
+    scope: ast.AstNode,
+    execution: ast.AstNode,
+    value: ast.AstNode | undefined,
+    assigned = false,
+  ): void => {
     if (!ast.isAstNode(pattern)) return;
     if (pattern.type === "Identifier") {
-      bindings.push({ name: String(pattern["name"]), scope, value, at: pattern.start ?? 0 });
+      bindings.push({ name: String(pattern["name"]), scope, execution, value, at: pattern.start ?? 0, assigned });
       return;
     }
     if (pattern.type === "AssignmentPattern") {
-      bind(pattern["left"], scope, ast.isAstNode(pattern["right"]) ? pattern["right"] : value);
+      bind(pattern["left"], scope, execution, ast.isAstNode(pattern["right"]) ? pattern["right"] : value, assigned);
       return;
     }
     if (pattern.type === "RestElement") {
-      bind(pattern["argument"], scope, undefined);
+      bind(pattern["argument"], scope, execution, undefined, assigned);
       return;
     }
     if (pattern.type === "ObjectPattern") {
       for (const property of ast.nodeChildren(pattern["properties"])) {
-        if (property.type === "Property") bind(property["value"], scope, undefined);
-        else bind(property, scope, undefined);
+        if (property.type === "Property") bind(property["value"], scope, execution, undefined, assigned);
+        else bind(property, scope, execution, undefined, assigned);
       }
       return;
     }
     if (pattern.type === "ArrayPattern") {
-      for (const element of ast.nodeChildren(pattern["elements"])) bind(element, scope, undefined);
+      for (const element of ast.nodeChildren(pattern["elements"])) bind(element, scope, execution, undefined, assigned);
     }
   };
-  const walk = (node: ast.AstNode, outer: ast.AstNode): void => {
+  const walk = (node: ast.AstNode, outer: ast.AstNode, outerExecution: ast.AstNode): void => {
     const scope = SCOPE.test(node.type) ? node : outer;
-    if (node.type === "FunctionDeclaration") bind(node["id"], outer, node);
-    for (const parameter of ast.nodeChildren(node["params"])) bind(parameter, scope, undefined);
+    const execution = EXECUTION.test(node.type) ? node : outerExecution;
+    if (EXECUTION.test(node.type)) executions.push(node);
+    if (node.type === "FunctionDeclaration") bind(node["id"], outer, outerExecution, node);
+    for (const parameter of ast.nodeChildren(node["params"])) bind(parameter, scope, execution, undefined);
     if (node.type === "VariableDeclarator") {
-      bind(node["id"], scope, ast.isAstNode(node["init"]) ? node["init"] : undefined);
+      bind(node["id"], scope, execution, ast.isAstNode(node["init"]) ? node["init"] : undefined);
     }
     if (node.type === "AssignmentExpression" && node["operator"] === "=") {
-      bind(node["left"], scope, ast.isAstNode(node["right"]) ? node["right"] : undefined);
+      bind(node["left"], scope, execution, ast.isAstNode(node["right"]) ? node["right"] : undefined, true);
     }
-    for (const child of ast.childAstNodes(node)) walk(child, scope);
+    for (const child of ast.childAstNodes(node)) walk(child, scope, execution);
   };
-  walk(root, root);
+  walk(root, root, root);
   const contains = (scope: ast.AstNode, node: ast.AstNode): boolean =>
     (scope.start ?? 0) <= (node.start ?? 0) && (node.end ?? 0) <= (scope.end ?? 0);
+  const containsAt = (scope: ast.AstNode, at: number): boolean => (scope.start ?? 0) <= at && at <= (scope.end ?? 0);
+  const declarations = bindings.filter(({ assigned }) => !assigned);
+  const scopedBindings = bindings.map((binding) => {
+    if (!binding.assigned) return binding;
+    const target = declarations
+      .filter(
+        (declaration) =>
+          declaration.name === binding.name &&
+          declaration.at <= binding.at &&
+          containsAt(declaration.scope, binding.at),
+      )
+      .sort((left, right) => (right.scope.start ?? 0) - (left.scope.start ?? 0) || right.at - left.at)[0];
+    return target === undefined ? binding : { ...binding, scope: target.scope };
+  });
+  const innermostExecution = (node: ast.AstNode): ast.AstNode =>
+    executions
+      .filter((scope) => contains(scope, node))
+      .sort((left, right) => (right.start ?? 0) - (left.start ?? 0))[0] ?? root;
   // 内側の scope ほど後から始まる。
-  return (identifier) =>
-    bindings
+  return (identifier) => {
+    const execution = innermostExecution(identifier);
+    return scopedBindings
       .filter(({ name, scope }) => name === identifier["name"] && contains(scope, identifier))
+      .filter((binding) => binding.execution !== execution || binding.at <= (identifier.start ?? 0))
       .sort((left, right) => (right.scope.start ?? 0) - (left.scope.start ?? 0) || right.at - left.at)[0]?.value;
+  };
 }
 
 /** 括弧や型の注釈を外し、名前と `styles.box` の形を、書いてある式までたどる。 */

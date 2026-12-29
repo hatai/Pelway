@@ -263,3 +263,20 @@ export const Size = ({ w }: { w: number }) => <p style={\`height: 12px; width: \
   expect(lines.some((line) => line.endsWith("色のリテラル: color: red"))).toBe(true);
   expect(lines.some((line) => line.endsWith("トークンを通さない値: height: 12px"))).toBe(true);
 });
+
+test("使用より後の代入で前のクラスと色を隠さない", () => {
+  const { code, lines } = check({
+    "packages/ui/src/App.tsx": `let cls = "pw-a";
+const view = <p class={cls} />;
+cls = "pw-b";
+let color = "red";
+const styleView = <p style={{ color }} />;
+color = "inherit";
+`,
+    "packages/ui/src/app.css": `.pw-a { color: var(--pw-ink); }
+`,
+  });
+  expect(code).toBe(1);
+  expect(lines.some((line) => line.includes("使っていない CSS クラス: .pw-a"))).toBe(false);
+  expect(lines.some((line) => line.endsWith("色のリテラル: color: red"))).toBe(true);
+});
