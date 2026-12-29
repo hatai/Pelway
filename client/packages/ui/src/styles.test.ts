@@ -86,7 +86,7 @@ test("会話の入力欄は静止時に枠が無く、AI アバターは地の�
   );
 });
 
-test("列を並べる幅の区切りは、トークンの breakpoint と同じ", () => {
+test("画面の幅と高さの区切りは、トークンの breakpoint と窓の最小の高さと同じ", () => {
   const tokens = join(import.meta.dir, "../../../../docs/design-system/tokens/pelway.tokens.json");
   const themes = generateThemesCss(readFileSync(tokens, "utf8"));
   const breakpoint = (name: string) => new RegExp(`--pw-bp-${name}: (\\d+px);`).exec(themes)?.[1];
@@ -97,6 +97,7 @@ test("列を並べる幅の区切りは、トークンの breakpoint と同じ",
     `@media (width < ${sidebar})`,
     `@media (width < ${panel})`,
     `@media (width < ${narrow})`,
+    `@media (height < ${/--pw-size-window-min-h: (\d+px);/.exec(themes)?.[1]})`,
   ]);
 });
 

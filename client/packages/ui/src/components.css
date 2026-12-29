@@ -773,6 +773,13 @@
   gap: var(--pw-space-8);
 }
 
+/* 高さの区切りは、窓の最小の高さのトークンと同じ値。これより低くなるのは画面を拡大したときで、会話の表示を先に確保する。 */
+@media (height < 640px) {
+  .pw-suggestions {
+    display: none;
+  }
+}
+
 .pw-composer-input {
   flex: 1;
   box-sizing: border-box;

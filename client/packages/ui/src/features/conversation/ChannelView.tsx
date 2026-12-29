@@ -155,6 +155,8 @@ export function ChannelView(props: ChannelViewProps) {
     <main
       class="pw-app"
       lang={locale}
+      // フォーカスを受けない所をクリックしても、下の Esc が届くように、body の代わりに受ける。
+      tabindex={-1}
       onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
         if (event.key === "Escape") dismiss();
       }}
