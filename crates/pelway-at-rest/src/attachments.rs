@@ -227,7 +227,12 @@ mod tests {
             .join("workspaces")
             .join("ws-synthetic")
             .join("attachments")
-            .join("sha256:att-1");
+            // Windows のファイル名に `:` は使えず、object_store が置き換えて保存する。
+            .join(if cfg!(windows) {
+                "sha256%3Aatt-1"
+            } else {
+                "sha256:att-1"
+            });
         assert_eq!(
             std::fs::read(&file).expect("ファイルが root の下にある"),
             b"bytes on disk"

@@ -636,6 +636,7 @@ mod tests {
 
     // (s3) /dev/urandom から2回読んだ salt は 32 バイトで、互いに異なる。
     #[test]
+    #[cfg_attr(windows, ignore = "/dev/urandom を読むため、Windows では動かない")]
     fn urandom_salts_are_32_bytes_and_distinct() {
         let a = process_salt().expect("salt a");
         let b = process_salt().expect("salt b");
@@ -647,6 +648,7 @@ mod tests {
     // (s4) 同じ salt から別々に作った2つの Logger の仮名は同じに、salt が違えば
     // 違う仮名になること。どちらも2つの Logger を別々に作って比べる。
     #[test]
+    #[cfg_attr(windows, ignore = "/dev/urandom を読むため、Windows では動かない")]
     fn same_salt_same_pseudonym_and_different_salt_differs() {
         let sink = Arc::new(NullSink) as Arc<dyn LogSink>;
         let salt_a = process_salt().expect("salt a");

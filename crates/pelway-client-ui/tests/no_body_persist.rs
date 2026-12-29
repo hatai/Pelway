@@ -222,9 +222,20 @@ fn resolved_dir_inside(worktree_real: &Path, candidate: &Path) -> Option<PathBuf
     (real.is_dir() && real.starts_with(worktree_real)).then_some(real)
 }
 
+/// Windows の canonicalize が付ける `\\?\` を外す。付いたパスと付かないパスは、同じ
+/// 場所でも字面の比較で一致しないため。Unix ではそのまま返す。
+fn without_verbatim_prefix(path: &Path) -> PathBuf {
+    match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
+        Some(plain) if cfg!(windows) => PathBuf::from(plain),
+        _ => path.to_path_buf(),
+    }
+}
+
 /// パスが root の中かどうかの純粋な（ファイルシステムに触れない）判定。
 /// `..` で root の外へ出るパスは外とみなす。
 fn lexically_inside(root: &Path, candidate: &Path) -> bool {
+    let root = &without_verbatim_prefix(root);
+    let candidate = &without_verbatim_prefix(candidate);
     let joined = if candidate.is_absolute() {
         candidate.to_path_buf()
     } else {

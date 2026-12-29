@@ -225,6 +225,7 @@ fn logs_have_no_canary_and_at_least_one_event() {
 
 // (a2) 本物の送信（#1438）でも、トークン・宛先・件名・本文がログに出ないこと。
 #[test]
+#[cfg_attr(windows, ignore = "/dev/urandom を読むため、Windows では動かない")]
 fn sent_and_refused_mail_have_no_canary_in_logs() {
     const TO: &str = "customer@example.invalid";
     let mock = mail_mock::MailMock::start(mail_mock::Reply::Accept);

@@ -313,6 +313,7 @@ fn runner_entry_refuses_non_loopback_listen() {
 
 // #1438: 許可した宛先の下書きを AI が作っても、人が承認するまで本物の送信は始まらない。
 #[test]
+#[cfg_attr(windows, ignore = "/dev/urandom を読むため、Windows では動かない")]
 fn bot_messages_alone_never_send_mail() {
     const TO: &str = "allowed@example.invalid";
     let mock = mail_mock::MailMock::start(mail_mock::Reply::Accept);
