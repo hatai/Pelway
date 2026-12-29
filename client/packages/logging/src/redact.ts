@@ -20,9 +20,6 @@ const PATTERNS: readonly RegExp[] = [
   /(\/\/[^\s/:@]*:)([^\s/@]+)(?=@)/g,
 ];
 
-/** ダンプの中の UTF-16LE の ASCII 文字列（latin1 で読むと 1 文字おきに NUL が入る）。 */
-const UTF16_ASCII = /(?:[\x20-\x7e]\0){6,}/g;
-
 export interface Redactor {
   /** この後に書くログと書き出しで伏せる値を足す。読み込んだトークンなどを、使う前に登録する。 */
   register(secret: string): void;
@@ -57,10 +54,12 @@ export function createRedactor(): Redactor {
           text = text.replaceAll(Buffer.from(secret, encoding).toString("latin1"), stars);
         }
       }
-      text = applyPatterns(text, stars).replace(UTF16_ASCII, (match) =>
-        [...applyPatterns(match.replaceAll("\0", ""), stars)].map((character) => `${character}\0`).join(""),
-      );
-      return Buffer.from(text, "latin1");
+      const output = Buffer.from(applyPatterns(text, stars), "latin1");
+      // UTF-16 の文字列は偶数と奇数のどちらの位置からも始まりうるので、両方で読む。
+      for (const offset of [0, 1]) {
+        output.write(applyPatterns(output.toString("utf16le", offset), stars), offset, "utf16le");
+      }
+      return output;
     },
   };
 }

@@ -74,3 +74,16 @@ test("バイナリは長さと秘密以外のバイトを変えず、UTF-8 と U
   expect(output.subarray(0, 4)).toEqual(edge);
   expect(output.subarray(-4)).toEqual(edge);
 });
+
+test.each([
+  ["複数行の PEM", "-----BEGIN PRIVATE KEY-----\r\nopaque-1\r\nopaque-2\r\n-----END PRIVATE KEY-----", "opaque-"],
+  ["日本語を含む値", 'password: "合言葉は山と川"', "山と川"],
+])("UTF-16 の%sを、偶数と奇数のどちらの位置から始まっても伏せる", (_name, text, secret) => {
+  for (const offset of [0, 1]) {
+    const input = Buffer.concat([Buffer.alloc(offset, 1), Buffer.from(text, "utf16le"), Buffer.from([0, 0, 7])]);
+    const output = createRedactor().redactBytes(input);
+    expect(output).toHaveLength(input.length);
+    expect(output.includes(Buffer.from(secret, "utf16le"))).toBe(false);
+    expect(output.at(-1)).toBe(7);
+  }
+});
