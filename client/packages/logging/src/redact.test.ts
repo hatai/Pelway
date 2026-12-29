@@ -18,6 +18,7 @@ describe("既知の形の秘密を伏せる", () => {
     ["token=合言葉\u3000山と川", "山と川"],
     ['Authorization: Digest username="tanaka",\tresponse="opaque-value"', "opaque-value"],
     ['password: "correct\topaque-value"', "opaque-value"],
+    ["https://利用者\u3000名:opaque-value@example.com/", "opaque-value"],
     ["https://user:合言葉\u3000山と川@example.com/", "山と川"],
     ["失敗: Bearer opaque-value を送った", "opaque-value"],
     [`値は ${JWT} です`, JWT],

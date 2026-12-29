@@ -54,7 +54,9 @@ test("一度失敗しても、その後に画面を出せれば成功とし、�
 });
 
 test("起動が終わる前に利用者が閉じても失敗に数えず、それまでの失敗の数も消さない", () => {
-  for (let index = 0; index < 3; index++) begin();
+  for (let index = 0; index < 3; index++) begin().exited();
+  expect(begin().needsRecovery).toBe(false);
+  for (let index = 0; index < 2; index++) begin();
   begin().exited();
   expect(begin()).toMatchObject({ previousUnclean: false, needsRecovery: true });
 });

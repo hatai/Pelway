@@ -898,30 +898,57 @@ fn connection_lost_during_startup_exits_instead_of_safe_mode() {
     let mut child = demo_server_command()
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .env("PELWAY_DEMO_BIND_ADDR", "127.0.0.1:0")
         .env(DATABASE_URL_ENV, db.url())
         .spawn()
         .expect("spawn pelway-demo-server");
 
     // 移行の lock を待っているサーバーの接続を、データベースの再起動のようにすべて切る。
-    let cut = "WITH waiting AS (SELECT count(*) AS n FROM pg_locks l \
+    // `pg_locks` は実行中に変わるので、観察と切断を分けて、観察した pid を明示する。
+    let lock_rows = "SELECT pid, granted FROM pg_locks l \
          JOIN pg_database d ON d.oid = l.database \
-         WHERE l.locktype = 'advisory' AND NOT l.granted AND d.datname = current_database()) \
-         SELECT count(pg_terminate_backend(l.pid)) FROM pg_locks l \
-         JOIN pg_database d ON d.oid = l.database, waiting \
-         WHERE waiting.n > 0 AND l.locktype = 'advisory' AND d.datname = current_database() \
-         AND l.pid <> pg_backend_pid()";
-    let was_cut = wait_until(|| {
-        let n: i64 = rt
-            .block_on(sqlx::query_scalar(cut).fetch_one(&mut migrating))
-            .expect("terminate");
-        n == 2
+         WHERE l.locktype = 'advisory' AND d.datname = current_database() \
+         AND l.pid <> pg_backend_pid() ORDER BY pid";
+    let mut observed = Vec::new();
+    let ready = wait_until(|| {
+        let rows: Vec<(i32, bool)> = rt
+            .block_on(sqlx::query_as(lock_rows).fetch_all(&mut migrating))
+            .expect("pg_locks");
+        observed = rows.clone();
+        rows.len() == 2 && rows.iter().filter(|(_, granted)| !granted).count() == 1
     });
+    let pids: Vec<i32> = if ready {
+        observed.iter().map(|(pid, _)| *pid).collect()
+    } else {
+        Vec::new()
+    };
+    let cut: Vec<bool> = if pids.is_empty() {
+        Vec::new()
+    } else {
+        rt.block_on(
+            sqlx::query_scalar(
+                "SELECT pg_terminate_backend(t.pid) FROM unnest($1::int[]) AS t(pid)",
+            )
+            .bind(&pids)
+            .fetch_all(&mut migrating),
+        )
+        .expect("terminate")
+    };
+    let was_cut = ready && cut.len() == 2 && cut.iter().all(|cut| *cut);
+    if !was_cut {
+        let _ = child.kill();
+    }
     // 安全モードに入ったときは、標準入力を閉じると正常に終わる。
     drop(child.stdin.take());
     let output = child.wait_with_output().expect("wait");
-    assert!(was_cut, "lock を待つ接続と、使っている印の接続を切ること");
+    assert!(
+        was_cut,
+        "lock を待つ接続と、使っている印の接続を切ること \
+         (ready={ready}, observed={observed:?}, cut={cut:?}, status={:?})\nstderr:\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(stdout, "", "待ち受けを始めない");
     assert!(!output.status.success());
