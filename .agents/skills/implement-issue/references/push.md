@@ -53,4 +53,4 @@ gh pr create --draft --assignee "<担当者>" --title "<日本語のタイトル
 - 受け入れ条件がスクリーンショットや画像の添付を求めるときは、`docs/agents/pr-image-attachments.md` の手順に従う。
 - T3 のスレッドでは、作った PR をすべてスレッドに紐付ける（`link_pull_requests`）。
 
-修正では PR を作り直さない。push したら `gh pr edit <N> --body-file` で、検証した sha、「確認方法/検証」、「失敗の筋」、「リスクとセキュリティへの影響」を今の head に合わせる。前の版の結果は本文に残さない。
+修正では PR を作り直さない。push したら、skill `write-pull-request` の「既存の本文を書き換える」の順で、検証した sha、「確認方法/検証」、「失敗の筋」、「リスクとセキュリティへの影響」を今の head に合わせる。前の版の結果は本文に残さない。

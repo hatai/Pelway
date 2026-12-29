@@ -246,6 +246,21 @@ findings() {
         (.user.login == "github-actions[bot]" and ((.body // "") | contains("<!-- octocov -->")))
       );'
 
+  # レビューの結果（1 行目が `<!-- ai-review `。形と書き手の条件は skill review-pr）は、作成者と同じ
+  # アカウントから出ることがあるので、書き手でなく「この PR で直す」の有無で返信待ちを決める。
+  # 1 行目の件数と節の中身の両方が 0 件と読めるときだけ除き、食い違うものや読めないものは隠さない。
+  local review_def='
+    def review_result:
+      ((.body // "") | startswith("<!-- ai-review "))
+      and (.user.type != "Bot" or .user.login == "pelway-review[bot]");
+    def no_fix:
+      (.body | [splits("\r?\n")]) as $l
+      | ($l[0] | test(" fix=0( |$)"))
+        and (reduce $l[] as $x ({in: false, n: 0};
+               if ($x | test("^#+ ")) then .in = ($x | test("^#+ この PR で直す\\s*$"))
+               elif .in and ($x | test("^- (?!なし([。、（( ]|$))")) then .n += 1
+               else . end) | .n == 0);'
+
   # 会話コメント（issue コメント）にはスレッドが無い。自分がその permalink を引用した
   # 会話コメントを後から投稿するまで未解決とする。返信より後の編集は指摘を開き直す。
   local convo convo_open noise_n
@@ -259,10 +274,11 @@ findings() {
     $link_def
     $noise_def
     $own_def
+    $review_def
     [.[] | select(own)
          | {id, created_at, body, html_url}] as \$mine
     | [.[]
-       | select(own | not)
+       | select(if review_result then (no_fix | not) else (own | not) end)
        | select(noise | not)
        | . as \$c
        | select(

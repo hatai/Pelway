@@ -49,8 +49,28 @@ git diff <base>...HEAD
 gh pr list --head <ブランチ名>
 ```
 
-- 既存がある → `gh pr edit <番号> --body-file` で本文を更新し、タイトルは手順 3 の `api --method PATCH --input` で更新する。重複 PR を作らない。
+- 既存がある → 下の「既存の本文を書き換える」の順で本文を更新し、タイトルは手順 3 の `api --method PATCH --input` で更新する。重複 PR を作らない。
 - 無い → `gh pr create --draft`。元の Issue の担当者を `gh issue view <Issue 番号> --json assignees --jq '[.assignees[].login] | join(",")'` で読み、出た値を手順 4 の `--assignee` に渡す。元の Issue が無い PR では `@me` を渡す。元の Issue に担当者がいなければ `--assignee` を付けず、報告に書く。
+
+#### 既存の本文を書き換える
+
+書き換えは本文全体を置き換えるので、読んだ後にほかの人やエージェントが足した行を消すおそれがある。次の順に行う。
+
+1. 今の本文と head を読み、その本文を元に新しい本文を作る。
+
+   ```bash
+   gh pr view <番号> --json body,headRefOid > <scratchpad>/pr-before.json
+   ```
+
+2. 書き換える直前に同じものを読み直して比べ、同じときだけ、同じコマンドの中で書き換える。
+
+   ```bash
+   gh pr view <番号> --json body,headRefOid > <scratchpad>/pr-now.json &&
+     cmp <scratchpad>/pr-before.json <scratchpad>/pr-now.json &&
+     gh pr edit <番号> --body-file <新しい本文のファイル>
+   ```
+
+3. `cmp` が違いを出したら書き換えず、1 に戻って最新の本文から作り直す。head が変わっていたら、手順 1 の「事実を集める」からやり直す。
 
 ### 3. タイトルを書く
 

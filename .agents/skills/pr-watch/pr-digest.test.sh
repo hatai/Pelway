@@ -799,6 +799,73 @@ expect_has own_side_bot_inline "OPEN-FINDING"
 expect_lacks own_side_bot_inline "ANSWERED-FINDING"
 expect_lacks own_side_bot_inline "DEV-THREAD"
 
+# ---- 41〜44. 同じアカウントが投稿したレビュー結果（1 行目が `<!-- ai-review `） --------------
+
+review_body() { # review_body <fix の件数> <「この PR で直す」の節の中身>
+  printf '<!-- ai-review round=1 fix=%s issue=1 skip=0 -->\n対象: `abc`\n\n## この PR で直す\n%s\n\n## 別の Issue\n- `b.rs:2` OTHER-ISSUE\n\nReviewer: agent=claude model=x\n' "$1" "$2"
+}
+own_review_fixture() { # own_review_fixture <name> <login> <type> <本文>: hatai で見る PR にレビュー結果を 1 件置く
+  fix="$(new_fixture "$1")"
+  echo hatai >"$fix/viewer"
+  check_run "mise run verify" completed success 10 | jq -s '{check_runs: .}' >"$fix/check-runs.json"
+  echo '{"statuses":[]}' >"$fix/status.json"
+  bot_convo 851 "$2" "$3" 01 "$4" | jq -s 'map(.author_association = "OWNER")' >"$fix/conversation.json"
+}
+add_convo() { # add_convo <id> <時刻の時> <本文>: 同じアカウントの後続のコメントを足す
+  bot_convo "$1" hatai User "$2" "$3" |
+    jq -s --slurpfile old "$fix/conversation.json" '$old[0] + map(.author_association = "OWNER")' >"$fix/next.json"
+  mv "$fix/next.json" "$fix/conversation.json"
+}
+
+# ---- 41. own_review_open: 「この PR で直す」があり、応答が無ければ返信待ちに出す ------------------
+
+own_review_fixture own_review_open hatai User "$(review_body 1 '- (c) `a.rs:1` MUST-FIX')"
+add_convo 852 02 "permalink の無い後続のコメント"
+run_digest "$fix"
+expect_rc own_review_open 11
+expect_has own_review_open "1 が返信待ち"
+expect_has own_review_open "MUST-FIX"
+expect_has own_review_open "VERDICT open-comments"
+
+# ---- 42. own_review_answered: permalink を含む後続のコメントで閉じ、後の編集で開き直る ----------
+
+add_convo 853 03 "直しました $external_url#issuecomment-851"
+run_digest "$fix"
+expect_rc own_review_answered 0
+expect_has own_review_answered "0 が返信待ち"
+jq 'map(if .id == 851 then .updated_at = "2026-01-02T04:00:00Z" else . end)' "$fix/conversation.json" >"$fix/next.json"
+mv "$fix/next.json" "$fix/conversation.json"
+run_digest "$fix"
+expect_rc own_review_edited 11
+
+# ---- 43. review_no_fix: 「この PR で直す」が 0 件のレビュー結果は、だれの名義でも出さない ---------
+
+for none in 'なし' '- なし' '- なし。1 回目の指摘は直っている'; do
+  for author in "hatai User" "pelway-review[bot] Bot"; do
+    name="review_no_fix ($author: $none)"
+    own_review_fixture review_no_fix "${author% *}" "${author#* }" "$(review_body 0 "$none" | sed 's/$/\r/')"
+    run_digest "$fix"
+    expect_rc "$name" 0
+    expect_has "$name" "0 が返信待ち"
+  done
+done
+# レビューの結果として扱わない bot は、同じ形の本文でも隠さない。
+own_review_fixture review_no_fix_other_bot "other-app[bot]" Bot "$(review_body 0 なし)"
+run_digest "$fix"
+expect_rc review_no_fix_other_bot 11
+
+# ---- 44. own_review_mismatch: 0 件と読み切れないレビュー結果は隠さない --------------------------
+
+own_review_fixture own_review_mismatch hatai User "$(review_body 0 '- (a) `a.rs:1` HIDDEN-FIX')"
+run_digest "$fix"
+expect_rc own_review_mismatch 11
+own_review_fixture own_review_no_section hatai User '<!-- ai-review round=1 fix=2 issue=0 skip=0 -->'
+run_digest "$fix"
+expect_rc own_review_no_section 11
+own_review_fixture own_review_no_count hatai User '<!-- ai-review round=1 -->'
+run_digest "$fix"
+expect_rc own_review_no_count 11
+
 # ---- 結果 -------------------------------------------------------------------
 
 if [ "${#failures[@]}" -gt 0 ]; then
