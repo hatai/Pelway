@@ -211,15 +211,29 @@ def container_id(data, container):
     return value
 
 
-def is_on_network(data, container, names):
-    settings = data.get("NetworkSettings")
+def is_on_network(args, data, container, network_id):
     host_config = data.get("HostConfig")
     mode = host_config.get("NetworkMode") if isinstance(host_config, dict) else None
-    if isinstance(settings, dict) and settings.get("Networks") is None and isinstance(mode, str):
-        # Podman は、runtime の network を使わないこの 2 つの方式で Networks を省く。
-        if mode.split(":")[0] in ("slirp4netns", "pasta"):
-            return False
-    return bool(container_networks_from_data(data, container) & names)
+    mode = mode if isinstance(mode, str) else ""
+    # Docker は、ほかのコンテナの network 名前空間に入ったコンテナの Networks を空で返す。
+    if mode.startswith("container:"):
+        owner = mode.removeprefix("container:")
+        return is_on_network(args, inspect_container(args, owner), owner, network_id)
+    settings = data.get("NetworkSettings")
+    # Podman は、runtime の network を使わないこの 2 つの方式で Networks を省く。
+    if isinstance(settings, dict) and settings.get("Networks") is None and mode.split(":")[0] in ("slirp4netns", "pasta"):
+        return False
+    for name in container_networks_from_data(data, container):
+        endpoint = settings["Networks"][name]
+        endpoint_id = endpoint.get("NetworkID") if isinstance(endpoint, dict) else None
+        if name == args.sandbox_network or endpoint_id == network_id:
+            return True
+        # 起動前のコンテナでは、NetworkID が空で、接続先が network の ID の先頭部分で記録されていることがある。
+        # 同じ文字列の正式名を持つ別の network もあり得るので、runtime に解決させて ID で比べる。
+        if not endpoint_id and network_id.startswith(name):
+            if runtime_field(inspect_network(args, name), "id", "Id") == network_id:
+                return True
+    return False
 
 
 def shared_network_errors(args, network, own_id):
@@ -232,14 +246,12 @@ def shared_network_errors(args, network, own_id):
     listed = run_runtime(args, [args.runtime_bin, "ps", "--all", "--no-trunc", "--quiet"]).stdout.split()
     if own_id not in listed:
         raise Failure("runtime のコンテナの一覧に検査対象がなく、一覧を信頼できません")
-    # 起動前のコンテナでは、接続先が network の名前ではなく ID で記録されていることがある。
     network_id = runtime_field(network, "id", "Id")
     if not isinstance(network_id, str) or not network_id:
         raise Failure(f"network {args.sandbox_network} の ID を読めません")
-    names = {args.sandbox_network, network_id, network_id[:12]}
     others = [
         other for other in sorted(set(listed) - trusted - {own_id})
-        if is_on_network(inspect_container(args, other), other, names)
+        if is_on_network(args, inspect_container(args, other), other, network_id)
     ]
     if others:
         return [f"network {args.sandbox_network} に、--trusted-peer で指定していないコンテナが同居しています: " + ", ".join(others)]

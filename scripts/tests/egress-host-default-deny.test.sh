@@ -119,6 +119,11 @@ fi
 if [[ "$1" == "network" && "$2" == "inspect" ]]; then
   name="$3"
   if [[ -n "${FAKE_INSPECT_OVERRIDE:-}" ]]; then cat "$FAKE_INSPECT_OVERRIDE"; exit 0; fi
+  if [[ ! -f "$state/networks/$name" && "$name" == netid-* ]]; then
+    # Docker と同じく、正式名に一致が無いときは ID の先頭部分で探す。
+    match=("$state/networks/${name#netid-}"*)
+    ((${#match[@]} == 1)) && name="$(basename "${match[0]}")"
+  fi
   if [[ ! -f "$state/networks/$name" ]]; then
     echo "no such network" >&2
     exit 1
@@ -173,6 +178,16 @@ if [[ "$1" == "container" && "$2" == "inspect" ]]; then
     id-created-by-id)
       printf '[{"Id":"id-created-by-id","NetworkSettings":{"Networks":{"netid-pelway-sandbox-internal":{"NetworkID":""}}}}]\n'
       ;;
+    id-created-by-prefix)
+      printf '[{"Id":"id-created-by-prefix","NetworkSettings":{"Networks":{"netid-pelway-s":{"NetworkID":""}}}}]\n'
+      ;;
+    id-created-ambiguous)
+      printf '[{"Id":"id-created-ambiguous","NetworkSettings":{"Networks":{"netid-pelway-":{"NetworkID":""}}}}]\n'
+      ;;
+    id-shares-*)
+      # Docker は、ほかのコンテナの network 名前空間に入ったコンテナの Networks を空で返す。
+      printf '[{"Id":"%s","HostConfig":{"NetworkMode":"container:%s"},"NetworkSettings":{"Networks":{}}}]\n' "$3" "${3#id-shares-}"
+      ;;
     id-elsewhere)
       printf '[{"Id":"id-elsewhere","NetworkSettings":{"Networks":{"pelway-sandbox-internal-2":{"NetworkID":"pelway-sandbox-internal-2"}}}}]\n'
       ;;
@@ -182,7 +197,7 @@ if [[ "$1" == "container" && "$2" == "inspect" ]]; then
     id-no-networks)
       printf '[{"Id":"id-no-networks","HostConfig":{"NetworkMode":"bridge"},"NetworkSettings":{}}]\n'
       ;;
-    good-sandbox)
+    good-sandbox | id-good)
       printf '[{"Id":"id-good","NetworkSettings":{"Networks":{"pelway-sandbox-internal":{}}},"HostConfig":{"Privileged":false,"CapAdd":null}}]\n'
       ;;
     bad-sandbox)
@@ -288,11 +303,21 @@ expect_contains check_sandbox_lists_stopped "$FAKE_LOG" 'ps --all '
 check_sandbox_case check_sandbox_unlisted_peer 1 'id-good id-gateway' 'id-gateway'
 check_sandbox_case check_sandbox_shared 1 'id-good id-gateway id-sandbox2' 'id-sandbox2' --trusted-peer gateway-name
 check_sandbox_case check_sandbox_shared_by_id 1 'id-good id-created-by-id' 'id-created-by-id'
+check_sandbox_case check_sandbox_shared_by_prefix 1 'id-good id-created-by-prefix' 'id-created-by-prefix'
+check_sandbox_case check_sandbox_created_ambiguous 1 'id-good id-created-ambiguous' 'netid-pelway-'
+# 別の network の正式名が、検査対象の network の ID の先頭部分と同じでも、同居とみなさない。
+printf 'internal=true\n' > "$FAKE_STATE/networks/netid-pelway-s"
+check_sandbox_case check_sandbox_name_like_id 0 'id-good id-created-by-prefix' ''
+rm "$FAKE_STATE/networks/netid-pelway-s"
+# network 名前空間を共有するコンテナは、共有する相手と同じ network にいるとみなす。
+check_sandbox_case check_sandbox_shares_target 1 'id-good id-shares-id-good' 'id-shares-id-good'
+check_sandbox_case check_sandbox_shares_gateway 1 'id-good id-gateway id-shares-id-gateway' 'id-shares-id-gateway' --trusted-peer gateway-name
+check_sandbox_case check_sandbox_shares_unknown 1 'id-good id-shares-id-gone' 'id-gone'
 check_sandbox_case check_sandbox_self_trusted 1 'id-good' '検査対象' --trusted-peer good-sandbox
 check_sandbox_case check_sandbox_trusted_unknown 1 'id-good' 'no-such-peer' --trusted-peer no-such-peer
 
 # 名前の似た別の network や、runtime の network を使わないコンテナは、同居とみなさない。
-check_sandbox_case check_sandbox_elsewhere 0 'id-good id-elsewhere id-slirp' ''
+check_sandbox_case check_sandbox_elsewhere 0 'id-good id-elsewhere id-slirp id-shares-id-elsewhere' ''
 
 # 一覧やコンテナの接続を読めない、または一覧に検査対象がいないときは合格にしない。
 check_sandbox_case check_sandbox_peer_gone 1 'id-good id-gone' 'id-gone'
