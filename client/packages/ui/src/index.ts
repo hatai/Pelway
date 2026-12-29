@@ -5,6 +5,7 @@ export { ApprovalCard } from "./features/approval/ApprovalCard";
 export type { ApprovalActions, ApprovalCardItem } from "./features/approval/ApprovalCard";
 export { HandoverCard } from "./features/handover/HandoverCard";
 export type { ChangeAssignee, HandoverItem } from "./features/handover/HandoverCard";
+export { useDecisionAnnouncement } from "./features/decision/useDecisionAnnouncement";
 export { DecisionCard, DecisionMark } from "./features/decision/DecisionCard";
 export type { Decide, DecisionCardItem } from "./features/decision/DecisionCard";
 export { countWaiting, TodayView } from "./features/decision/TodayView";

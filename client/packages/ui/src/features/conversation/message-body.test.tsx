@@ -13,7 +13,7 @@ function html(content: readonly MessageBlock[]) {
   const onOpenLink = (link: unknown) => void opened.push(link);
   const onCopy = (text: string) => void copied.push(text);
   render(MessageBody, { props: { locale: "ja", content, onOpenLink, onCopy } });
-  return document.querySelector(".pw-message-body");
+  return document.body;
 }
 
 test("本文の文字を HTML として読まず、見出しの要素も作らない", () => {

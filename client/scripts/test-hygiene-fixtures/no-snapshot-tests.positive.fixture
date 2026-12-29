@@ -1,0 +1,6 @@
+import { expect, test } from "bun:test";
+
+test("結果の形を確かめる", () => {
+  expect(encode(frame)).toEqual({ type: "turn/start", id: "turn-1" });
+  expect(encode(frame).type).toBe("turn/start");
+});

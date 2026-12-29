@@ -8,6 +8,24 @@ use pelway_llm::{LlmError, SecretToken as ReexportedSecretToken};
 use rig_core::error::ProviderError;
 use rig_core::{ProviderResponseError, http_client::StatusCode};
 
+/// `config.rs` は demo-check external-refs の走査から外れているので、接続先が増えたことをここで見つける。
+#[test]
+fn config_declares_only_the_known_endpoints() {
+    let urls: Vec<&str> = include_str!("../src/config.rs")
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .flat_map(|line| line.split('"'))
+        .filter(|text| text.contains("://"))
+        .collect();
+    assert_eq!(
+        urls,
+        [
+            pelway_llm::config::ZAI_BASE_URL,
+            pelway_llm::config::OPENAI_BASE_URL
+        ]
+    );
+}
+
 /// 提供元プリセット（Z.ai・OpenAI）は必須項目を満たし、モデル名は
 /// 呼び出し側の設定で決める（例の設定は残さない。Issue #330）。
 #[test]

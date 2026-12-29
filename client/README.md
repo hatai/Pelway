@@ -58,6 +58,7 @@ mise run client:storybook   # UI 部品のカタログ（Storybook）を開く
 mise run client:verify      # 整形・lint・文言検査・未使用コードの検査・型検査・試験・Storybook のビルド（mise run verify からも回る）
 mise run client:vrt         # カタログの全ストーリーを撮り、基準の画像と比べる
 mise run client:e2e         # ビルドしたアプリを Electron とブラウザで開いて試験する（docs/client-ui-testing.md の 5 節）
+mise run client:real-server # 通信層を、ビルドした本物のデモサーバーにつないで試験する
 ```
 
 デモ機の Windows で、まっさらな状態から起動する手順と実機での確認項目は [docs/testing/windows-client-dev.md](../docs/testing/windows-client-dev.md) にある。
@@ -179,15 +180,34 @@ PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost
 - 使っていない CSS クラスは消す。使っているとみなすのは、`class` に渡した式から同じファイルの中でたどれる名前なので、クラス名は使うファイルの中に書く。`` `pw-tone-${tone}` `` のように組み立てた名前は、式の所を何にでも当てて使っているとみなすので、その形のクラスの消し忘れは見つからない。
 - UI ライブラリの import は、この検査ではなく `bunfig.toml` の依存の向きの lint が止める。
 
+## 試験の書き方の lint
+
+`bunfig.toml` は `scripts/test-hygiene.ts` の `pelway-test/*` を `*.test.ts` と `*.test.tsx` にだけ当てる。規則ごとの正例と負例は `scripts/test-hygiene-fixtures/` にあり、`scripts/test-hygiene.test.ts` が、正例では診断が出ないことと、負例では `// flag` の行だけに診断が出て lint が失敗することを確かめる。fixture は lint と型検査の対象から外すため、拡張子を `.ts` にしていない。
+
+| 規則                                    | 止めるもの                                                                                                           | 理由と代わり                                                                                                                                                                                                                                                       |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pelway-test/no-snapshot-tests`         | `toMatchSnapshot`、`toMatchInlineSnapshot`、`toMatchFileSnapshot`、スナップショットで例外を確かめるマッチャー        | 写しの差分は、変わった値が振る舞いに関わるかを示さない。壊れてほしい値を `toEqual` などで直接確かめる                                                                                                                                                              |
+| `pelway-test/no-class-assertions`       | `toHaveClass`                                                                                                        | CSS クラスは見た目を出す実装で、利用者の操作や読み上げの契約ではない。操作できないことなどは `disabled` や `aria-*` で確かめ、形や配置はストーリーと VRT で確かめる                                                                                                |
+| `pelway-test/no-class-selector-queries` | `querySelector`・`querySelectorAll`・`closest` に渡したクラスセレクター                                              | クラス名や DOM の入れ子を変えただけで、振る舞いが変わらなくても試験が壊れる。role・名前・ラベル・見える文字で見つける。見つけられないときは試験だけの逃げ道を足さず、部品の意味づけを直す                                                                          |
+| `pelway-test/no-inner-html-assertions`  | `innerHTML`・`outerHTML` を `expect` に渡すこと                                                                      | 要素の入れ子やエスケープの写しは実装である。HTML として解釈されないことや見える文字は、要素と文字列で確かめる                                                                                                                                                      |
+| `pelway-test/no-testid-queries`         | `getByTestId`・`queryByTestId`・`findByTestId` と、それぞれの複数形                                                  | 試験だけの id は、利用者や支援技術がその要素を見つけられることを示さない。role・名前・ラベルで見つける                                                                                                                                                             |
+| `pelway-test/no-sleep-in-tests`         | 試験の本体の中で await する固定時間の待ち（Promise を成功させる 0 より長い `setTimeout` と、0 より長い `Bun.sleep`） | 実際の時計に任せた待ちは、遅い環境では不調になり、速い環境では試験を遅くする。見える条件・要求の完了・偽のタイマー・制御したタイマーで待つ。`0` のイベントループ譲渡と、失敗時の期限は止めない。条件を調べて繰り返すヘルパーの間隔は、この規則の直接の対象ではない |
+| `pelway-test/no-module-mocking`         | `mock.module`、`vi.mock`、`vi.doMock`、`vi.unstable_mockModule`、`jest.mock`                                         | モジュールの差し替えは import の配線に依存し、製品の境界を通らない試験になりやすい。依存を引数で渡すか、偽の Pelway サーバーのように境界の契約を守る偽物を使う。Electron や OS の境界は小さく包んで差し替える                                                      |
+
+見た目だけの確認は、原則としてストーリーと VRT に置く。CSS 変数との結線そのものが対象の試験では `getComputedStyle` を使うことがあるが、その試験でも要素は role などで見つける。
+
 ## 部品のカタログ（Storybook）
 
 `mise run client:storybook` で、`packages/ui` の部品を状態ごとに単独で開ける。サーバーも Electron も要らない。設定は `packages/ui/.storybook/`、ストーリーは部品の隣の `<部品の名前>.stories.tsx` に置く。
 
 - `packages/ui` に部品を足すときは、同じ変更でストーリーも足す。export した部品にストーリーが無いか、最初の表示でエラーになるストーリーがあれば、`test/ui-stories.test.ts` が失敗する。
+- カタログの上のツールバーで、部品に出す言語と配色を切り替えられる。`locale` を受け取る部品には、ストーリーに書いた初期値ではなくツールバーで選んだ言語が渡る。
+- 言語だけが違うストーリーは足さない。英語で見たいときはツールバーを English にする。
 - 部品に状態や見た目を足す・変えるときは、その状態のストーリーも同じ変更で足す・直す。操作した後にだけ出る状態（失敗の表示など）は、`play` でその操作をして、表示が出るまで待つ。状態の抜けは検査では見つからないので、レビューで見る。
+- `test/ui-stories.test.ts` は、全ストーリーを `play` まで進めてから axe-core で調べ、違反があれば失敗する。許す例外が要るときは `client/test/axe-exceptions.ts` に理由を書いて足す。テストの中で個別に除外しない。
 - meta の `component` には、見せる部品を `packages/ui/src/story.tsx` の `asReact` で包んで渡す。検査はこれで部品とストーリーを結び付ける。共通の見本は `story-fixtures.ts` にある。見本には架空のデータだけを書く。
 - callback には `storybook/test` の `fn()` を渡す。呼ばれた内容が Actions に出る。
-- Storybook は React 用のもので、`asReact` が Octane の部品を載せる（[Octane の公式の例](https://github.com/octanejs/octane/tree/main/examples/storybook)と同じ形）。React はストーリー（`*.stories.tsx`）と `src/story.tsx` だけが使い、製品のコードからの import は lint が止める。
+- Storybook は React 用のもので、`asReact` が Octane の部品を載せる（[Octane の公式の例](https://github.com/octanejs/octane/tree/main/examples/storybook)と同じ形）。React はストーリー（`*.stories.tsx`）・`src/story.tsx`・Storybook の設定（`.storybook/preview.ts`）だけが使い、製品のコードからの import は lint が止める。
 - `packages/ui` の部品のファイルは `/** @jsxImportSource octane */` で始める。無いと Storybook が React の部品として変換する（`test/ui-stories.test.ts` が止める）。ストーリーの中で JSX を書くときは `/** @jsxImportSource react */` で始める。
 - Storybook・React・Octane の版を上げたら、カタログを開いて、部品が出ることと、Controls で値を変えられることを確かめる。
 

@@ -49,15 +49,20 @@ if [[ "$mode" == auto ]]; then
   echo "== agent-worktree-prune --auto $(date -Iseconds)"
 fi
 
-# t3 CLI の解決は scripts/conductor-watch.sh と同じ（実行中の T3 サーバーと同じ実行ファイルを優先する）。
+# t3 CLI の解決は scripts/conductor-watch.sh の resolve_t3 と同じ（実行中の T3 サーバーと同じ実行ファイルを優先し、
+# 置き場を実体のパスで比べ、所有者とファイルの種類を確かめる）。
 # T3_BIN 環境変数で明示したときは解決しない（テストの差し替えに使う）。
 T3_BIN="${T3_BIN:-}"
 if [[ -z "$T3_BIN" ]]; then
   T3_BIN="$(command -v t3 || true)"
+  runtime="$(cd -P "$HOME/.t3/wsl-runtime" 2>/dev/null && pwd)"
   for exe in /proc/[0-9]*/exe; do
+    [[ -n "$runtime" ]] || break  # 空のまま比べると、どこの t3 にも一致する
     link="$(readlink "$exe" 2>/dev/null || true)"
     case "$link" in
-      */.t3/wsl-runtime/*/t3) T3_BIN="$link"; break ;;
+      *..*) ;;
+      "$runtime"/*/t3)
+        if [[ -f "$link" && ! -L "$link" && -O "$link" && -x "$link" ]]; then T3_BIN="$link"; break; fi ;;
     esac
   done
 fi

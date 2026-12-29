@@ -66,18 +66,18 @@ test.each(cases)("%s が 0 件で %s のとき、その状態の文言だけを�
   expect(visible).toEqual([KEYS[list][connection]]);
 });
 
-test.each(lists)("失敗には八角形、つながらない注意には三角形を添え、空と読込中には付けない（%s）", (list) => {
+test.each(lists)("失敗は alert、つながらない注意は status で示し、空と読込中には出さない（%s）", (list) => {
   const props = list === "channels" ? { channelName: null } : {};
   open({ ...props, connection: "offline" });
   const failed = screen.getByRole("alert");
   expect(failed.textContent).toBe(message("ja", KEYS[list].offline));
-  expect(failed.querySelector(".pw-shape-octagon")).toBeTruthy();
-  const offline = screen.getByText(message("ja", "connection.offline")).closest(".pw-banner");
-  expect(offline?.querySelector(".pw-shape-triangle")).toBeTruthy();
+  const offline = screen.getByText(message("ja", "connection.offline")).closest('[role="status"]');
+  expect(offline).toBeTruthy();
   for (const connection of ["connected", "connecting"] as const) {
     cleanup();
     open({ ...props, connection });
-    expect(document.querySelector(".pw-shape")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(message("ja", "connection.offline"))).toBeNull();
   }
 });
 

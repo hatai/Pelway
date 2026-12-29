@@ -18,6 +18,7 @@ const ITEM: ApprovalCardItem = {
   isDecider: true,
   status: "awaiting",
   simulated: false,
+  loopback: false,
   approvedAt: null,
   route: { kind: "simulated" },
   notSentReason: null,

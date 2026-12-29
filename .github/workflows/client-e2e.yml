@@ -1,6 +1,6 @@
 # クライアントの E2E（mise run client:e2e）。ビルドしたアプリを Electron で起動し、同じ画面をブラウザでも開いて、偽のサーバーにつないで試験する。
-# 部品の画像の比較（mise run client:vrt）も、ここで回す。
-# client/ か、この検査の動かし方を変える PR と main への push で走り、手動でもいつでも走らせられる。
+# 部品の画像の比較（mise run client:vrt）と、本物のデモサーバーにつなぐ試験（mise run client:real-server）も、ここで回す。
+# client/ か、サーバーの HTTP と契約、この検査の動かし方を変える PR と main への push で走り、手動でもいつでも走らせられる。
 # 必須チェックではない（必須は verify.yml の "mise run verify" だけ）。秘密は使わない。
 
 name: client-e2e
@@ -10,7 +10,10 @@ on:
     branches: [main]
     paths: &paths
       - "client/**"
+      - "crates/pelway-contract/**"
+      - "crates/pelway-http/**"
       - "scripts/client-e2e"
+      - "scripts/client-real-server"
       - "mise.toml"
       - "mise.lock"
       - ".github/workflows/client-e2e.yml"
@@ -106,3 +109,32 @@ jobs:
 
       - name: VRT (mise run client:vrt)
         run: mise run client:vrt
+
+  real-server:
+    name: client real server
+    # ドラフトの PR では走らない（verify と足並みを揃える）。
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.8.0
+        with:
+          version: v2026.12.21
+          install: true
+          install_args: --locked
+          cache: false
+
+      - name: Assert mise version
+        run: bash scripts/assert-mise-version.sh 2026.12.21
+
+      - name: Trust project config
+        run: mise trust
+
+      - name: Real server (mise run client:real-server)
+        run: mise run client:real-server

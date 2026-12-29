@@ -9,6 +9,4 @@ export default {
 } satisfies StoryMeta<Props>;
 
 export const Japanese: Story<Props> = {};
-export const English: Story<Props> = { args: { locale: "en" } };
 export const ScriptMode: Story<Props> = { args: { isScriptMode: true } };
-export const ScriptModeEnglish: Story<Props> = { args: { locale: "en", isScriptMode: true } };

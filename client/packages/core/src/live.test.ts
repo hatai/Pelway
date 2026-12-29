@@ -48,6 +48,28 @@ test("スレッドへの返信は、最初の発言の id を付けて送る", a
   expect(session.getSnapshot().messages.at(-1)).toMatchObject({ body: "返信", thread_root: root });
 });
 
+// 会話の本文を、端末のディスクのキャッシュに残さない。
+test("どの要求も、応答をキャッシュに残さない指定で送る", async () => {
+  const sent: { method: string; cache: string | undefined }[] = [];
+  const server = createFakePelwayServer();
+  const { session, draft } = setup({
+    actorId: "m-yamamoto",
+    fetch: (url, init) => {
+      sent.push({ method: init?.method ?? "GET", cache: init?.cache });
+      return server.fetch(url, init);
+    },
+  });
+  // 承認などの操作は、取得と投稿とは別の道筋で送る。
+  server.addCard("card-msg-1", "納期を2週間延ばしたいです。");
+  await session.refresh();
+  await session.post(draft("投稿"));
+  await session.approve("card-msg-1");
+  expect(server.requests.map(({ path }) => path)).toContain("/v1/approvals/card-msg-1/approve");
+  expect(sent.map(({ method }) => method)).toContain("GET");
+  expect(sent.map(({ method }) => method)).toContain("POST");
+  expect(sent.filter(({ cache }) => cache !== "no-store")).toEqual([]);
+});
+
 describe("取得", () => {
   test("チャンネル一覧と最初のチャンネルのメッセージを actor クエリ付きで取り、接続中になる", async () => {
     const { server, session } = setup();
@@ -223,17 +245,20 @@ describe("投稿", () => {
     await session.refresh();
     // 要求を受けた時点の一覧を写し取ってから、投稿が先に終わるだけ遅らせて返す。
     const listed = Promise.withResolvers<void>();
+    const releaseMessages = Promise.withResolvers<void>();
     server.responder = async (request, serve) => {
       const response = await serve(request);
       if (request.method === "GET" && request.path === MESSAGES) {
         listed.resolve();
-        await Bun.sleep(10);
+        await releaseMessages.promise;
       }
       return response;
     };
     const refreshing = session.refresh();
     await listed.promise;
-    await Promise.all([refreshing, session.post(draft("割り込んだ投稿"))]);
+    const posting = session.post(draft("割り込んだ投稿"));
+    releaseMessages.resolve();
+    await Promise.all([refreshing, posting]);
     expect(bodies().at(-1)).toBe("割り込んだ投稿");
   });
 });

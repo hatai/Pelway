@@ -1,9 +1,19 @@
 import { expect, test } from "bun:test";
-import { copyFileSync, linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  linkSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateThemesCss, generateThemeVariables } from "./generate";
-import { writeThemesCss, writeThemesCssFrom } from "./write-themes-css";
+import { writeThemesCssFrom } from "./write-css-from";
+import { writeThemesCss } from "./write-themes-css";
 import { symlinkTest } from "../../../test/platform";
 
 type Obj = Record<string, unknown>;
@@ -638,4 +648,30 @@ symlinkTest("出力先が正本 JSON と同じ実ファイルなら書かずに�
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+symlinkTest("CSS を作る間に正本が別のファイルに置き換わっても、新しい正本に書かない", () => {
+  const directory = mkdtempSync(join(tmpdir(), "pelway-tokens-replace-"));
+  try {
+    const sourcePath = join(import.meta.dir, "../../../../docs/design-system/tokens/pelway.tokens.json");
+    const tokensPath = join(directory, "pelway.tokens.json");
+    const savedPath = join(directory, "saved.json");
+    const symlinkPath = join(directory, "tokens-symlink.css");
+    copyFileSync(sourcePath, tokensPath);
+    const saved = `${readFileSync(tokensPath, "utf8")}\n`;
+    writeFileSync(savedPath, saved);
+    symlinkSync(tokensPath, symlinkPath, "file");
+
+    expect(() => writeThemesCssFrom(tokensPath, symlinkPath, () => renameSync(savedPath, tokensPath))).toThrow(
+      "正本 JSON",
+    );
+    expect(readFileSync(tokensPath, "utf8")).toBe(saved);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("入力を選べる書き出しは、パッケージの外から呼べない", async () => {
+  expect(Object.keys(await import("@pelway/tokens/write-themes-css"))).toEqual(["writeThemesCss"]);
+  expect(() => import.meta.resolve("@pelway/tokens/write-css-from")).toThrow();
 });

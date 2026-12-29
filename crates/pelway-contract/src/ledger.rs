@@ -562,6 +562,7 @@ impl ApprovalLedger {
         &mut self,
         ticket: SendTicket,
         operation_id: OperationId,
+        route: SendRouteKind,
         now: TsMs,
     ) -> Result<StartedSend, ApproveError> {
         // #103: 送信の記録にも同じ trace id。
@@ -582,6 +583,7 @@ impl ApprovalLedger {
             snapshot_hash: binding.snapshot_hash.clone(),
             payload: card.payload.clone(),
             started_at: now,
+            route: Some(route),
             result: None,
             confirmation: None,
         });
@@ -2318,7 +2320,7 @@ mod tests {
                 let req = current_req(&ledger, "card-a", "k1");
                 let ticket = reserve(&mut ledger, &req);
                 let started = ledger
-                    .start_send(ticket, "op-a".into(), 1)
+                    .start_send(ticket, "op-a".into(), SendRouteKind::Live, 1)
                     .expect("started");
                 let unknown = SendResult::Unknown {
                     reason: "no_response".to_owned(),

@@ -118,7 +118,7 @@ mise exec -- cargo test -p pelway-http --locked --test runner_mention demo_scrip
 
 ### 外への接続を確かめる
 
-台本を通す間に、外へメールが出ず、LLM の提供元以外へつながらないことを確かめる。
+台本を通す間に、外へメールが出ず、LLM の提供元以外（下の例外を除く）へつながらないことを確かめる。
 
 **Linux と WSL** では、[`scripts/egress-count`](../../scripts/egress-count) が、サーバー、Electron とその子プロセスがつなごうとした回数を数える。`strace` が要る。台本モードで、`外向き 0 件` と出て、`scripts/egress-count` の終了コード（直後の `echo $?`）が 0 なら合格である。コマンドが失敗したときも件数は出るので、件数だけでは決めない。
 
@@ -148,7 +148,10 @@ while ($true) {
 ```
 
 - 台本モードでは 1 行も出ない。
-- LLM につなぐときは、`pelway-demo-server` の行だけが出て、宛先が `Resolve-DnsName api.z.ai` のアドレスに含まれる。z.ai に送るのは合成データだけにする。
+- LLM につなぐときは、`pelway-demo-server` の行だけが出て、宛先は、次の例外を除いて `Resolve-DnsName api.z.ai` のアドレスに含まれる。z.ai に送るのは合成データだけにする。
+- 例外は、Windows が z.ai の証明書の失効を認証局に確かめる通信だけで、`pelway-demo-server` から別のアドレスの 80 番への行として出ることがある（[#534 の決定](https://github.com/hatai/Pelway/issues/534#issuecomment-8190827529)）。出たらすぐ、次の 2 つを確かめ、ホスト名とアドレスを記録する。
+  - z.ai の証明書の「機関情報アクセス」にある OCSP のホスト名が、`certutil -urlcache ocsp` の一覧にある。無ければ例外にせず、不合格にする。
+  - `Resolve-DnsName <ホスト名>` に、出たアドレスが含まれる。含まれなければ「未確認」と記録する。
 - `node` と `bun` は、同じ PC のほかの作業の分も出る。先に終わらせておく。
 - 一定の間隔で見るので、すぐ切れた接続と UDP は出ない。漏れなく数えた結果は、Linux の側のものを使う。
 

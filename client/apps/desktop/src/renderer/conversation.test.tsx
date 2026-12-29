@@ -77,7 +77,10 @@ const write = (value: string) => {
 };
 /** キーを押す。画面が既定の動き（改行など）を止めたら true。 */
 const press = (key: string, init: KeyboardEventInit = {}) => !fireEvent.keyDown(input(), { key, ...init });
-const options = () => screen.queryAllByRole("option").filter((o) => o.closest(".pw-mentions") !== null);
+const options = () => {
+  const list = screen.queryByRole("listbox", { name: message("ja", "mention-candidates-label") });
+  return list === null ? [] : within(list).getAllByRole("option");
+};
 const names = () => options().map((o) => o.querySelector("span:nth-child(2)")?.textContent);
 const active = () => names()[options().findIndex((o) => o.getAttribute("aria-selected") === "true")];
 
@@ -232,11 +235,11 @@ test("発言を渡された順に、名前・時刻・本文で出す。AI の�
   open([said("a", "m-sato"), said("b", "m-hal", "<img src=x onerror=alert(1)>\n2 行目")]);
   const [first, second] = screen.getAllByRole("listitem");
   expect(first?.textContent).toBe("佐佐藤09:05コピーaスレッドに返信");
-  expect(second?.querySelector(".pw-message-body")?.textContent).toBe("<img src=x onerror=alert(1)>\n2 行目");
+  expect(second?.querySelector("p")?.textContent).toBe("<img src=x onerror=alert(1)>\n2 行目");
   expect(second?.querySelector("img")).toBeNull();
-  expect(within(screen.getByRole("log")).getAllByRole("img", { name: message("ja", "ai-bot-label") })).toEqual([
-    second?.querySelector(".pw-ai-badge") as HTMLElement,
-  ]);
+  const badges = within(screen.getByRole("log")).getAllByRole("img", { name: message("ja", "ai-bot-label") });
+  expect(badges).toHaveLength(1);
+  expect(second?.contains(badges[0] as Node)).toBe(true);
 });
 
 test("新しい発言が来たら下端に追従する。上を読んでいる間は動かさず、自分が発言したら下端へ戻る", () => {

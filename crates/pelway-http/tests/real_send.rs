@@ -13,7 +13,9 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use mail_mock::{MailMock, Reply};
-use pelway_contract::approval::{ApprovalCard, Decider, approve_path, card_path, comments_path};
+use pelway_contract::approval::{
+    ApprovalCard, Decider, SendRouteKind, approve_path, card_path, comments_path,
+};
 use pelway_contract::ids::{CardId, WorkspaceId};
 use pelway_contract::ledger::{ApprovalLedger, CardPersistence, NewCard};
 use pelway_contract::snapshot::ActionPayload;
@@ -247,6 +249,7 @@ fn approved_version_is_what_the_provider_receives_once() {
     let card = card(&ledger);
     assert_eq!(card.send_attempts.len(), 1);
     let attempt = &card.send_attempts[0];
+    assert_eq!(attempt.route, Some(SendRouteKind::Loopback));
     assert_eq!(body["from"], FROM);
     assert_eq!(body["to"], attempt.payload.recipient);
     assert_eq!(body["subject"], json!(attempt.payload.subject));

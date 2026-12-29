@@ -2,6 +2,9 @@
   "name": "@pelway/tokens",
   "private": true,
   "type": "module",
+  "imports": {
+    "#write-css-from": "./src/write-css-from.ts"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./generate": "./src/generate.ts",
