@@ -105,13 +105,21 @@ test("確かめる窓で「やめる」を選ぶと、担当は変わらない",
   expect(changes()).toEqual([]);
 });
 
-test("確かめる間に担当が別の人へ変わったら窓を閉じ、表示ユーザーを切り替えても開き直さない", async () => {
+test("確かめる間に担当が別の人へ変わったら窓を閉じて見出しへフォーカスを移し、表示ユーザーを切り替えても開き直さない", async () => {
   await openAfterSend();
   fireEvent.click(within(region()).getByRole("button", { name: TO_SATO }));
   expect(screen.getByRole("dialog")).toBeTruthy();
   server.assigneeChanges.set(CARD, [{ from: "m-tanaka", to: "m-yamamoto", changed_at: 1 }]);
-  await poll();
-  expect(screen.queryByRole("dialog")).toBeNull();
+  const focus = spyOn(HTMLElement.prototype, "focus");
+  try {
+    await poll();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(document.activeElement?.textContent).toBe(ja("handover-title")));
+    // 会話の表示位置を動かさない。
+    expect(focus.mock.calls.at(-1)).toEqual([{ preventScroll: true }]);
+  } finally {
+    focus.mockRestore();
+  }
   await viewAs("山本");
   expect(within(region()).getByRole("button", { name: TO_SATO })).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();

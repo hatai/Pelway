@@ -120,7 +120,7 @@ mise exec -- cargo test -p pelway-http --locked --test runner_mention demo_scrip
 
 台本を通す間に、外へメールが出ず、LLM の提供元以外へつながらないことを確かめる。
 
-**Linux と WSL** では、[`scripts/egress-count`](../../scripts/egress-count) が、サーバー、Electron とその子プロセスがつなごうとした回数を数える。`strace` が要る。台本モードで、`外向き 0 件` になれば合格である。
+**Linux と WSL** では、[`scripts/egress-count`](../../scripts/egress-count) が、サーバー、Electron とその子プロセスがつなごうとした回数を数える。`strace` が要る。台本モードで、`外向き 0 件` と出て、`scripts/egress-count` の終了コード（直後の `echo $?`）が 0 なら合格である。コマンドが失敗したときも件数は出るので、件数だけでは決めない。
 
 ```bash
 scripts/egress-count -- mise exec -- cargo test -p pelway-http --locked --test runner_mention demo_script_runs_over_http_from_request_to_handover

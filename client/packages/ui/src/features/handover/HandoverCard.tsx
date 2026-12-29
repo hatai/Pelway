@@ -56,13 +56,13 @@ export function HandoverCard({ locale, item, onChangeAssignee }: HandoverCardPro
   const headingId = useId();
   const titleRef = useRef<HTMLHeadingElement | null>(null);
   const [targetId, setTargetId] = useState<string | null>(null);
-  const isConfirmed = useRef(false);
+  const shouldFocusTitle = useRef(false);
   const target = candidates.find(({ id }) => id === targetId);
 
-  // 確かめる窓を開いたボタンは、変えた後に消える。窓がフォーカスを戻し終えてから、見出しへ移す。
+  // 確かめる窓を開いたボタンは、担当が変わると消える。窓がフォーカスを戻し終えてから、見出しへ移す。
   useEffect(() => {
-    if (targetId !== null || !isConfirmed.current) return;
-    isConfirmed.current = false;
+    if (targetId !== null || !shouldFocusTitle.current) return;
+    shouldFocusTitle.current = false;
     // 長い欄では見出しが画面の外にある。そこまで動かすと、会話が下端への追従をやめる。
     const timer = setTimeout(() => titleRef.current?.focus({ preventScroll: true }), 0);
     return () => clearTimeout(timer);
@@ -71,12 +71,14 @@ export function HandoverCard({ locale, item, onChangeAssignee }: HandoverCardPro
   // 確かめる間に選べなくなった相手を残すと、また選べるようになったときに、だれも押していない窓が開く。
   const isTargetGone = targetId !== null && target === undefined;
   useEffect(() => {
-    if (isTargetGone) setTargetId(null);
+    if (!isTargetGone) return;
+    shouldFocusTitle.current = true;
+    setTargetId(null);
   }, [isTargetGone]);
 
   const confirm = () => {
     if (target === undefined) return;
-    isConfirmed.current = true;
+    shouldFocusTitle.current = true;
     setTargetId(null);
     onChangeAssignee(cardId, target.id);
   };
