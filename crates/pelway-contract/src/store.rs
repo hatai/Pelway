@@ -660,20 +660,76 @@ fn validate_scope(column: &'static str, value: &str) -> Result<(), StoreError> {
 /// トークンは Unicode の英数字（かな・漢字を含む）と `-`・`_` の連続で、
 /// 空白・句読点・`@`・その他の記号で切れる。`@` の直後がトークン文字で
 /// なければその `@` はメンションではない。日本語入力で打たれる全角の `＠` も `@` と同じに読む。
+///
+/// URL とメールアドレスを貼っただけでは宛先にしない。そのため、URL の中の `@` と、直前が
+/// メールアドレスに使う文字の `@` は読まない。直前の文字の規則は、入力欄の候補
+/// （`client/packages/ui/src/features/conversation/mention.ts`）と同じにする。日本語は前の語と
+/// 空白で区切らないので、かな・漢字の直後の `@` は読む。
 fn mention_tokens(body: &str) -> Vec<&str> {
     let mut tokens = Vec::new();
+    let mut previous = None;
     let mut rest = body;
-    while let Some((_, after)) = rest.split_once(['@', '＠']) {
-        let end = after
-            .find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
-            .unwrap_or(after.len());
-        let (token, next) = after.split_at(end);
-        if !token.is_empty() {
-            tokens.push(token);
+    while let Some(c) = rest.chars().next() {
+        let url = url_len(rest);
+        if url > 0 {
+            previous = rest[..url].chars().next_back();
+            rest = &rest[url..];
+            continue;
         }
-        rest = next;
+        let after = &rest[c.len_utf8()..];
+        if matches!(c, '@' | '＠') && !previous.is_some_and(is_mail_local_char) {
+            let end = after
+                .find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
+                .unwrap_or(after.len());
+            if end > 0 {
+                tokens.push(&after[..end]);
+            }
+        }
+        previous = Some(c);
+        rest = after;
     }
     tokens
+}
+
+/// `text` の先頭から始まる URL の長さ。URL で始まらなければ 0。範囲は ADR 0020「リンク」の
+/// べた書きの URL に合わせ、URL に使える ASCII の文字が続くところまでにする。画面でリンクに
+/// しない `http://` も、貼っただけで宛先にならないように数える。
+///
+/// `[資料](https://…)@ハル` の宛先を読めるように、対になる開きの無い閉じ括弧で終える。末尾の
+/// 句読点は ADR と違って除かない。直後に `@` が続くと、URL の途中の文字と区別できないため。
+fn url_len(text: &str) -> usize {
+    if !["https://", "http://"]
+        .iter()
+        .any(|scheme| text.starts_with(scheme))
+    {
+        return 0;
+    }
+    let (mut parens, mut brackets) = (0_usize, 0_usize);
+    for (at, c) in text.char_indices() {
+        let open = match c {
+            '(' => {
+                parens += 1;
+                continue;
+            }
+            '[' => {
+                brackets += 1;
+                continue;
+            }
+            ')' => &mut parens,
+            ']' => &mut brackets,
+            _ if c.is_ascii_alphanumeric() || "-._~:/?#@!$&'*+,;=%".contains(c) => continue,
+            _ => return at,
+        };
+        match open.checked_sub(1) {
+            Some(left) => *open = left,
+            None => return at,
+        }
+    }
+    text.len()
+}
+
+fn is_mail_local_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || "._%+-".contains(c)
 }
 
 /// 合成データ用のメモリ内保存部。チャンネルと発言は、
@@ -2151,6 +2207,59 @@ mod tests {
                 .is_empty(),
             "表示名の前方一致だけでは検出しない"
         );
+    }
+
+    // 受け入れ: URL とメールアドレスの中の `@名前` は宛先に入らない（#1603）。
+    #[test]
+    fn at_names_in_urls_and_mail_addresses_are_not_mentions() {
+        let store = DataStore::new_demo_seeded(1_000);
+        let mentioned = |body: &str| store.mentioned_members(&demo_ws(), &demo_channel(), body);
+        let hal = MemberId::from(DEMO_HAL_MEMBER_ID);
+        let sato = MemberId::from("m-sato");
+
+        for body in [
+            "https://example.com/@ハル",
+            "http://example.com/@ハル",
+            "これを見て https://example.com/@m-sato/posts",
+            "資料はhttps://example.com/@m-sato",
+            "[資料](https://example.com/a?by=@m-sato)",
+            "<https://example.com/@m-sato>",
+            "https://example.com/@m-sato/@ハル",
+            "https://example.com/a_(b)/@ハル",
+            "https://example.com/?q[]=@m-sato",
+            "taro@m-sato.example",
+            "taro.@m-sato",
+            "taro_@m-sato",
+            "taro%@m-sato",
+            "taro+@m-sato",
+            "taro-@m-sato",
+            "taro＠ハル",
+        ] {
+            assert!(mentioned(body).is_empty(), "宛先に入れない: {body}");
+        }
+
+        // URL やメールアドレスの後ろにある宛先と、日本語や括弧の直後の宛先は読む。
+        for body in [
+            "依頼です@ハル",
+            "依頼です＠ハル",
+            "(@ハル)",
+            "@ハル https://example.com/@m-sato を見て",
+            "https://example.com/@m-sato @ハル",
+            "https://example.com/aを見て@ハル",
+            "https://example.com/a。@ハル",
+            "[資料](https://example.com/a)@ハル 要約して",
+            "[資料](https://example.com/a_(b))@ハル 要約して",
+            "(https://example.com/@m-sato)@ハル",
+            "[https://example.com/a]@ハル",
+            "taro@m-sato.example に送って @ハル",
+        ] {
+            assert_eq!(
+                mentioned(body),
+                std::slice::from_ref(&hal),
+                "宛先に入れる: {body}"
+            );
+        }
+        assert_eq!(mentioned("@ハル@m-sato"), [hal, sato]);
     }
 
     // 受け入れ: 起動時に最小 seed（チャンネル・メンバー・過去の会話・根拠）が
