@@ -4,16 +4,23 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ROOT="$(mktemp -d)"
-V4_RUBRIC="$REPO/docs/research/pullfrog-replay-rubric-v4.md"
-created_v4_rubric=0
-cleanup() {
-  rm -rf "$ROOT"
-  if ((created_v4_rubric)); then rm -f "$V4_RUBRIC"; fi
-}
-trap cleanup EXIT
+trap 'rm -rf "$ROOT"' EXIT
+TEST_REPO="$ROOT/repo"
+for path in \
+  scripts/pullfrog-eval-report \
+  docs/research/pullfrog-shadow-operations.md \
+  docs/research/pullfrog-replay-rubric.md \
+  docs/research/pullfrog-replay-rubric-v2.md \
+  docs/research/pullfrog-replay-rubric-v3-delta.md; do
+  mkdir -p "$TEST_REPO/$(dirname "$path")"
+  if ! cp "$REPO/$path" "$TEST_REPO/$path"; then
+    echo "FAIL test fixture copy: $path"
+    exit 1
+  fi
+done
 failures=()
-TOOL="$REPO/scripts/pullfrog-eval-report"
-python3 - "$ROOT" "$REPO" <<'PY'
+TOOL="$TEST_REPO/scripts/pullfrog-eval-report"
+python3 - "$ROOT" "$TEST_REPO" <<'PY'
 import hashlib
 import json
 import pathlib
@@ -244,11 +251,11 @@ check "same input produces byte-identical markdown" cmp -s "$ROOT/out.md" "$ROOT
 python3 -I "$TOOL" --runs "$ROOT/runs.json" --judgments "$ROOT/valid.json" >"$ROOT/out-noargs.md" 2>"$ROOT/stderr-noargs"
 check "execution metadata arguments are required" test "$?" -ne 0
 check "missing metadata arguments name the required option" grep -q -- "--action-version" "$ROOT/stderr-noargs"
-check "rubric v2 artifact is frozen in the repository" bash -c 'test "$(sha256sum "$1" | cut -d" " -f1)" = 5b1cfca34e0d9fe891442b62dc8c42bcae9931809c4ca88f594260470dfcdeaa' _ "$REPO/docs/research/pullfrog-replay-rubric-v2.md"
-check "rubric v3 addendum is frozen in the repository" bash -c 'test "$(sha256sum "$1" | cut -d" " -f1)" = 3e25d5d8f7e417e22cd20862e96d0c47be892e9ace1b3fa7ea5d6f8c4f13914b' _ "$REPO/docs/research/pullfrog-replay-rubric-v3-delta.md"
-if [[ ! -e "$V4_RUBRIC" ]]; then
-  printf '# draft rubric v4\n' >"$V4_RUBRIC"
-  created_v4_rubric=1
+check "rubric v2 artifact is frozen in the repository" bash -c 'test "$(sha256sum "$1" | cut -d" " -f1)" = 5b1cfca34e0d9fe891442b62dc8c42bcae9931809c4ca88f594260470dfcdeaa' _ "$TEST_REPO/docs/research/pullfrog-replay-rubric-v2.md"
+check "rubric v3 addendum is frozen in the repository" bash -c 'test "$(sha256sum "$1" | cut -d" " -f1)" = 3e25d5d8f7e417e22cd20862e96d0c47be892e9ace1b3fa7ea5d6f8c4f13914b' _ "$TEST_REPO/docs/research/pullfrog-replay-rubric-v3-delta.md"
+if ! printf '# draft rubric v4\n' >"$TEST_REPO/docs/research/pullfrog-replay-rubric-v4.md"; then
+  echo "FAIL test fixture write: docs/research/pullfrog-replay-rubric-v4.md"
+  exit 1
 fi
 expect_fail "unregistered rubric versions are rejected even when a local file exists" "rubric version 4 is not registered" "valid-v4.json" "runs.json" v0.1.166 4
 while IFS='|' read -r file name reason; do
