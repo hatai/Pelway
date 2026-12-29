@@ -361,6 +361,10 @@
   },
   {
     "from": "body/03-ai-bot-runtime.md",
+    "to": "04-data-api-realtime.md#ch04-s03"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
     "to": "#ch03-s08"
   },
   {
@@ -858,6 +862,10 @@
   {
     "from": "body/13-operational-defaults.md",
     "to": "08-decisions-open.md#u11"
+  },
+  {
+    "from": "body/13-operational-defaults.md",
+    "to": "03-ai-bot-runtime.md#ch03-bot-removal-credentials"
   },
   {
     "from": "body/13-operational-defaults.md",
