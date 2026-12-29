@@ -1,11 +1,18 @@
 import { afterEach, expect, test } from "bun:test";
-import { cleanup, render } from "@octanejs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@octanejs/testing-library";
 import { MessageBody, type MessageBlock } from "./MessageBody";
 
 afterEach(cleanup);
 
+let opened: unknown[];
+let copied: string[];
+
 function html(content: readonly MessageBlock[]) {
-  render(MessageBody, { props: { locale: "ja", content } });
+  opened = [];
+  copied = [];
+  const onOpenLink = (link: unknown) => void opened.push(link);
+  const onCopy = (text: string) => void copied.push(text);
+  render(MessageBody, { props: { locale: "ja", content, onOpenLink, onCopy } });
   return document.querySelector(".pw-message-body");
 }
 
@@ -15,7 +22,7 @@ test("本文の文字を HTML として読まず、見出しの要素も作ら�
     { kind: "code", text: "<img src=x>" },
     { kind: "text", text: "<script>alert(1)</script>" },
   ]);
-  expect(body?.textContent).toBe("<h1>題</h1><img src=x><script>alert(1)</script>");
+  expect(body?.textContent).toBe("<h1>題</h1><img src=x>コードをコピー<script>alert(1)</script>");
   expect(body?.querySelector("h1, h2, h3, h4, h5, h6, img, script")).toBeNull();
 });
 
@@ -32,4 +39,28 @@ test("リンクは、添えたホストと開く先の URL を見せる", () => 
 test("番号付きリストは、書かれた番号から始める", () => {
   const body = html([{ kind: "list", start: 3, items: [[{ kind: "text", text: "三" }]] }]);
   expect(body?.querySelector("ol")?.getAttribute("start")).toBe("3");
+});
+
+test("リンクは画面を移さずに押したことだけを伝え、ダブルクリックでも 1 回にする", () => {
+  html([
+    {
+      kind: "paragraph",
+      children: [
+        { kind: "link", href: "https://example.com/a", host: null, children: [{ kind: "text", text: "資料" }] },
+      ],
+    },
+  ]);
+  const link = screen.getByRole("link", { name: "資料" });
+  expect(fireEvent.click(link, { detail: 1 })).toBe(false);
+  expect(fireEvent.click(link, { detail: 2 })).toBe(false);
+  expect(opened).toEqual([{ href: "https://example.com/a", host: "example.com" }]);
+});
+
+test("コードのコピーは、その囲みの中身だけを渡す", () => {
+  html([
+    { kind: "text", text: "前" },
+    { kind: "code", text: "a\n  b" },
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "コードをコピー" }));
+  expect(copied).toEqual(["a\n  b"]);
 });

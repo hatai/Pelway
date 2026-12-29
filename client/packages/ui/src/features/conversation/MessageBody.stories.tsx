@@ -1,3 +1,4 @@
+import { fn } from "storybook/test";
 import { asReact, type Story, type StoryMeta } from "../../story";
 import { MessageBody, type MessageBlock, type MessageBodyProps, type MessageInline } from "./MessageBody";
 
@@ -8,6 +9,8 @@ export default {
   component: asReact(MessageBody),
   args: {
     locale: "ja",
+    onOpenLink: fn(),
+    onCopy: fn(),
     content: [{ kind: "text", text: "納期を1週間延ばせますか。\n**書いたまま**の文字で出す本文です。" }],
   },
 } satisfies StoryMeta<MessageBodyProps>;
@@ -74,4 +77,9 @@ export const Blocks: Story<MessageBodyProps> = {
       { kind: "code", text: "件名: 納期のご相談\n  宛先: suzuki@example.com" },
     ],
   },
+};
+
+/** 欄の幅より長い行のコードも、折り返して横にあふれない。 */
+export const LongCode: Story<MessageBodyProps> = {
+  args: { content: [{ kind: "code", text: `curl https://example.com/${"a1b2/".repeat(60)} -o plan.pdf` }] },
 };

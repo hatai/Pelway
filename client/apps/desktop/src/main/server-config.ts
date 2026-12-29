@@ -52,7 +52,7 @@ export function serverUrlFromEnv(env: EnvLike): string {
 }
 
 export interface IpcMainLike {
-  handle(channel: string, listener: (event: unknown) => unknown): void;
+  handle(channel: string, listener: (event: unknown, ...args: unknown[]) => unknown): void;
 }
 
 /**

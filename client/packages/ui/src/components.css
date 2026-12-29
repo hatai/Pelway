@@ -516,6 +516,34 @@
   letter-spacing: var(--pw-type-mono-13-letter-spacing);
 }
 
+.pw-message-link {
+  color: var(--pw-link);
+}
+
+:is(.pw-avatar, .pw-ai-badge, .pw-button) {
+  user-select: none;
+}
+
+.pw-dialog-title,
+.pw-dialog-description {
+  overflow-wrap: anywhere;
+}
+
+/* 長い URL でも、開く先を書いた題とボタンが同時に見えるように、説明の中だけを動かす。 */
+.pw-dialog-description {
+  max-block-size: 40dvh;
+  overflow-y: auto;
+}
+
+.pw-message-pre > pre {
+  white-space: inherit;
+}
+
+.pw-message-pre > .pw-button {
+  margin-block-start: var(--pw-space-8);
+  background: var(--pw-bg);
+}
+
 .pw-message-pre {
   padding: var(--pw-space-8) var(--pw-space-12);
   white-space: pre-wrap;

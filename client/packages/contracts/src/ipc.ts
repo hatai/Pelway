@@ -5,8 +5,11 @@
 /** main が環境変数から決めた接続先（Pelway サーバーの URL）を画面に渡すチャンネル（Issue 333）。 */
 export const SERVER_CONFIG_CHANNEL = "app:server-config" as const;
 
+/** 発言のリンクを OS のブラウザで開くよう main に頼むチャンネル（ADR 0020）。引数は URL。開けなければ失敗する。 */
+export const OPEN_LINK_CHANNEL = "app:open-link" as const;
+
 /** 画面から main へ要求を送り、応答を待つチャンネル（ipcRenderer.invoke）。 */
-export const IPC_INVOKE_CHANNELS = [SERVER_CONFIG_CHANNEL] as const satisfies readonly string[];
+export const IPC_INVOKE_CHANNELS = [SERVER_CONFIG_CHANNEL, OPEN_LINK_CHANNEL] as const satisfies readonly string[];
 
 /** main から画面へ値を送るチャンネル（webContents.send）。 */
 const IPC_EVENT_CHANNELS = [] as const satisfies readonly string[];

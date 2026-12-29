@@ -18,11 +18,11 @@ import { useLayoutEffect } from "octane";
 import type { KeyboardEvent } from "octane";
 import { useFollowBottom } from "./follow-bottom";
 import { ListStatus, type ConnectionStatus } from "./ListStatus";
-import { MessageRow, type TimelineMessage } from "./MessageRow";
+import { MessageRow, type MessageActions, type TimelineMessage } from "./MessageRow";
 import { groupThreads } from "./thread";
 import { threadButtonId, threadPaneId } from "./ThreadPane";
 
-export interface TimelineProps extends ApprovalActions {
+export interface TimelineProps extends ApprovalActions, MessageActions {
   locale: Locale;
   /** 読み上げでの一覧の名前。 */
   label: string;
@@ -54,7 +54,7 @@ const cardElementId = (kind: TodayItemKind, id: string) => `conversation-${kind}
 export function Timeline(props: TimelineProps) {
   const { locale, label, messages, viewerId, connection, approvals, decisions, ...rest } = props;
   const { onDecide, handovers, onChangeAssignee, openThreadId, failedThreadIds, onToggleThread, ...others } = rest;
-  const { cardToShow, onCardShown, ...actions } = others;
+  const { cardToShow, onCardShown, onOpenLink, onCopy, ...actions } = others;
   const { roots, replies, anchors } = groupThreads(messages);
   const { scrollerRef, listRef, onScroll, showItem } = useFollowBottom(roots.at(-1), viewerId);
   useLayoutEffect(() => {
@@ -108,7 +108,7 @@ export function Timeline(props: TimelineProps) {
         {roots.flatMap((root) => {
           const count = replies.get(root.id)?.length ?? 0;
           return [
-            <MessageRow key={root.id} locale={locale} message={root}>
+            <MessageRow key={root.id} locale={locale} message={root} onOpenLink={onOpenLink} onCopy={onCopy}>
               <div
                 onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
                   // 「閉じる」を押したままの Enter がフォーカスと一緒に戻ってきても、開き直さない。

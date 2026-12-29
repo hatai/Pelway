@@ -166,6 +166,35 @@ test("上限の手前と、記号だけの線は、ふつうに変換する", ()
   expect(inlines("-".repeat(40))).toEqual([text("-".repeat(40))]);
 });
 
+test("コードの囲みと同じ行に書いた文は、消さずに中身として出す", () => {
+  const code = (value: string) => [{ kind: "code", text: value }];
+  expect(convert("```ts\na\n```")).toEqual(code("a") as MessageBlock[]);
+  expect(convert("```c++\na\n```")).toEqual(code("a") as MessageBlock[]);
+  expect(convert("```送金先は A です\na\n```")).toEqual(code("送金先は A です\na") as MessageBlock[]);
+  expect(convert("~~~ ts title=x\na\n~~~")).toEqual(code("ts title=x\na") as MessageBlock[]);
+  expect(convert("```至急\n```")).toEqual(code("至急") as MessageBlock[]);
+});
+
+test("引用やリストの中でも、文字の残らない見出しとコードは書いたまま出す", () => {
+  expect(convert("> 前\n>\n> #")).toEqual([
+    {
+      kind: "quote",
+      children: [
+        { kind: "paragraph", children: [text("前")] },
+        { kind: "text", text: "#" },
+      ],
+    },
+  ]);
+});
+
+test("URL をそのまま書いたリンクでも、見えるホストが実際と違えば、実際のホストを添える", () => {
+  const hosts = (body: string) => inlines(body).flatMap((inline) => (inline.kind === "link" ? [inline.host] : []));
+  expect(hosts("<https://\u0430pple.com/a>")).toEqual(["xn--pple-43d.com"]);
+  expect(hosts("https://apple.com/a")).toEqual([null]);
+  expect(hosts("<https://Apple.com>")).toEqual([null]);
+  expect(hosts("https://apple.com?x=1")).toEqual([null]);
+});
+
 test.each(["#", ">", "* * *", "```\n```"])("文字の残らない %j は、書いた文字のまま出す", (body) => {
   expect(convert(`前\n\n${body}`).at(-1)).toEqual({ kind: "text", text: body });
 });

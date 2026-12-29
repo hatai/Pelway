@@ -1,16 +1,17 @@
 // main の入口。窓を 1 つ開き、同梱の画面を独自のスキームで読む（ADR 0014）。
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, ipcMain, net, protocol, session } from "electron";
+import { app, BrowserWindow, ipcMain, net, protocol, session, shell } from "electron";
 import { resolveAppAsset } from "./app-protocol";
 import { applyDevServerCsp, serverConnectPolicy, withCsp } from "./csp";
 import { applyDebugPort } from "./debug-port";
 import { devLocaleOverride } from "./dev-locale";
+import { registerOpenLinkIpc } from "./open-link";
 import { registerServerConfigIpc } from "./server-config";
 import {
   APP_ORIGIN,
   APP_SCHEME,
-  denyAllPermissions,
+  allowOnlyClipboardWrite,
   disableSpellChecker,
   hardenWebContents,
   originOf,
@@ -48,7 +49,7 @@ function createWindow(): void {
 app.whenReady().then(() => {
   // 既定のセッションを最初に読むこの行で、await を挟まずに辞書の一覧を空にする（動かさない）。
   disableSpellChecker(session.defaultSession);
-  denyAllPermissions(session.defaultSession);
+  allowOnlyClipboardWrite(session.defaultSession, trustedOrigin);
   const connectPolicy = serverConnectPolicy(process.env);
   if (devServerUrl) applyDevServerCsp(session.defaultSession, trustedOrigin, connectPolicy);
   protocol.handle(APP_SCHEME, async (request) => {
@@ -58,6 +59,7 @@ app.whenReady().then(() => {
   });
   // 画面はこの接続先へ直接 fetch する（ADR 0014）。上の connectPolicy と同じ設定から決める。
   registerServerConfigIpc(ipcMain, trustedOrigin, process.env);
+  registerOpenLinkIpc(ipcMain, trustedOrigin, (url) => shell.openExternal(url));
   createWindow();
 });
 

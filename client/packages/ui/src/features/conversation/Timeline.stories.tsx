@@ -7,6 +7,8 @@ export default {
   component: asReact(Timeline),
   args: {
     locale: "ja",
+    onOpenLink: fn(),
+    onCopy: fn(),
     label: "営業",
     messages: MESSAGES,
     viewerId: "tanaka",

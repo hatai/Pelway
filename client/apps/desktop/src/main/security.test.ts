@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  denyAllPermissions,
+  allowOnlyClipboardWrite,
   disableSpellChecker,
   hardenWebContents,
   isTrustedSender,
@@ -108,23 +108,36 @@ describe("hardenWebContents", () => {
   });
 });
 
-describe("denyAllPermissions", () => {
-  test("権限の要求と確認をすべて拒む", () => {
-    let request: ((wc: unknown, permission: string, callback: (granted: boolean) => void) => void) | undefined;
-    let check: ((wc: unknown, permission: string) => boolean) | undefined;
+describe("allowOnlyClipboardWrite", () => {
+  test("同梱の画面からのクリップボードへの書き込みだけを許し、読み取りも含めてほかは拒む", () => {
+    type Request = (
+      wc: null,
+      permission: string,
+      done: (ok: boolean) => void,
+      details: { requestingUrl: string },
+    ) => void;
+    let request: Request = () => {};
+    let check: (wc: null, permission: string, origin: string) => boolean = () => true;
     const fakeSession = {
-      setPermissionRequestHandler(handler: typeof request) {
-        request = handler;
-      },
-      setPermissionCheckHandler(handler: typeof check) {
-        check = handler;
-      },
+      setPermissionRequestHandler: (handler: Request) => (request = handler),
+      setPermissionCheckHandler: (handler: typeof check) => (check = handler),
     };
-    denyAllPermissions(fakeSession as unknown as Parameters<typeof denyAllPermissions>[0]);
-    let granted: boolean | undefined;
-    request?.(null, "notifications", (value) => (granted = value));
-    expect(granted).toBe(false);
-    expect(check?.(null, "media")).toBe(false);
+    allowOnlyClipboardWrite(fakeSession as unknown as Parameters<typeof allowOnlyClipboardWrite>[0], ORIGIN);
+    const requested = (permission: string, requestingUrl: string) => {
+      let granted: boolean | undefined;
+      request(null, permission, (ok) => (granted = ok), { requestingUrl });
+      return granted;
+    };
+    for (const [permission, url, expected] of [
+      ["clipboard-sanitized-write", "pelway://app/index.html", true],
+      ["clipboard-sanitized-write", "https://evil.example/", false],
+      ["clipboard-read", "pelway://app/index.html", false],
+      ["notifications", "pelway://app/index.html", false],
+      ["openExternal", "pelway://app/index.html", false],
+    ] as const) {
+      expect(requested(permission, url)).toBe(expected);
+      expect(check(null, permission, url)).toBe(expected);
+    }
   });
 });
 
