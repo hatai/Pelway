@@ -1,5 +1,5 @@
 // 通信層（packages/core の LiveSession）を、ビルドした本物のデモサーバーにつないで確かめる。
-// ほかの試験は偽のサーバーを使うので、サーバーの契約とのずれはここでだけ見つかる。
+// ほかの試験は偽のサーバーを使うので、経路やヘッダーがサーバーとずれても通る。
 import { afterEach, expect, test } from "bun:test";
 import { LiveSession } from "../../packages/core/src/live";
 import { type DemoServer, startDemoServer } from "./demo-server";

@@ -5,7 +5,8 @@ import { createInterface } from "node:readline";
 const READY_LINE = /^pelway-demo-server ready addr=(127\.0\.0\.1:[0-9]+) (.*)$/;
 // 外のサービスにも保存先にもつながない構成。違うときは、投稿を送る前に止める。
 const EXPECTED_MODES = "llm=script store=memory mail=simulated";
-const START_TIMEOUT_MS = 10_000;
+// bun test の 1 件の期限（5 秒）より先に切れて、理由を出す。
+const START_TIMEOUT_MS = 4_000;
 
 export interface DemoServer {
   url: string;

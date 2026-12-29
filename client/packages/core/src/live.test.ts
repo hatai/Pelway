@@ -53,13 +53,18 @@ test("どの要求も、応答をキャッシュに残さない指定で送る",
   const sent: { method: string; cache: string | undefined }[] = [];
   const server = createFakePelwayServer();
   const { session, draft } = setup({
+    actorId: "m-yamamoto",
     fetch: (url, init) => {
       sent.push({ method: init?.method ?? "GET", cache: init?.cache });
       return server.fetch(url, init);
     },
   });
+  // 承認などの操作は、取得と投稿とは別の道筋で送る。
+  server.addCard("card-msg-1", "納期を2週間延ばしたいです。");
   await session.refresh();
   await session.post(draft("投稿"));
+  await session.approve("card-msg-1");
+  expect(server.requests.map(({ path }) => path)).toContain("/v1/approvals/card-msg-1/approve");
   expect(sent.map(({ method }) => method)).toContain("GET");
   expect(sent.map(({ method }) => method)).toContain("POST");
   expect(sent.filter(({ cache }) => cache !== "no-store")).toEqual([]);
