@@ -1,6 +1,6 @@
 import { message } from "@pelway/i18n";
 import { fn } from "storybook/test";
-import { asReact, type Story, type StoryMeta } from "../../story";
+import { asReact, localeFromGlobals, type Story, type StoryMeta } from "../../story";
 import { MEMBERS } from "../../story-fixtures";
 import { Composer, type ComposerProps } from "./Composer";
 
@@ -20,10 +20,11 @@ export const Default: Story<ComposerProps> = {};
 export const PostFails: Story<ComposerProps> = {
   args: { onPost: fn(async () => false) },
   // 投稿して、断られた後の表示が出るまで進める。
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ canvas, userEvent, globals }) => {
+    const locale = localeFromGlobals(globals);
     await userEvent.type(canvas.getByRole("textbox"), "見積もりを送りました");
-    await userEvent.click(canvas.getByRole("button", { name: message("ja", "channel.post") }));
-    await canvas.findByText(message("ja", "channel.post-failed"));
+    await userEvent.click(canvas.getByRole("button", { name: message(locale, "channel.post") }));
+    await canvas.findByText(message(locale, "channel.post-failed"));
   },
 };
 export const Suggestions: Story<ComposerProps> = {
