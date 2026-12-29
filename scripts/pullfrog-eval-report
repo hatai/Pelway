@@ -410,14 +410,11 @@ def render(judge, cases):
         for expected in counted["auxiliary_expected"]:
             lines.append(f"| {mdcell(case['case_id'])} | {mdcell(expected['id'])} | {mdcell(expected['class'])} | {expected['severity']} | {mdcell(expected['basis'])} |")
     return "\n".join(lines) + "\n"
-def rubric_files(version):
-    if version in RUBRIC_VERSION_FILES:
-        return RUBRIC_VERSION_FILES[version]
-    return [Path(f"docs/research/pullfrog-replay-rubric-v{version}.md")]
-
-
 def validate_rubric_files(version):
-    missing = [path for path in rubric_files(version) if not (REPO_ROOT / path).is_file()]
+    paths = RUBRIC_VERSION_FILES.get(version)
+    if paths is None:
+        die(f"rubric version {version} is not registered")
+    missing = [path for path in paths if not (REPO_ROOT / path).is_file()]
     if missing:
         die(f"rubric version {version} has no version-controlled rubric file: {missing[0]}")
 

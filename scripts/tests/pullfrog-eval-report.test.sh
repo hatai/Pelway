@@ -4,7 +4,13 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ROOT="$(mktemp -d)"
-trap 'rm -rf "$ROOT"' EXIT
+V4_RUBRIC="$REPO/docs/research/pullfrog-replay-rubric-v4.md"
+created_v4_rubric=0
+cleanup() {
+  rm -rf "$ROOT"
+  if ((created_v4_rubric)); then rm -f "$V4_RUBRIC"; fi
+}
+trap cleanup EXIT
 failures=()
 TOOL="$REPO/scripts/pullfrog-eval-report"
 python3 - "$ROOT" "$REPO" <<'PY'
@@ -240,7 +246,11 @@ check "execution metadata arguments are required" test "$?" -ne 0
 check "missing metadata arguments name the required option" grep -q -- "--action-version" "$ROOT/stderr-noargs"
 check "rubric v2 artifact is frozen in the repository" bash -c 'test "$(sha256sum "$1" | cut -d" " -f1)" = 5b1cfca34e0d9fe891442b62dc8c42bcae9931809c4ca88f594260470dfcdeaa' _ "$REPO/docs/research/pullfrog-replay-rubric-v2.md"
 check "rubric v3 addendum is frozen in the repository" bash -c 'test "$(sha256sum "$1" | cut -d" " -f1)" = 3e25d5d8f7e417e22cd20862e96d0c47be892e9ace1b3fa7ea5d6f8c4f13914b' _ "$REPO/docs/research/pullfrog-replay-rubric-v3-delta.md"
-expect_fail "unregistered rubric versions are rejected" "rubric version 4 has no version-controlled rubric file" "valid-v4.json" "runs.json" v0.1.166 4
+if [[ ! -e "$V4_RUBRIC" ]]; then
+  printf '# draft rubric v4\n' >"$V4_RUBRIC"
+  created_v4_rubric=1
+fi
+expect_fail "unregistered rubric versions are rejected even when a local file exists" "rubric version 4 is not registered" "valid-v4.json" "runs.json" v0.1.166 4
 while IFS='|' read -r file name reason; do
   run_report "$ROOT/$file" "$ROOT/${file%.json}.md" "$ROOT/runs.json"
   check "$name" test "$?" -ne 0

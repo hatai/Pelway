@@ -16,7 +16,7 @@ Issue #1030 の replay 評価で、LLM judge が期待指摘・Pullfrog の指�
 
 版2のファイルは、judge に渡した本文をそのまま凍結したものである。先頭に残る「提案」「正本候補」の記述は凍結時の本文の一部であり、現在の版管理ではこの表に挙げたファイルを版2の正本として扱う。版3は版2の全文に版3の追記を加えた組であり、独立した全文ファイルは作らない。
 
-版4以降を判定に使うときは、対応する版のファイルを追加してから集計する。`scripts/pullfrog-eval-report` は、入力 JSON の `rubric_version`、集計時に明示した `--rubric-version`、この版のファイルの有無を照合する。
+版4以降を判定に使うときは、対応する版のファイルを追加し、`scripts/pullfrog-eval-report` の `RUBRIC_VERSION_FILES` に正本を登録してから集計する。`scripts/pullfrog-eval-report` は、入力 JSON の `rubric_version`、集計時に明示した `--rubric-version`、登録した版のファイルの有無を照合し、登録のない版はファイルが手元にあっても拒否する。
 
 ## 判定単位
 
