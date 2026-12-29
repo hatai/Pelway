@@ -23,6 +23,15 @@
 # --auto では未追跡のファイルは変更と数えず、追跡ファイルの変更だけを数える。
 set -uo pipefail
 
+# git のフックなどから継いだ GIT_DIR・GIT_WORK_TREE・GIT_CONFIG_* などがあると、カレントとは別のリポジトリを
+# 判定し、その worktree を消しかねない。漏れが出ないよう GIT_* は全部外し、fetch の接続と認証のものだけ残す。
+for v in $(compgen -e GIT_); do
+  case "$v" in
+    GIT_SSH | GIT_SSH_COMMAND | GIT_SSH_VARIANT | GIT_ASKPASS | GIT_TERMINAL_PROMPT | GIT_SSL_*) ;;
+    *) unset "$v" ;;
+  esac
+done
+
 ROOT="${PELWAY_T3_WORKTREES:-$HOME/.t3/worktrees/Pelway}"
 PLUGIN=".opencode/plugins/pelway-agent-notify.ts"
 mode=ask

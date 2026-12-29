@@ -11,10 +11,11 @@ failures=()
 
 BIN="$ROOT/bin"
 mkdir -p "$BIN"
-# 偽の gh: `gh pr list --state all ...` に FAKE_PRS（JSON）を返す
+# 偽の gh: `gh pr list --state all ...` に FAKE_PRS（JSON）を返す。GH_ENV_OUT があれば、見えた GIT_* の名前をそこに書く
 cat >"$BIN/gh" <<'EOF'
 #!/usr/bin/env bash
 [[ "$1 $2" == "pr list" ]] || exit 9
+[[ -z "${GH_ENV_OUT:-}" ]] || compgen -e GIT_ | sort >"$GH_ENV_OUT"
 printf '%s\n' "${FAKE_PRS:-[]}"
 EOF
 chmod +x "$BIN/gh"
@@ -427,6 +428,39 @@ run_unset "$ROOT/empty-home"
 check "no runtime dir: look-alike not executed" [ ! -e "$ROOT/t3-used" ]
 check "no runtime dir: t3 on PATH used" gone zd-none
 stop_server
+
+# 30. フックから継いだ GIT_DIR などが別のリポジトリを指していても、カレントのリポジトリの worktree だけを消す
+setup
+add_merged ze-victim
+mv "$ROOT/main" "$ROOT/victim"; mv "$ROOT/origin.git" "$ROOT/victim.git"
+g -C "$ROOT/victim" remote set-url origin "$ROOT/victim.git"
+g -C "$ROOT/victim" worktree repair "$ROOT/wt/ze-victim" >/dev/null 2>&1
+git init -q --bare -b main "$ROOT/origin.git"
+g clone -q "$ROOT/origin.git" "$ROOT/main" 2>/dev/null
+g -C "$ROOT/main" commit -q --allow-empty -m init
+g -C "$ROOT/main" push -q origin main
+add_merged zf-own
+age
+find "$ROOT/victim/.git" -exec touch -h -d '7 hours ago' {} +
+GIT_DIR="$ROOT/victim/.git" GIT_WORK_TREE="$ROOT/victim" GIT_INDEX_FILE="$ROOT/victim/.git/index" run --yes >/dev/null 2>&1
+check "GIT_DIR to another repo: its worktree kept" kept ze-victim
+check "GIT_DIR to another repo: its branch kept" git -C "$ROOT/victim" show-ref -q --verify refs/heads/ze-victim
+check "GIT_DIR to another repo: own merged worktree removed" gone zf-own
+
+# 31. GIT_DIR・GIT_WORK_TREE が本体を指していても、linked worktree からの --auto は何もしない
+setup
+add_merged zg-from-wt
+g -C "$ROOT/main" worktree add -q -b zg-runner "$ROOT/other/zg-runner" main
+age
+(cd "$ROOT/other/zg-runner" && GIT_DIR="$ROOT/main/.git" GIT_WORK_TREE="$ROOT/main" PATH="$BIN:$PATH" T3_BIN="$BIN/t3" XDG_STATE_HOME="$ROOT/state" PELWAY_T3_WORKTREES="$ROOT/wt" bash "$SCRIPT" --auto >/dev/null 2>&1)
+check "auto from linked worktree with GIT_DIR to main removes nothing" kept zg-from-wt
+check "auto from linked worktree with GIT_DIR to main skips mbx gc" test ! -e "$ROOT/mbx-called"
+
+# 32. 継いだ GIT_* は、接続と認証のもののほかは外す
+setup
+GH_ENV_OUT="$ROOT/gh-env" GIT_NAMESPACE=x GIT_CEILING_DIRECTORIES=/ GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.bare GIT_CONFIG_VALUE_0=true \
+  GIT_SSH_COMMAND=ssh GIT_ASKPASS=true GIT_TERMINAL_PROMPT=0 run --yes >/dev/null 2>&1
+check "only connection and auth GIT_* inherited" test "$(paste -sd' ' "$ROOT/gh-env")" == "GIT_ASKPASS GIT_SSH_COMMAND GIT_TERMINAL_PROMPT"
 
 if ((${#failures[@]})); then
   printf '\n%d failed\n' "${#failures[@]}"

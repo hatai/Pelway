@@ -75,12 +75,22 @@ fn run(cmd: &str, args: &[&str], cwd: &Path) -> Result<String, String> {
 
 /// `cmd` を実行して標準出力を返す。エラーの文には実行ファイルの名前だけを出す（パスは出さない）。
 fn run_os(cmd: &std::ffi::OsStr, args: &[&str], cwd: &Path) -> Result<String, String> {
+    output_of(timed(cmd), cmd, args, cwd)
+}
+
+/// `command`（`cmd` を [`timed`] で包んだもの）を実行する。環境変数は呼び出し側が決める。
+fn output_of(
+    mut command: Command,
+    cmd: &std::ffi::OsStr,
+    args: &[&str],
+    cwd: &Path,
+) -> Result<String, String> {
     let name = Path::new(cmd)
         .file_name()
         .unwrap_or(cmd)
         .to_string_lossy()
         .to_string();
-    let out = timed(cmd)
+    let out = command
         .args(args)
         .current_dir(cwd)
         .stdin(Stdio::null())
@@ -204,9 +214,19 @@ pub fn state_path() -> PathBuf {
 /// `--git-dir`・`--git-common-dir`・`--show-toplevel`（絶対パス）。
 /// 前二者が等しければ本体 checkout、違えば linked worktree（agent-worktree-prune と同じ判定）。
 /// toplevel は `--project` が起動元の checkout を指すかの照合に使う。
+/// 継いだ `GIT_DIR` などで別のリポジトリを判定しないよう、環境変数は `PATH` と `HOME` だけを渡す。
 pub fn git_dirs(project: &Path) -> Result<(String, String, String), String> {
-    let out = run(
-        "git",
+    let git = std::ffi::OsStr::new("git");
+    let mut command = timed(git);
+    command.env_clear();
+    for key in ["PATH", "HOME"] {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
+    }
+    let out = output_of(
+        command,
+        git,
         &[
             "rev-parse",
             "--path-format=absolute",

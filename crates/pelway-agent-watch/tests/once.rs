@@ -143,10 +143,11 @@ sys.exit(7 if code == "000" else 0)
         // 偽の git: rev-parse の --git-dir / --git-common-dir / --show-toplevel は、
         // rev-parse の実行先（$PWD）に同名ファイルがあればその中身、無ければ fake/ の同名
         // ファイル、それも無ければ ".git"・".git"・`pwd -P`（本体 checkout）を返す。
+        // agent-watch は git に PATH と HOME しか渡さないので、fake/ の場所は自分のパスから決める。
         write_exec(
             &root.join("bin/git"),
             r#"#!/usr/bin/env bash
-F="$FAKE_DIR"
+F="$(dirname "$0")/../fake"
 if [ "$1" != "rev-parse" ]; then exit 2; fi
 shift
 GD="$F/git-dir"; GC="$F/git-common-dir"; TL="$F/toplevel"
@@ -611,6 +612,64 @@ fn main_launch_with_worktree_project_is_refused() {
     );
     assert!(!sb.state_file().exists(), "state file was written");
     assert!(!sb.t3_calls().exists(), "fake t3 was called");
+}
+
+/// 偽の git を外して本物の git を使い、`main`（本体）と `wt`（linked worktree）を作る。
+fn real_checkouts(sb: &Sandbox) -> (PathBuf, PathBuf) {
+    fs::remove_file(sb.root.join("bin/git")).unwrap();
+    let main_dir = sb.root.join("main");
+    let wt = sb.root.join("wt");
+    let git = |args: &[&str]| {
+        let st = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .current_dir(&sb.root)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("HOME", sb.root.join("home"))
+            .status()
+            .unwrap();
+        assert!(st.success(), "git {args:?}");
+    };
+    git(&["init", "-q", "main"]);
+    git(&["-C", "main", "commit", "-q", "--allow-empty", "-m", "init"]);
+    git(&["-C", "main", "worktree", "add", "-q", "--detach", "../wt"]);
+    (main_dir, wt)
+}
+
+#[test]
+fn worktree_launch_is_refused_when_git_env_points_to_main() {
+    // フックなどから継いだ GIT_DIR・GIT_WORK_TREE が本体を指していても、起動元の cwd で判定する
+    let sb = Sandbox::new("gitenvwt");
+    sb.fake("list.json", LIST_DONE);
+    let (main_dir, wt) = real_checkouts(&sb);
+    let mut cmd = sb.command(&["--once"]);
+    cmd.current_dir(&wt)
+        .args(["--project", main_dir.to_str().unwrap()])
+        .env("GIT_DIR", main_dir.join(".git"))
+        .env("GIT_WORK_TREE", &main_dir);
+    let out = cmd.output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "stderr: {stderr}");
+    assert!(stderr.contains("linked worktree"), "stderr: {stderr}");
+    assert!(!sb.state_file().exists(), "state file was written");
+    assert!(!sb.t3_calls().exists(), "fake t3 was called");
+}
+
+#[test]
+fn main_launch_works_when_git_env_points_elsewhere() {
+    // 本体からの起動は、継いだ環境変数が linked worktree を指していても通る
+    let sb = Sandbox::new("gitenvmain");
+    sb.fake("list.json", LIST_DONE);
+    let (main_dir, wt) = real_checkouts(&sb);
+    let mut cmd = sb.command(&["--once"]);
+    cmd.current_dir(&main_dir)
+        .env("GIT_DIR", main_dir.join(".git/worktrees/wt"))
+        .env("GIT_WORK_TREE", &wt);
+    let out = cmd.output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "stderr: {stderr}");
+    assert!(sb.state_file().exists(), "stderr: {stderr}");
 }
 
 #[test]
