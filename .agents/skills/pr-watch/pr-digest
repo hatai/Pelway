@@ -256,10 +256,11 @@ findings() {
     def no_fix:
       (.body | [splits("\r?\n")]) as $l
       | ($l[0] | test(" fix=0( |$)"))
-        and (reduce $l[] as $x ({in: false, n: 0};
-               if ($x | test("^#+ ")) then .in = ($x | test("^#+ この PR で直す\\s*$"))
+        and (reduce $l[] as $x ({in: false, seen: false, n: 0};
+               if ($x | test("^#+ ")) then
+                 .in = ($x | test("^#+ この PR で直す\\s*$")) | .seen = (.seen or .in)
                elif .in and ($x | test("^- (?!なし([。、（( ]|$))")) then .n += 1
-               else . end) | .n == 0);'
+               else . end) | .seen and .n == 0);'
 
   # 会話コメント（issue コメント）にはスレッドが無い。自分がその permalink を引用した
   # 会話コメントを後から投稿するまで未解決とする。返信より後の編集は指摘を開き直す。

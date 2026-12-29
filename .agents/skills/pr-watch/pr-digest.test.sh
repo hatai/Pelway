@@ -862,6 +862,12 @@ expect_rc own_review_mismatch 11
 own_review_fixture own_review_no_section hatai User '<!-- ai-review round=1 fix=2 issue=0 skip=0 -->'
 run_digest "$fix"
 expect_rc own_review_no_section 11
+own_review_fixture own_review_zero_no_section hatai User '<!-- ai-review round=1 fix=0 issue=0 skip=0 -->'
+run_digest "$fix"
+expect_rc own_review_zero_no_section 11
+own_review_fixture own_review_bad_heading hatai User "$(review_body 0 '- (a) `a.rs:1` HIDDEN-FIX' | sed 's/^## この PR で直す/## このPRで直す/')"
+run_digest "$fix"
+expect_rc own_review_bad_heading 11
 own_review_fixture own_review_no_count hatai User '<!-- ai-review round=1 -->'
 run_digest "$fix"
 expect_rc own_review_no_count 11
