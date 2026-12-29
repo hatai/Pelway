@@ -87,6 +87,19 @@ def main_execution(row):
         item["judge_stages"]["match"]["run_url"] = run_url
     return row
 write("valid.json", valid)
+valid_v2 = copy_row(valid)
+valid_v2["rubric_version"] = 2
+for item in valid_v2["cases"]:
+    item["execution"]["action_version"] = "v0.1.187"
+write("valid-v2.json", valid_v2)
+valid_v3 = copy_row(valid)
+valid_v3["rubric_version"] = 3
+for item in valid_v3["cases"]:
+    item["execution"]["action_version"] = "v0.1.189"
+write("valid-v3.json", valid_v3)
+valid_v4 = copy_row(valid)
+valid_v4["rubric_version"] = 4
+write("valid-v4.json", valid_v4)
 valid_main = main_execution(copy_row(valid))
 write("valid-main.json", valid_main)
 reordered_expected = copy_row(valid)
@@ -98,6 +111,8 @@ def runs_from(row, include_copy=False):
         value["copy_prs"] = [{"case_id": item["case_id"], "target_pr": item["execution"]["target_pr"]} for item in row["cases"]]
     return value
 write("runs.json", runs_from(valid, include_copy=True))
+write("runs-v2.json", runs_from(valid_v2, include_copy=True))
+write("runs-v3.json", runs_from(valid_v3, include_copy=True))
 write("runs-main.json", runs_from(valid_main))
 write("runs-main-with-copy-map.json", runs_from(valid_main, include_copy=True))
 runs_missing = runs_from(valid, include_copy=True)
@@ -180,7 +195,11 @@ for spec in variants:
 write("negative-cases.tsv", "".join("|".join(spec[:3]) + "\n" for spec in variants))
 PY
 run_report() {
-  python3 -I "$TOOL" --runs "$3" --judgments "$1" >"$2" 2>"$ROOT/stderr"
+  local action_version="${4:-v0.1.166}" rubric_version="${5:-1}" model_id="${6:-glm-5.4}" taxonomy_version="${7:-1}"
+  python3 -I "$TOOL" --runs "$3" --judgments "$1" \
+    --action-version "$action_version" --rubric-version "$rubric_version" \
+    --model-id "$model_id" --taxonomy-version "$taxonomy_version" \
+    >"$2" 2>"$ROOT/stderr"
   return $?
 }
 check() {
@@ -189,7 +208,8 @@ check() {
 }
 expect_fail() {
   local name="$1" reason="$2" judgments="$3" runs="$4"
-  run_report "$ROOT/$judgments" "$ROOT/${judgments%.json}.md" "$ROOT/$runs"
+  shift 4
+  run_report "$ROOT/$judgments" "$ROOT/${judgments%.json}.md" "$ROOT/$runs" "$@"
   check "$name" test "$?" -ne 0
   check "$name reason" grep -qF "$reason" "$ROOT/stderr"
 }
@@ -198,6 +218,11 @@ rc=$?
 check "valid judgments exit 0" test "$rc" -eq 0
 run_report "$ROOT/valid-main.json" "$ROOT/out-main.md" "$ROOT/runs-main.json"
 check "valid main-repo judgments exit 0" test "$?" -eq 0
+run_report "$ROOT/valid-v2.json" "$ROOT/out-v2.md" "$ROOT/runs-v2.json" v0.1.187 2
+check "rubric v2 judgments with measured action version exit 0" test "$?" -eq 0
+run_report "$ROOT/valid-v3.json" "$ROOT/out-v3.md" "$ROOT/runs-v3.json" v0.1.189 3
+check "rubric v3 judgments with measured action version exit 0" test "$?" -eq 0
+check "renders explicit measured action version" grep -q "action=v0.1.189" "$ROOT/out-v3.md"
 run_report "$ROOT/reordered-expected.json" "$ROOT/out-reordered.md" "$ROOT/runs.json"
 check "reordered expected findings keep the canonical hash" test "$?" -eq 0
 check "renders precision and recall" bash -c 'grep -q "適合率: 0.500 (2/4)" "$1" && grep -q "再現率: 0.667 (2/3)" "$1"' _ "$ROOT/out.md"
@@ -210,6 +235,12 @@ check "out-of-scope auxiliary findings do not affect precision" grep -q '| p3 | 
 check "renders auxiliary records" bash -c 'grep -q "補助記録: 期待 1 件 / Pullfrog 1 件" "$1" && grep -q "| pr586 | eaux | 設計 | major | basis eaux |" "$1"' _ "$ROOT/out.md"
 run_report "$ROOT/valid.json" "$ROOT/out-second.md" "$ROOT/runs.json"
 check "same input produces byte-identical markdown" cmp -s "$ROOT/out.md" "$ROOT/out-second.md"
+python3 -I "$TOOL" --runs "$ROOT/runs.json" --judgments "$ROOT/valid.json" >"$ROOT/out-noargs.md" 2>"$ROOT/stderr-noargs"
+check "execution metadata arguments are required" test "$?" -ne 0
+check "missing metadata arguments name the required option" grep -q -- "--action-version" "$ROOT/stderr-noargs"
+check "rubric v2 artifact is frozen in the repository" bash -c 'test "$(sha256sum "$1" | cut -d" " -f1)" = 5b1cfca34e0d9fe891442b62dc8c42bcae9931809c4ca88f594260470dfcdeaa' _ "$REPO/docs/research/pullfrog-replay-rubric-v2.md"
+check "rubric v3 addendum is frozen in the repository" bash -c 'test "$(sha256sum "$1" | cut -d" " -f1)" = 3e25d5d8f7e417e22cd20862e96d0c47be892e9ace1b3fa7ea5d6f8c4f13914b' _ "$REPO/docs/research/pullfrog-replay-rubric-v3-delta.md"
+expect_fail "unregistered rubric versions are rejected" "rubric version 4 has no version-controlled rubric file" "valid-v4.json" "runs.json" v0.1.166 4
 while IFS='|' read -r file name reason; do
   run_report "$ROOT/$file" "$ROOT/${file%.json}.md" "$ROOT/runs.json"
   check "$name" test "$?" -ne 0

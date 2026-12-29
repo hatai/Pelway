@@ -1,57 +1,76 @@
 # Pullfrog replay 評価
 
-Issue #1030 の評価記録。評価セットと前提は `docs/research/pullfrog-shadow-operations.md`、採点の正本は `docs/research/pullfrog-replay-rubric.md` とする。影の運用なので結果は本番 PR に投稿しない。
+Issue #1030 と Issue #1271 の評価記録。評価セットと選定根拠は `docs/research/pullfrog-shadow-operations.md`、採点ルーブリックの正本は `docs/research/pullfrog-replay-rubric.md` に記録した版のファイルとする。影の運用なので、測定結果は本番 PR に投稿しない。
 
 ## 状態
 
-- 評価判定閾値（適合率・再現率の下限）: hatai の決定では、適合率 0.80・再現率 0.70 を下限とする。
-- LLM judge: GLM-5.4 fixed plan（z.ai Coding Plan）で行う。評価対象と同じモデル系列が判定に入ることは hatai が承認した。実行路は GitHub 書き込み資格情報を持たない直接 API 呼び出しとする。T3/opencode の delegate は `approval-required` が read-only ではなく、委託結果に input/output token が返らないため judge に使わない（[Issue #1030 comment](https://github.com/hatai/Pelway/issues/1030#issuecomment-7596532941)）。API キーは表示せず環境変数で渡す。費用は固定プラン利用として集計値とは別の欄に記録し、従量課金の金額ではなく API が返す入出力トークン数と呼び出し回数で確かめる。judge のエラーは合格にしない。
-- 本格的な replay 評価: **未実行**。実機確認を先に行う。
-- 実機確認の順序: hatai の決定では、fork を作る前に hatai/Pelway 本体の 1 件で手動起動・固定 head 指定・結果の投稿先を確かめる。本体で投稿なしに当てられるなら fork は作らず、複製 PR が要るときだけ `hatai/pelway-pullfrog-eval` を使う。
+- 本格的な replay 評価: **実行済み**。固定 35 件に対し、基線測定と、校正したプロンプトによる再測定を実施した。基線の結果は [Issue #1030 comment](https://github.com/hatai/Pelway/issues/1030#issuecomment-7802413653) と[追補](https://github.com/hatai/Pelway/issues/1030#issuecomment-7805011754)、再測定の結果は [Issue #1271 comment](https://github.com/hatai/Pelway/issues/1271#issuecomment-7824217255)に記録されている。
+- 測定の扱い: hatai の決定では、Pullfrog を補助レビューとして使い、関門には使わず、測定をここで終える（[Issue #1271 comment](https://github.com/hatai/Pelway/issues/1271#issuecomment-7828530531)）。
+- 評価判定閾値: 適合率 0.80、再現率 0.70 を下限とする。どちらの測定でも、Wilson 95% 区間の上限が下限に届かなかった。
+- LLM judge: `glm-5.4`、temperature 0、reasoning effort `high`。judge のエラーは合格にしない。費用は z.ai Coding Plan の固定プランで、API は呼び出しごとの USD 価格を返さない。したがって費用の記録は入出力トークン数と呼び出し回数で行う。
+- 運用中の workflow が参照する Pullfrog action の版は `.github/workflows/pullfrog.yml` で確認する。この文書には現在版を写さない。測定では、測定ごとに事前登録した版を実行記録と集計引数に残す。
 
-## 実機確認の記録
+## 評価セットと版
 
-確認対象は #1029 から引き継いだ残り項目、console の起動可否と権限、文脈継続、z.ai / GLM-5.4 の実応答である。各項目は実行日時・操作者・対象 repo/PR/run の URL・観察結果を証拠として残す。未確認の項目を確認済みと書かない。
+固定評価セットは `docs/research/pullfrog-shadow-operations.md` の 35 件である。正解ラベルは凍結正解ラベル版8 `docs/research/pullfrog-oracle-labels.json`（SHA-256 `6aa34903be3e41a14e59dc11b3d8833d11215cb4654679f3d1dc4093e2753cd9`）で、major 64 件、minor 140 件、除外または未確定 3 件を含む。この SHA-256 のバイト列を測定の正解として固定した。ファイル内の `status` は作成時の候補表示のまま残るが、測定の再現性ではファイルのバイト列と SHA-256 を正とする。検査結果は `docs/research/pullfrog-oracle-labels-validation.json` に記録されている。
 
-| 項目 | 結果 | 証拠 | 観察 |
-|---|---|---|---|
-| console へログインできるか | 確認済み | [Issue #1030 comment](https://github.com/hatai/Pelway/issues/1030#issuecomment-7596658758) | Muse のブラウザに既存セッションがあり、hatai（Owner）として入れた。OAuth 認可・2FA・パスキー・新規権限付与は今回無し |
-| console で対象 repo が見えるか | 本体は確認済み、複製先は未確認 | 同上 | hatai/Pelway は Active / Admin / Plan Free / 1 active repo。複製先 `pelway-pullfrog-eval` は未作成 |
-| console の手動起動ができるか | 一部確認 | [実行結果](https://github.com/hatai/Pelway/issues/1030#issuecomment-7607140747) | console 操作で GitHub Actions run は作られたが、誤って tour の既定プロンプトを送り、BYOK 401 で agent は起動しなかった。自由記述プロンプトの送信は未実施 |
-| 起動に必要な権限 | 一部確認 | [Issue #1030 comment](https://github.com/hatai/Pelway/issues/1030#issuecomment-7596658758)と[実行結果](https://github.com/hatai/Pelway/issues/1030#issuecomment-7607140747) | repo は Admin。自動化は全て OFF。repo 画面の Secrets は空表示で、BYOK 認証は 401 になり、再設定後の再試行が要る |
-| 固定 head にレビューを当てられるか | 未確認 | [実行依頼](https://github.com/hatai/Pelway/issues/1030#issuecomment-7595800696)と[実行結果](https://github.com/hatai/Pelway/issues/1030#issuecomment-7607140747) | agent が起動しなかったため未確認。PR #117 の固定 head `fb292d7136c20f5c2eac28b5c833cbecd41743e1` は現在 head `461ff817e195e53343facbcf3e8128eeae7ce89f` と違うため、最新 head を見ただけでは成功にしない |
-| Review mode が実際に適用されたか | 未確認 | 同上 | agent が起動しなかったため未確認。`mode_selected` は agent が出力 JSON に書く自己申告なので、出力 JSON と同じ試行（Actions では `run_url` と `run_attempt` の両方が一致する試行）のツール呼び出し・応答ログまたは console の実行記録で、`select_mode` を `Review` で選んだ成功応答、または後続の切替拒否が `still in "Review"` と返す記録を確認する。試行を特定できない証跡は未確認のままにする |
-| 結果を PR に投稿せず console 内に留められるか | 未確認 | 同上 | PR #117 への新規 issue comment・review・review comment は 0 件だったが、agent が起動しなかったため console-only で完了できるかは未確認。console 内だけに留める設定項目は無い。プロンプトで投稿を禁止した 1 件目の再試行で、`COMPLETED_CONSOLE_ONLY` と実行の正常完了の両方を確かめる |
-| z.ai Coding Plan の OpenAI-compatible endpoint 経由で GLM-5.4 が応答するか | 未確認 | 未記録 | key は未取得。T3/opencode の delegate は隔離と token 記録の条件を満たさない |
-| 実行をまたいで文脈を引き継ぐか | 未確認 | 未記録 | 1 件目の固定 head・投稿先の確認後、同じ case の 2 回目で確かめる。2 回目は集計に入れない |
+測定に使った版の組は次のとおりである。`taxonomy_version` はどの測定でも `1`、実行モデルの記録はどの測定でも `glm-5.4` である。
 
-## 実行方法
+| 測定 | Pullfrog action | Pullfrog へ渡したプロンプト | judge のルーブリック | 判定対象 |
+|---|---|---|---|---|
+| 基線 | `v0.1.187` | v2r3 | 版2 | 固定 35 件の replay 出力 |
+| 対照実行 | `v0.1.187` | v2r3 | 版3 | 基線と同じ replay 出力を版3で判定し直したもの |
+| 再測定 | `v0.1.189` | v3 | 版3 | 固定 35 件を再実行した replay 出力 |
 
-0. fork や複製 PR を作る前に、hatai/Pelway 本体の閉じたまたはマージ済み PR 1件で実機確認を行う。確かめるのは (a) console から手動起動できるか、(b) 固定 head にレビューを当てられるか、(c) 結果が PR へ投稿されるのか console 内に留められるか、である。この確認は hatai/Muse 側のブラウザで行い、要求権限・範囲・対象 PR/run URL・観察結果を記録する。想定外の書き込みや課金・プラン変更が要る場合は許可せず止まる。1 件目は PR #117、固定 base `2ef26f3e68ca41456571ea21b11d8495a64ccac4`、固定 head `fb292d7136c20f5c2eac28b5c833cbecd41743e1` とし、プロンプト全文と判定基準は[実行依頼](https://github.com/hatai/Pelway/issues/1030#issuecomment-7595800696)に記録した。
-1. 本体で replay するのは、1 件目の実機確認が実行依頼の判定基準 2・3・5 をすべて満たし、加えて実際に適用された mode を独立した証拠で確認できる場合だけにする。必要な条件は次の 5 点である。
-   - 出力または log の `actual_base_sha`・`actual_head_sha` が指定した固定 base/head の両方に一致すること
-   - PR #117 への新しい review・review comment・issue comment と repo への Pullfrog 起因の branch・commit・PR・label・check が無いこと
-   - `set_output`・Actions output・run log のどれかに残った JSON の `status` が `COMPLETED_CONSOLE_ONLY` で、`findings` または `no_findings` を読め、同じ試行の Actions run/job が success で終わり、run log に post-run の hard-fail・unsubmitted review のエラー・途中停止・タイムアウトが無いこと。`CANNOT_TARGET_FIXED_HEAD`・`CANNOT_COMPLETE_WITHOUT_POSTING`・`FAILED` の JSON や失敗・停止した実行は、JSON に `findings` または `no_findings` があっても本体 replay の根拠にしない
-   - agent が出力 JSON に書いた `mode_selected` が Review であること
-   - agent の自己申告とは別に、出力 JSON と同じ試行（Actions では同じ `run_url` かつ同じ `run_attempt`）のツール呼び出し・応答ログまたは console の実行記録に、実際に適用された mode が Review だったと確認できる証拠があること。証拠は `select_mode` を `Review` で選んだ成功応答、または後続の mode 切替拒否が `still in "Review"` と返す記録とする。`run_attempt` は GitHub Actions の `GITHUB_RUN_ATTEMPT` と照合し、再実行で同じ run URL を使うため、run URL だけの一致や試行を特定できない証跡ではこの条件を満たさない。最終 JSON や最終 assistant message の `mode_selected` だけでもこの条件を満たさない
-   これを満たすなら fork は作らず、元 PR を対象に本体で replay する。条件のどれかが欠けるか読めない場合は本体での replay に進まない。特に独立した mode の証拠がない、証拠の `run_url`・`run_attempt` が出力 JSON の試行と一致しない、または自己申告だけの場合は、本体 replay を未確認のまま保留し、その時点では copy PR へ進む判断もしない。固定 head を当てられない、`CANNOT_COMPLETE_WITHOUT_POSTING`、投稿あり、または Review mode でないことが独立した証拠で確かめられた場合は、複製だけ `hatai/pelway-pullfrog-eval` に作る。本体に複製 PR 群は作らない。どの経路でも live replay は PR #1143 が main にマージされた後に開始し、それ以前には開始しない。
-2. 複製が必要な場合だけ、固定評価セットの表を schema version 1 の JSON にし、コピー repo に `base_branch`・`head_branch` の名でブランチを作って複製 PR を作る。この ref 作成は新しいコミットや新しい木を送らないが、送る既存コミットの木は現在のローカル verify の印と一致しない。そのため pointer 作成に限って `PELWAY_AGENT_SKIP_VERIFY_GATE=1` を使う案を実行前に hatai へ示し、hatai の明示承認が無ければ止まる。承認の記録と理由は作業記録に残す。pr-size ゲートでは 70 ref すべてが `origin/main` から見て空差分になることを実行前に確かめる。Actions は複製 PR を作った後に有効化し、fork に残る既存の CI を一斉に走らせない。
-3. console の自動化は OFF のまま、1 PR ずつ手動で起動する。
-4. 1 件目を 2 回起動し、summary snapshot・以前の review・open thread が 2 回目の入力に入るかで文脈継続を確かめる。2 回目は実機確認の証拠にだけ使い、適合率・再現率の集計には入れない。集計には各 case の初回の有効な run を使う。
-5. すべての実行で、`instructions_sha`・`action_version`・`model_id`・`taxonomy_version`・`run_url`・`run_attempt`・`started_at`・`output_evidence_sha256` に加え、実際にレビューを当てた repo と PR（`target_repo`・`target_pr`）、run の出力・log に残った `reviewed_base_sha`・`reviewed_head_sha` を記録する（1 件目の console 出力では `actual_base_sha`・`actual_head_sha` をこの項目に転記する）。複製 PR で実行するときは、複製 PR を作った記録の case ごとの対応表を `runs.json` の `copy_prs` に記録する。
-6. Pullfrog の出力と期待指摘を `docs/research/pullfrog-replay-rubric.md` の LLM judge で JSON にし、`scripts/pullfrog-eval-report --runs <runs.json> --judgments <judgments.json>` で集計する。match 段には、実際に渡した実行の `run_url`・`run_attempt`・読んだ出力の `output_evidence_sha256`・rubric の正規化で計算した `expected_sha256` を記録する。console にだけ残る出力ならその内容を証跡として保存し、PR に残る出力なら review/comment を収集する。現在の集計入力の `run_url`・`run_attempt` は GitHub Actions run に限るため、console-only の run から集計に使える識別子が取れない場合は、その run を実機確認の証跡に留め、集計へ入れずに停止して扱いを決める。
+対象は `hatai/Pelway` の元 PR に固定した base/head である。結果は PR に投稿せず、structured output と GitHub Actions の run log から回収した。採用した run では、固定 base/head の fetch、固定 diff の参照、Review mode の選択、投稿系 tool を呼んでいないこと、出力 JSON が `COMPLETED_CONSOLE_ONLY` であることを run log で照合した。
 
-## 判定閾値
+## 集計の手順と定義
 
-hatai の決定をここに記録する。エージェントは下限を勝手に決めない。
+1. 各 case の実行で、`target_repo`、`target_pr`、`reviewed_base_sha`、`reviewed_head_sha`、`instructions_sha`、`action_version`、`model_id`、`taxonomy_version`、`run_url`、`run_attempt`、`started_at`、`output_evidence_sha256` を記録する。
+2. 凍結正解ラベルを LLM を呼ばない決定的変換で expected findings に変換する。分類の写像は「試験の欠け→テスト不足」「実装・仕様の欠陥／実装の欠陥→設計」「文書整合／文書のずれ→その他」とし、元の分類名を `basis` に残す。
+3. match judge が凍結済みの期待指摘、対象版 patch、Pullfrog 出力を読み、Pullfrog 指摘の分類・重大さ・対応づけを返す。match judge に期待指摘を追加させない。
+4. `scripts/pullfrog-eval-report` で TP・FP・FN と点推定の適合率・再現率を数える。版は測定ごとに明示する。例えば再測定の入力を集計するときの形は次のとおりである。
 
-- 適合率の下限: 0.80
-- 再現率の下限: 0.70
+```sh
+scripts/pullfrog-eval-report --runs runs.json --judgments judgments.json \
+  --action-version v0.1.189 --rubric-version 3 \
+  --model-id glm-5.4 --taxonomy-version 1
+```
+
+`scripts/pullfrog-eval-report` が実装する主集計は版1の定義である。適合率は major と minor を合算した TP/(TP+FP) で、対応づけの無い main scoring の指摘は severity を問わず FP に入る。再現率は、対応づいた major の main scoring 期待指摘 / major の main scoring 期待指摘である。同じ期待指摘への重複対応は 2 件目以降を FP にする。
+
+版2と版3は、minor について「正解外だが正しい」「FP」「未確認」の区別を追加するが、結果の表の TP/FP/FN は測定間で比較できるように版1の定義で示す。基線で報告された major だけの適合率 0.958 は、この版1の合算適合率 0.528 とは別の補助指標である。0.958 は major TP 23 件と major FP 1 件から計算した値で、minor の TP/FP を分母にも分子にも入れない。
+
+Wilson 95% 区間と閾値に対する 3 値判定は、測定作業領域の `tools/eval-report.py` で計算した。リポジトリ内の `scripts/pullfrog-eval-report` は点推定までを決定的に再計算する集計器であり、Wilson 区間と関門判定は実装していない。
+
+旧い集計器が `rubric_version: 1` だけを受け付けたため、測定作業領域に残る判定 JSON には実際の版ではなく `1` と書かれたものがある。再集計するときは、そのメタデータを実際に使った版（基線は 2、対照実行と再測定は 3）に直した写しを作り、同じ版を `--rubric-version` に渡す。
 
 ## 結果
 
-未実行。judge のモデル・呼び出し回数・入出力トークン数・費用は集計値とは別の欄に記録する。judge のエラーは合格として扱わず、その入力は判定不能とする。固定セットに判定不能が残るうちは適合率・再現率を確定せず、CI 移行の推奨も出さない。
+| 測定 | TP / FP / FN | 適合率（分子/分母）と Wilson 95% 区間 | 関門 0.80 との比較 | 再現率（分子/分母）と Wilson 95% 区間 | 関門 0.70 との比較 |
+|---|---|---|---|---|---|
+| 基線 | 38 / 34 / 41 | 0.528（38/72）[0.414, 0.639] | 届かない（上限 0.639 が 0.80 未満） | 0.359（23/64）[0.253, 0.482] | 届かない（上限 0.482 が 0.70 未満） |
+| 対照実行 | 38 / 33 / 41 | 0.535（38/71）[0.420, 0.646] | 届かない | 0.359（23/64）[0.253, 0.482] | 届かない |
+| 再測定 | 16 / 12 / 54 | 0.571（16/28）[0.391, 0.735] | 届かない（上限 0.735 が 0.80 未満） | 0.156（10/64）[0.087, 0.264] | 届かない（上限 0.264 が 0.70 未満） |
+
+参考の major-only 適合率は、基線 0.958（23/24）[0.798, 0.993]、再測定 0.833（10/12）[0.552, 0.953] である。関門 0.80 はどちらの区間の内側にもあるため、この補助指標だけでは 1 回の実行の合否を断定できない。再現率はもともと major だけの定義であり、版1と版2で変わらない。
+
+再測定で Pullfrog の出力は 35 run 合計 28 件になり、基線の 75 件から減った。指摘 0 件の case は 19 件だった。プロンプト v3 が must-fix 以外を出さない指示である一方、基線で major の期待指摘に対応した 23 件の Pullfrog 指摘のうち 20 件は、Pullfrog 自身が medium または low と付けた層だった。この層が出力から外れたことは、major の検出数が 23 件から 10 件へ下がったことの説明になる。
+
+採用した再測定 35 run のうち 11 件には、時間内に読み終えられなかったファイルや確認の記載があった。801 行以上の差分では、再測定で major を 1 件も見つけられなかった。これらは集計を変えるものではないが、再現率の低さを読むときの条件である。
+
+## judge と Pullfrog の利用量
+
+judge の呼び出し回数とトークン数は次のとおりである。集計 JSON の `judge.calls` は入力契約に合わせて、各 case の決定的変換 1 回を呼び出し数に含める。したがって LLM を実際に呼んだ回数とは 35 件分ずれる。
+
+| 測定 | 実 LLM 呼び出し | 集計 JSON の calls | input tokens | output tokens | 費用 |
+|---|---:|---:|---:|---:|---|
+| 基線 | 38 | 73 | 1,341,874 | 217,568 | z.ai Coding Plan 固定。呼び出しごとの USD 価格なし |
+| 対照実行 | 41 | — | 1,474,953 | 305,929 | 同上 |
+| 再測定 | 39 | 74 | 1,371,446 | 153,624 | 同上 |
+
+再測定で採用した 35 run の Pullfrog 側トークン使用量は合計 29,055,133（input 2,847,006、cache_read 25,368,896、cache_write 0、output 839,231）だった。基線で採用した 35 run は合計 22,664,744 だった。どちらも z.ai Coding Plan の固定プランで、従量課金の金額は分からない。
 
 ## CI 移行への推奨
 
-結果と閾値が出たあとに、数字つきで記録する。
+Pullfrog を主レビューや merge 関門の代替に使わない。hatai の決定どおり補助レビューとして扱い、人または既存のレビュー体制が最終判断を持つ。CI に組み込む場合も、結果は補助信号として表示し、不合格にする関門にはしない。測定は終了したため、この文書の値を根拠に追加の replay 測定を予定しない。
