@@ -184,9 +184,14 @@ check "unwritable worktree: stderr names agent-team.policy.toml" grep -qF "agent
 FIX_MAIN="$ROOT/fix-main"; FIX_WT="$ROOT/fix-wt"
 if git init -q "$FIX_MAIN"   && git -C "$FIX_MAIN" config user.name test   && git -C "$FIX_MAIN" config user.email test@example.invalid   && mkdir -p "$FIX_MAIN/scripts"   && cp "$REPO/scripts/conductor-rebuild" "$REPO/scripts/worktree-setup"        "$REPO/scripts/worktree-setup-copy" "$FIX_MAIN/scripts/"   && printf '[agents.opencode]\nroles = ["implement"]\n' > "$FIX_MAIN/agent-team.policy.toml"   && git -C "$FIX_MAIN" add -A && git -C "$FIX_MAIN" commit -qm init   && git -C "$FIX_MAIN" worktree add -q --detach "$FIX_WT"   && printf '# test config\n' > "$FIX_MAIN/agent-team.toml"; then
   chmod a-w "$FIX_WT"
+  # root は書き込み禁止を無視するので、その権限だけを外して動かす
+  NO_DAC=()
+  if (( EUID == 0 )); then
+    NO_DAC=(setpriv --bounding-set="-dac_override,-dac_read_search")
+  fi
   printf 'mcp:launch:kept\n' > "$FILE"
   rm -f "$LOG" "$LOG".*
-  HOME="$ROOT/home" T3_BIN="$ROOT/t3" LOG="$LOG" PELWAY_REBUILD_ALLOW_WORKTREE=1     NEW_WT="$FIX_WT"     bash "$FIX_MAIN/scripts/conductor-rebuild" --from "$OLD" --to "$NEW"       >"$ROOT/out" 2>"$ROOT/err"; rc=$?
+  HOME="$ROOT/home" T3_BIN="$ROOT/t3" LOG="$LOG" PELWAY_REBUILD_ALLOW_WORKTREE=1     NEW_WT="$FIX_WT"     "${NO_DAC[@]}" bash "$FIX_MAIN/scripts/conductor-rebuild" --from "$OLD" --to "$NEW"       >"$ROOT/out" 2>"$ROOT/err"; rc=$?
   chmod u+w "$FIX_WT"
   check "config write failure: exits non-zero" [ "$rc" -ne 0 ]
   check "config write failure: nothing sent to either conductor" no_line "thread send"
