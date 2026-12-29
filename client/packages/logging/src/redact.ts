@@ -4,8 +4,9 @@ export const REDACTED = "[redacted]";
 
 /** 名前と値の間。JSON・JSON の中の JSON・ヘッダーの配列・`key=value` のどれでも合う。 */
 const NAME_END = String.raw`[\\"']{0,4}\s{0,4}[:=,][\s[]{0,40}`;
-/** 値。順に、JSON の中の JSON の文字列、引用符の中（`\"` を含む）、閉じていない引用符の後ろ、引用符の無い 1 語。 */
-const VALUE = String.raw`\\"[^"\x00-\x1f]*"|"(?:\\.|[^"\\\x00-\x1f])*"|'(?:\\.|[^'\\\x00-\x1f])*'|["'][^\x00-\x1f]*|[^\s"',;&\\\x00-\x1f]+`;
+/** 値。順に、JSON の中の JSON の文字列、引用符の中（`\"` を含む）、閉じていない引用符の後ろ、引用符の無い 1 語。
+ * `\s` は全角空白や、latin1 で読んだ UTF-8 の一部（0xA0）にも合うので、値の終わりには使わない。 */
+const VALUE = String.raw`\\"[^"\x00-\x1f]*"|"(?:\\.|[^"\\\x00-\x1f])*"|'(?:\\.|[^'\\\x00-\x1f])*'|["'][^\x00-\x1f]*|[^ "',;&\\\x00-\x1f]+`;
 
 /** 1 つ目の括りは残す前置き、2 つ目の括りは伏せる値。取りこぼすより、余分に伏せる方を選ぶ。 */
 const PATTERNS: readonly RegExp[] = [
@@ -17,7 +18,7 @@ const PATTERNS: readonly RegExp[] = [
   /()(\beyJ[\w-]+(?:\.[\w-]*){2,4})/g,
   /()(\b(?:gh[a-z]_|github_pat_|glpat-|npm_|sk-|xox[a-z]-|AIza)[\w-]{16,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b)/g,
   new RegExp(String.raw`((?:token|secret|password|passwd|api[_-]?key|credentials?)${NAME_END})(${VALUE})`, "gi"),
-  /(\/\/[^\s/:@]*:)([^\s/@]+)(?=@)/g,
+  /(\/\/[^\x00-\x20/:@]*:)([^\x00-\x20/@]+)(?=@)/g,
 ];
 
 type Range = readonly [start: number, end: number];
