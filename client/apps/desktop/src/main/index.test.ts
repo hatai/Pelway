@@ -97,10 +97,10 @@ function fakeElectron(packaged: boolean, situation: Situation): { electron: Main
     crashReporter: { start: (options: unknown) => void registered.crashReporter.push(options) },
     dialog: {
       showMessageBox: async (...args: unknown[]) => {
-        const box = args.at(-1) as { message: string; buttons: string[] };
+        const box = args.at(-1) as { message: string; buttons?: string[] };
         registered.dialogs.push(box.message);
         const answer = message("ja", situation.recoveryAnswer ?? "recovery-retry");
-        return { response: box.buttons.indexOf(answer), checkboxChecked: false };
+        return { response: box.buttons?.indexOf(answer) ?? 0, checkboxChecked: false };
       },
       showSaveDialog: async () => ({ canceled: false, filePath: join(userDataDir, "out.zip") }),
     },
