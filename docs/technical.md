@@ -613,7 +613,7 @@ APIの鍵をVMの外に置いても、ブラウザのログイン状態は操作
 
 - 発言 1 件に添付は **0 個以上**、各添付は **1 つの発言にだけ属します**（1 対多。同じ中身をもう一度添付するのは別の添付行で、複数の発言で共有しません）。添付の権限と保持期限を親の発言に従わせる規則（下の「読める人の規則」「削除・権限の取り消し・保持期限」）が単純になるためです。
 - 発言の中身は変わらず `crates/pelway-contract/src/store.rs` の `NewMessage`（投稿の入力）と `StoredMessage`（保存済み）で、ここに添付を足します。`NewMessage`（投稿の入力）は添付の受領したバイト列を同じ要求で運び（下の「添付は発言と同じ 1 つの要求で受け取ります」）、保存済みの `StoredMessage` は添付の **参照のリスト** だけを持ってバイト列を持ちません（`body` は文字列のまま）。添付が 0 個の発言は従来どおりです。
-- 添付の中身は `crates/pelway-at-rest/src/attachments.rs` の `AttachmentStore`（#103。`object_store` 経由）が持ち、**DB と内部の行は次の項目を持ち、発言（`StoredMessage`）が持つのは利用者向けの参照だけです**（v0.7 本文04 §2 の `artifacts / attachments` 表の項目のうち発言への添付に必要なもの。DB の表名は `message_attachments`。列名と値の制約の確定 DDL は `crates/pelway-db/migrations/` の、`message_attachments` を作る移行と列を足す移行）:
+- 添付の中身は `crates/pelway-at-rest/src/attachments.rs` の `AttachmentStore`（#103。`object_store` 経由）が持ち、**DB と内部の行は次の項目（`position` は DB だけ）を持ち、発言（`StoredMessage`）が持つのは利用者向けの参照だけです**（v0.7 本文04 §2 の `artifacts / attachments` 表の項目のうち発言への添付に必要なもの。DB の表名は `message_attachments`。列名と値の制約の確定 DDL は `crates/pelway-db/migrations/` の、`message_attachments` を作る移行と列を足す移行）:
 
 | 項目 | 型（Rust 側） | 型（DB 側） | 内容 |
 |---|---|---|---|
