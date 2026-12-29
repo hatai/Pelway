@@ -2,7 +2,13 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { OPEN_LINK_CHANNEL, SERVER_CONFIG_CHANNEL } from "@pelway/contracts";
+import {
+  OPEN_LINK_CHANNEL,
+  SERVER_CONFIG_CHANNEL,
+  SERVER_TOKEN_CLEAR_CHANNEL,
+  SERVER_TOKEN_LOAD_CHANNEL,
+  SERVER_TOKEN_SAVE_CHANNEL,
+} from "@pelway/contracts";
 import type { HeadersReceivedListener } from "./csp";
 
 type Handler = (event: unknown, value?: unknown) => unknown;
@@ -34,6 +40,7 @@ const app = {
   on() {},
   whenReady: () => Promise.resolve(),
   quit() {},
+  getPath: (name: string) => (name === "userData" ? "/tmp/pelway-test-user-data" : `/tmp/pelway-test-${name}`),
 };
 
 void mock.module("electron", () => ({
@@ -48,6 +55,11 @@ void mock.module("electron", () => ({
   net: {
     fetch: (url: string) =>
       Promise.resolve(new Response(readFileSync(fileURLToPath(url)), { headers: { "Content-Type": "text/html" } })),
+  },
+  safeStorage: {
+    isEncryptionAvailable: () => true,
+    encryptString: (text: string) => Buffer.from(text, "utf8"),
+    decryptString: (encrypted: Buffer) => encrypted.toString("utf8"),
   },
   shell: { openExternal: async (url: string) => void registered.opened.push(url) },
   protocol: {
@@ -108,6 +120,13 @@ test("配布版は同梱の画面を読み、その応答に、IPC で渡す接�
   expect(registered.ipc.get(SERVER_CONFIG_CHANNEL)!({ senderFrame: { url: page } })).toEqual({
     serverUrl: "http://127.0.0.1:9999",
   });
+});
+
+test("main の入口はトークンの保存・読み出し・消去のチャンネルを登録する", async () => {
+  await startMain(true);
+  for (const channel of [SERVER_TOKEN_SAVE_CHANNEL, SERVER_TOKEN_LOAD_CHANNEL, SERVER_TOKEN_CLEAR_CHANNEL]) {
+    expect(registered.ipc.has(channel)).toBe(true);
+  }
 });
 
 test("リンクは OS のブラウザに渡し、画面の権限はクリップボードへの書き込みだけを許す", async () => {

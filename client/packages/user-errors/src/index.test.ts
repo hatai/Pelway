@@ -28,6 +28,7 @@ describe("エラーを種類に分ける", () => {
     ["500", new LiveError("status", 500), "server", "PW-SERVER-500"],
     ["契約の形でない応答", new LiveError("response"), "server", "PW-SERVER"],
     ["接続先の設定の誤り", withCode("ERR_SERVER_URL"), "config", "PW-CONFIG-ERR_SERVER_URL"],
+    ["トークン保存の失敗", withCode("ERR_TOKEN_STORAGE"), "unknown", "PW-UNKNOWN-ERR_TOKEN_STORAGE"],
   ] as const)("%s", (_name, error, kind, reference) => {
     expect(toUserError(error)).toEqual({ kind, messageKey: `error.${kind}`, reference });
   });

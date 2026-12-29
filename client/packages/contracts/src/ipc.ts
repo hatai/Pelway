@@ -8,8 +8,23 @@ export const SERVER_CONFIG_CHANNEL = "app:server-config" as const;
 /** 発言のリンクを OS のブラウザで開くよう main に頼むチャンネル（ADR 0020）。引数は URL。開けなければ失敗する。 */
 export const OPEN_LINK_CHANNEL = "app:open-link" as const;
 
+/** サーバーのトークンを safeStorage で暗号化して保存するチャンネル。引数は `SaveServerTokenRequest`。 */
+export const SERVER_TOKEN_SAVE_CHANNEL = "app:server-token-save" as const;
+
+/** safeStorage で復号したサーバーのトークンを読み出すチャンネル。未保存なら null を返す。 */
+export const SERVER_TOKEN_LOAD_CHANNEL = "app:server-token-load" as const;
+
+/** 保存したサーバーのトークンを消すチャンネル。未保存でも成功する。 */
+export const SERVER_TOKEN_CLEAR_CHANNEL = "app:server-token-clear" as const;
+
 /** 画面から main へ要求を送り、応答を待つチャンネル（ipcRenderer.invoke）。 */
-export const IPC_INVOKE_CHANNELS = [SERVER_CONFIG_CHANNEL, OPEN_LINK_CHANNEL] as const satisfies readonly string[];
+export const IPC_INVOKE_CHANNELS = [
+  SERVER_CONFIG_CHANNEL,
+  OPEN_LINK_CHANNEL,
+  SERVER_TOKEN_SAVE_CHANNEL,
+  SERVER_TOKEN_LOAD_CHANNEL,
+  SERVER_TOKEN_CLEAR_CHANNEL,
+] as const satisfies readonly string[];
 
 /** main から画面へ値を送るチャンネル（webContents.send）。 */
 const IPC_EVENT_CHANNELS = [] as const satisfies readonly string[];
@@ -37,6 +52,20 @@ export interface ServerConfig {
 
 /** `SERVER_CONFIG_CHANNEL` の応答。 */
 export type ServerConfigReply = ServerConfig | UserErrorReply;
+
+/** `SERVER_TOKEN_SAVE_CHANNEL` の引数。トークンは画面から main へ 1 回だけ渡し、保存の応答には返さない。 */
+export interface SaveServerTokenRequest {
+  token: string;
+}
+
+/** `SERVER_TOKEN_SAVE_CHANNEL` の応答。保存した値そのものは返さない。 */
+export type ServerTokenSaveReply = { saved: true } | UserErrorReply;
+
+/** `SERVER_TOKEN_LOAD_CHANNEL` の応答。未保存なら token は null。 */
+export type ServerTokenLoadReply = { token: string | null } | UserErrorReply;
+
+/** `SERVER_TOKEN_CLEAR_CHANNEL` の応答。未保存でも消えた状態にそろったので成功にする。 */
+export type ServerTokenClearReply = { cleared: true } | UserErrorReply;
 
 export type IpcInvokeChannel = (typeof IPC_INVOKE_CHANNELS)[number];
 export type IpcEventChannel = (typeof IPC_EVENT_CHANNELS)[number];

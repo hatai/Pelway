@@ -1,13 +1,14 @@
 // main の入口。窓を 1 つ開き、同梱の画面を独自のスキームで読む（ADR 0014）。
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, ipcMain, net, protocol, session, shell } from "electron";
+import { app, BrowserWindow, ipcMain, net, protocol, safeStorage, session, shell } from "electron";
 import { resolveAppAsset } from "./app-protocol";
 import { applyDevServerCsp, serverConnectPolicy, withCsp } from "./csp";
 import { applyDebugPort } from "./debug-port";
 import { devLocaleOverride } from "./dev-locale";
 import { registerOpenLinkIpc } from "./open-link";
 import { registerServerConfigIpc } from "./server-config";
+import { createServerTokenStore, registerServerTokenIpc } from "./server-token";
 import {
   APP_ORIGIN,
   APP_SCHEME,
@@ -60,6 +61,7 @@ app.whenReady().then(() => {
   // 画面はこの接続先へ直接 fetch する（ADR 0014）。上の connectPolicy と同じ設定から決める。
   registerServerConfigIpc(ipcMain, trustedOrigin, process.env);
   registerOpenLinkIpc(ipcMain, trustedOrigin, (url) => shell.openExternal(url));
+  registerServerTokenIpc(ipcMain, trustedOrigin, createServerTokenStore(app.getPath("userData"), safeStorage));
   createWindow();
 });
 
