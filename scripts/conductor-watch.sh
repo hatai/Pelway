@@ -212,14 +212,14 @@ HUMAN_WAIT_MARK = "<!-- human-wait"
 # 見張り自身の格上げのコメントも、見張りを動かす人の名義になるので裏付けに数えない
 ESCALATION_MARK = "<!-- conductor-watch-escalation -->"
 GROKBOT_ESCALATION_MARK = "<!-- grokbot-escalation -->"
-GROKBOT_ESC_REC = re.compile(r"^(?:[-*]\s+)?チームのおすすめ[:：]")
-GROKBOT_ESC_ALT = re.compile(r"^(?:[-*]\s+)?ほかの案(?:と影響)?[:：]")
-GROKBOT_ESC_THREAD = re.compile(r"^(?:[-*]\s+)?スレッド[:：]")
+GROKBOT_ESC_REC = re.compile(r"^(?:[-*+]\s+|\d+[.)]\s+)?(?:\*{1,2}|_{1,2})?(?:チームの)?おすすめ(?:\*{1,2}|_{1,2})?\s*[:：]")
+GROKBOT_ESC_ALT = re.compile(r"^(?:[-*+]\s+|\d+[.)]\s+)?(?:\*{1,2}|_{1,2})?ほかの案(?:と影響)?(?:\*{1,2}|_{1,2})?\s*[:：]")
+GROKBOT_ESC_THREAD_MARKS = ("t3-thread://", "https://app.t3.codes/threads/")
 def grokbot_escalation(body):
     lines = body.splitlines()
     return any(GROKBOT_ESC_REC.match(l.lstrip()) for l in lines) \
         and any(GROKBOT_ESC_ALT.match(l.lstrip()) for l in lines) \
-        and any(GROKBOT_ESC_THREAD.match(l.lstrip()) for l in lines)
+        and any(mark in body for mark in GROKBOT_ESC_THREAD_MARKS)
 # t3 thread list の取得の判定（Issue #651）。終了コードが 0 で、標準出力が JSON の配列で、
 # 各要素がスレッドの形（後の処理が読むフィールドの型を持つ dict）のときだけ成功とし、
 # threads.json を差し替える。失敗した巡回は空の一覧として扱い、スレッドに基づく判定

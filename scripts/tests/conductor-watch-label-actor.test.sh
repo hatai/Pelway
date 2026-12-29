@@ -250,15 +250,25 @@ check "unmarked hatai comment still backs needs-human removal" nhas "$ROOT/out.l
 ESC507=$'停滞を検出しました。\n\nチームのおすすめ: このスレッドの stuck run を中断し、レビュー再委託へ進めることです。\nほかの案: T3 の回復を待つ案がありますが、レビューが止まります。\n\nスレッド: [実装 #507](t3-thread://example)'
 MARKED510=$'<!-- grokbot-escalation -->\n停滞を検出しました。\n\nチームのおすすめ: このスレッドの stuck run を中断し、レビュー再委託へ進めることです。\nほかの案: T3 の回復を待つ案がありますが、レビューが止まります。\n\nスレッド: [実装 #510](t3-thread://example)'
 HUMDEC=$'hatai の判断: チームのおすすめで進める。'
+# 実際に投稿された目印の無いエスカレーション（#460#issuecomment-8118743908）の形。
+# 見出しは太字で、スレッドのリンクは「起きたこと」の行の中にある。
+BOLDESC=$'- **起きたこと**: 実装スレッド（[実装 #511](t3-thread://example)）はレビューと修正まで完了しました。\n- **hatai に決めてほしいこと**: 添付の件数の上限値。\n  - **チームのおすすめ**: **10 件**。通常利用を妨げず待ち時間を抑えられます。\n  - **ほかの案**: 上限を入れずに先行マージする案があります。'
+# 実際に投稿された目印の無いエスカレーション（#1338#issuecomment-8000501682）の形。
+# 見出しは「おすすめ」だけで、スレッドは https の行にある。
+SHORTESC=$'決めてほしいこと: 未署名のまま認め、QA を起動してよいか。\n\nおすすめ: 未署名のまま認め、QA を起動する。履歴の書き換えを避けるためです。\n\nほかの案:\n- 署名し直すために履歴を書き換える。\n- QA を起動せず止める。\n\n実装スレッド: https://app.t3.codes/threads/example'
 mock_comments 507 "$(jarr "$(lc hatai "$T1H" "$ESC507")")"
 mock_comments 508 "$(jarr "$(lc hatai "$T1H" "$ESC507")" "$(lc hatai "$T1H" "外してよい")")"
 mock_comments 509 "$(jarr "$(lc hatai "$T1H" "$HUMDEC")")"
 mock_comments 510 "$(jarr "$(lc hatai "$T1H" "$MARKED510")")"
+mock_comments 511 "$(jarr "$(lc hatai "$T1H" "$BOLDESC")")"
+mock_comments 512 "$(jarr "$(lc hatai "$T1H" "$SHORTESC")")"
 mock_events "$(jarr \
   "$(lev 82 unlabeled needs-human hatai 507 "$T0")" \
   "$(lev 83 unlabeled needs-human hatai 508 "$T0")" \
   "$(lev 84 unlabeled needs-human hatai 509 "$T0")" \
-  "$(lev 85 unlabeled needs-human hatai 510 "$T0")")"
+  "$(lev 85 unlabeled needs-human hatai 510 "$T0")" \
+  "$(lev 86 unlabeled needs-human hatai 511 "$T0")" \
+  "$(lev 87 unlabeled needs-human hatai 512 "$T0")")"
 : > "$ROOT/out.log"
 run_cycles 2
 check "runbook escalation-shaped comment does not back needs-human removal" \
@@ -269,6 +279,10 @@ check "ordinary human comment next to escalation-shaped comment backs" nhas "$RO
 check "ordinary-human-backed removal next to escalation is judged, not deferred" event_seen 83
 check "short human decision mentioning the recommendation backs" nhas "$ROOT/out.log" "#509"
 check "short human decision removal is judged, not deferred" event_seen 84
+check "bold nested escalation from real comment does not back" \
+  has "$ROOT/out.log" "LABEL unbacked unlabeled needs-human issue #511 at=$T0 by=hatai"
+check "short-label escalation from real comment does not back" \
+  has "$ROOT/out.log" "LABEL unbacked unlabeled needs-human issue #512 at=$T0 by=hatai"
 
 WAIT505=$'<!-- human-wait pr=505 head=1111111111111111111111111111111111111111 label=pr since=2026-11-17T00:00:00+09:00 --> 判断待ち: 解除してよいか'
 WAIT506=$'<!-- human-wait pr=506 head=1111111111111111111111111111111111111111 label=pr since=2026-11-17T00:00:00+09:00 --> 判断待ち: 解除してよいか'
@@ -362,9 +376,9 @@ check "runbook: LABEL unbacked triage excludes human-wait records" \
 check "runbook: wait record section excludes human-wait records" \
   sec_has_all "$wait_section" "$wait_not_backing" '`needs-human` の解除の裏付けにしない'
 check "runbook: backing rule excludes grokbot escalations" \
-  sec_has_all "$backing_rule" '`<!-- grokbot-escalation -->`' 'チームのおすすめ・ほかの案・スレッドの行'
+  sec_has_all "$backing_rule" '`<!-- grokbot-escalation -->`' 'おすすめ・ほかの案の見出しとスレッドのリンク'
 check "runbook: LABEL unbacked triage excludes grokbot escalations" \
-  sec_has_all "$unbacked_triage" '`<!-- grokbot-escalation -->`' 'チームのおすすめ・ほかの案・スレッドの行'
+  sec_has_all "$unbacked_triage" '`<!-- grokbot-escalation -->`' 'おすすめ・ほかの案の見出しとスレッドのリンク'
 check "runbook: escalation comments carry a grokbot marker" \
   has "$RUNBOOK" '1 行目は `<!-- grokbot-escalation -->` とし'
 check "runbook: wait resolution uses the actually labeled target" \
