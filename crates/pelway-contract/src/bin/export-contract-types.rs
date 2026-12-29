@@ -74,12 +74,13 @@ fn enter_output_dir(out_dir: &Path) -> Result<()> {
     }
     // create_dir_all で新たにできた成分を含め、chdir 前に symlink が無いことを検査し直す。
     reject_symlink_components(out_dir)?;
+    // pin の正当性はパスではなく実体で確かめる。chdir の前に実体の canonical パスを取り、
+    // chdir 後の canonical パスと比べる。検査中に親が差し替わって着いた先が別の作業ツリーなら、
+    // 二つは一致しない。canonical 同士で比べるので、Windows の \\?\ 接頭辞の有無にも影響されない。
+    let expected = fs::canonicalize(out_dir)?;
     env::set_current_dir(out_dir)?;
-    // pin の正当性はパスではなく実体で確かめる。検査中に親が差し替わって着いた先が別の
-    // 作業ツリーなら、その実体の canonical パスは要求したパスと必ずずれる。一致するときだけ
-    // カレントディレクトリは要求どおりの実体で、以降の相対操作はそこにだけ及ぶ。
     let landed = fs::canonicalize(".")?;
-    if landed != out_dir {
+    if landed != expected {
         return Err(format!(
             "{} resolves to {}; refusing to write",
             out_dir.display(),
