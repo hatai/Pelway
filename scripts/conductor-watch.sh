@@ -192,6 +192,20 @@ cur = {"threads": {}, "prs": {}, "since": {} if prev is None else prev.get("sinc
        "pending_sends": None if prev is None else prev.get("pending_sends"),
        "ps_write_skipped": None if prev is None else prev.get("ps_write_skipped"),
        "slots": None if prev is None else prev.get("slots")}
+def save_state():
+    # 一時ファイルからの置き換えで保存し、書き込みが途中で止まっても直前の状態を残す（Issue #1681）。
+    # 一時ファイルの名前は固定にする。強制終了や再起動で残っても、次の保存が上書きして置き換える。
+    tmp = sp + ".tmp"
+    try:
+        with open(tmp, "w") as f:
+            json.dump(cur, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, sp)
+    except BaseException:
+        try: os.unlink(tmp)
+        except OSError: pass
+        raise
 # ラベル操作の裏付け検査（Issue #405、2026-11-17 の要件変更）。actor だけでは判定しない
 # （エージェントが hatai のトークンで gh を動かすと、タイムラインの actor が hatai に
 # なることがあるため）。needs-human の解除を、イベント時刻の前
@@ -756,7 +770,7 @@ if prev is not None and not threads: cur["threads"] = prev["threads"]
 if prev is not None and not prs: cur["prs"] = prev["prs"]
 # 状態は GitHub の取得結果にかかわらず毎巡回ここで保存する。取得失敗・上限到達で下の
 # 巡回状態ブロックが動かない回でも thread_list・heartbeat_at を残し、通知が繰り返されないようにする。
-json.dump(cur, open(sp, "w"))
+save_state()
 # 巡回状態の補助記録（patrol-state.json）。対象は Issue 番号ごと。正本は GitHub Issues と
 # Projects で、ここには GitHub に載らない情報（誰待ちか・待ち始めた時刻・次の担当・次回確認時刻）だけを置く。
 # 巡回のたびに必須項目（waiting_on・waiting_since・next_owner・next_check_at・updated_at）を GitHub の実状態
@@ -930,7 +944,7 @@ try:
         raise
 except Exception:
     pass
-json.dump(cur, open(sp, "w"))
+save_state()
 # 担当者（Issue #739）。指揮役が扱うのは担当者が自分 1 人だけの Issue で、ほかは下の記録に入れない。
 # 担当者のいない Issue は、扱う段階のラベルが付いたものの番号だけを、変わったときと HEARTBEAT の巡回に知らせる。
 # 自分の login を読めない巡回は、だれのものか決められないので、記録を書き換えない。
@@ -944,7 +958,7 @@ if issues is not None and own_login() is not None:
                   and WAIT_LABELS & {l.get("name") for l in (i.get("labels") or []) if isinstance(l, dict)})
     if free and (free != cur["unassigned"] or hb): print("ASSIGNEE none " + " ".join(f"#{n}" for n in free), flush=True)
     cur["unassigned"] = free
-json.dump(cur, open(sp, "w"))
+save_state()
 # 取得に成功し、かつどちらの一覧も打ち切られていない（件数が上限に達していない）ときだけ更新する。
 if own_login() is not None and issues is not None and prs_ok and len(issues) < issue_limit and len(prs) < pr_limit:
     pr_of = {}
@@ -1143,7 +1157,7 @@ if own_login() is not None and issues is not None and prs_ok and len(issues) < i
             else:
                 print(f"PATROL-STATE write-failed exc={type(wexc).__name__}: {str(wexc)[:160]}", flush=True)
     cur["ps_write_skipped"] = wsk
-    json.dump(cur, open(sp, "w"))
+    save_state()
 PY
   # ボード Status 更新キュー: $Q の *.json を 1 件ずつ処理する。要求は
   # {"issue": <番号> | "item_id": "<id>", "status": "<Status 名>"} だけを持つ JSON で、
