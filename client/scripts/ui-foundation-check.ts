@@ -95,63 +95,115 @@ type Binding = {
   value: ast.AstNode | undefined;
   at: number;
   assigned: boolean;
+  controlPath: readonly string[];
 };
 type Resolve = (value: unknown) => ast.AstNode | undefined;
 
 const SCOPE =
   /^(?:Program|BlockStatement|FunctionDeclaration|FunctionExpression|ArrowFunctionExpression|For\w*Statement)$/;
 const EXECUTION = /^(?:Program|FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/;
+const CONDITIONAL_CHILDREN: Record<string, readonly string[]> = {
+  IfStatement: ["consequent", "alternate"],
+  ConditionalExpression: ["consequent", "alternate"],
+  LogicalExpression: ["right"],
+  WhileStatement: ["body"],
+  DoWhileStatement: ["body"],
+  ForStatement: ["body", "update"],
+  ForInStatement: ["body"],
+  ForOfStatement: ["body"],
+  SwitchCase: ["consequent"],
+  CatchClause: ["body"],
+};
 
 /** 名前を、同じファイルでその名前に入れた式にたどる関数を返す。引数や import のように、値が書かれていない名前は undefined にする。 */
 function bindingsOf(root: ast.AstNode): (identifier: ast.AstNode) => ast.AstNode | undefined {
   const bindings: Binding[] = [];
   const executions: ast.AstNode[] = [];
+  const controlPaths = new Map<ast.AstNode, readonly string[]>();
   const bind = (
     pattern: unknown,
     scope: ast.AstNode,
     execution: ast.AstNode,
+    controlPath: readonly string[],
     value: ast.AstNode | undefined,
     assigned = false,
   ): void => {
     if (!ast.isAstNode(pattern)) return;
     if (pattern.type === "Identifier") {
-      bindings.push({ name: String(pattern["name"]), scope, execution, value, at: pattern.start ?? 0, assigned });
+      bindings.push({
+        name: String(pattern["name"]),
+        scope,
+        execution,
+        value,
+        at: pattern.start ?? 0,
+        assigned,
+        controlPath,
+      });
       return;
     }
     if (pattern.type === "AssignmentPattern") {
-      bind(pattern["left"], scope, execution, ast.isAstNode(pattern["right"]) ? pattern["right"] : value, assigned);
+      bind(
+        pattern["left"],
+        scope,
+        execution,
+        controlPath,
+        ast.isAstNode(pattern["right"]) ? pattern["right"] : value,
+        assigned,
+      );
       return;
     }
     if (pattern.type === "RestElement") {
-      bind(pattern["argument"], scope, execution, undefined, assigned);
+      bind(pattern["argument"], scope, execution, controlPath, undefined, assigned);
       return;
     }
     if (pattern.type === "ObjectPattern") {
       for (const property of ast.nodeChildren(pattern["properties"])) {
-        if (property.type === "Property") bind(property["value"], scope, execution, undefined, assigned);
-        else bind(property, scope, execution, undefined, assigned);
+        if (property.type === "Property") bind(property["value"], scope, execution, controlPath, undefined, assigned);
+        else bind(property, scope, execution, controlPath, undefined, assigned);
       }
       return;
     }
     if (pattern.type === "ArrayPattern") {
-      for (const element of ast.nodeChildren(pattern["elements"])) bind(element, scope, execution, undefined, assigned);
+      for (const element of ast.nodeChildren(pattern["elements"])) {
+        bind(element, scope, execution, controlPath, undefined, assigned);
+      }
     }
   };
-  const walk = (node: ast.AstNode, outer: ast.AstNode, outerExecution: ast.AstNode): void => {
+  const childEntries = (node: ast.AstNode): [string, ast.AstNode][] =>
+    Object.entries(node).flatMap(([key, value]) =>
+      key === "parent"
+        ? []
+        : Array.isArray(value)
+          ? value.filter(ast.isAstNode).map((child): [string, ast.AstNode] => [key, child])
+          : ast.isAstNode(value)
+            ? [[key, value]]
+            : [],
+    );
+  const walk = (
+    node: ast.AstNode,
+    outer: ast.AstNode,
+    outerExecution: ast.AstNode,
+    outerControlPath: readonly string[],
+  ): void => {
     const scope = SCOPE.test(node.type) ? node : outer;
     const execution = EXECUTION.test(node.type) ? node : outerExecution;
+    const controlPath = outerControlPath;
+    controlPaths.set(node, controlPath);
     if (EXECUTION.test(node.type)) executions.push(node);
-    if (node.type === "FunctionDeclaration") bind(node["id"], outer, outerExecution, node);
-    for (const parameter of ast.nodeChildren(node["params"])) bind(parameter, scope, execution, undefined);
+    if (node.type === "FunctionDeclaration") bind(node["id"], outer, outerExecution, controlPath, node);
+    for (const parameter of ast.nodeChildren(node["params"])) bind(parameter, scope, execution, controlPath, undefined);
     if (node.type === "VariableDeclarator") {
-      bind(node["id"], scope, execution, ast.isAstNode(node["init"]) ? node["init"] : undefined);
+      bind(node["id"], scope, execution, controlPath, ast.isAstNode(node["init"]) ? node["init"] : undefined);
     }
     if (node.type === "AssignmentExpression" && node["operator"] === "=") {
-      bind(node["left"], scope, execution, ast.isAstNode(node["right"]) ? node["right"] : undefined, true);
+      bind(node["left"], scope, execution, controlPath, ast.isAstNode(node["right"]) ? node["right"] : undefined, true);
     }
-    for (const child of ast.childAstNodes(node)) walk(child, scope, execution);
+    for (const [key, child] of childEntries(node)) {
+      const conditional = (CONDITIONAL_CHILDREN[node.type] ?? []).includes(key) ? [`${node.start ?? 0}:${key}`] : [];
+      walk(child, scope, execution, [...controlPath, ...conditional]);
+    }
   };
-  walk(root, root, root);
+  walk(root, root, root, []);
   const contains = (scope: ast.AstNode, node: ast.AstNode): boolean =>
     (scope.start ?? 0) <= (node.start ?? 0) && (node.end ?? 0) <= (scope.end ?? 0);
   const containsAt = (scope: ast.AstNode, at: number): boolean => (scope.start ?? 0) <= at && at <= (scope.end ?? 0);
@@ -172,13 +224,42 @@ function bindingsOf(root: ast.AstNode): (identifier: ast.AstNode) => ast.AstNode
     executions
       .filter((scope) => contains(scope, node))
       .sort((left, right) => (right.start ?? 0) - (left.start ?? 0))[0] ?? root;
+  const startsWithPath = (path: readonly string[], prefix: readonly string[]): boolean =>
+    prefix.every((part, index) => path[index] === part);
+  const commonPathLength = (left: readonly string[], right: readonly string[]): number => {
+    let index = 0;
+    while (index < left.length && left[index] === right[index]) index += 1;
+    return index;
+  };
+  const dominates = (later: Binding, earlier: Binding, referencePath: readonly string[]): boolean => {
+    const relativePath = ({ controlPath }: Binding) => controlPath.slice(commonPathLength(controlPath, referencePath));
+    const laterPath = relativePath(later);
+    const earlierPath = relativePath(earlier);
+    return later.execution === earlier.execution && later.at > earlier.at && startsWithPath(earlierPath, laterPath);
+  };
   // 内側の scope ほど後から始まる。
   return (identifier) => {
     const execution = innermostExecution(identifier);
-    return scopedBindings
-      .filter(({ name, scope }) => name === identifier["name"] && contains(scope, identifier))
-      .filter((binding) => binding.execution !== execution || binding.at <= (identifier.start ?? 0))
-      .sort((left, right) => (right.scope.start ?? 0) - (left.scope.start ?? 0) || right.at - left.at)[0]?.value;
+    const visible = scopedBindings.filter(
+      ({ name, scope }) => name === identifier["name"] && contains(scope, identifier),
+    );
+    const innermostScopeStart = Math.max(...visible.map(({ scope }) => scope.start ?? 0));
+    const candidates = visible
+      .filter(({ scope }) => (scope.start ?? 0) === innermostScopeStart)
+      .filter((binding) => binding.execution !== execution || binding.at <= (identifier.start ?? 0));
+    const referencePath = controlPaths.get(identifier) ?? [];
+    const reaching = candidates.filter(
+      (binding) => !candidates.some((other) => other !== binding && dominates(other, binding, referencePath)),
+    );
+    const values = [...new Set(reaching.map(({ value }) => value).filter(ast.isAstNode))];
+    if (values.length === 0) return undefined;
+    if (values.length === 1) return values[0];
+    return {
+      type: "PossibleValues",
+      start: identifier.start,
+      end: identifier.end,
+      expressions: values,
+    } as ast.AstNode;
   };
 }
 
@@ -205,6 +286,9 @@ function resolver(bindingOf: (identifier: ast.AstNode) => ast.AstNode | undefine
 const branches: (value: unknown, resolve: Resolve) => ast.AstNode[] = (value, resolve) => {
   const node = resolve(value);
   if (node === undefined) return [];
+  if (node.type === "PossibleValues") {
+    return ast.nodeChildren(node["expressions"]).flatMap((branch) => branches(branch, resolve));
+  }
   if (node.type === "ConditionalExpression") {
     return [node["consequent"], node["alternate"]].flatMap((branch) => branches(branch, resolve));
   }

@@ -280,3 +280,41 @@ color = "inherit";
   expect(lines.some((line) => line.includes("使っていない CSS クラス: .pw-a"))).toBe(false);
   expect(lines.some((line) => line.endsWith("色のリテラル: color: red"))).toBe(true);
 });
+
+test("条件付きの代入では両方の経路のクラスと色を数える", () => {
+  const { code, lines } = check({
+    "packages/ui/src/App.tsx": `let cls = "pw-a";
+let color = "red";
+if (flag) {
+  cls = "pw-b";
+  color = "inherit";
+}
+const view = <p class={cls} style={{ color }} />;
+`,
+    "packages/ui/src/app.css": `.pw-a { color: var(--pw-ink); }
+.pw-b { color: var(--pw-ink); }
+`,
+  });
+  expect(code).toBe(1);
+  expect(lines.some((line) => line.includes("使っていない CSS クラス: .pw-a"))).toBe(false);
+  expect(lines.some((line) => line.includes("使っていない CSS クラス: .pw-b"))).toBe(false);
+  expect(lines.some((line) => line.endsWith("色のリテラル: color: red"))).toBe(true);
+});
+
+test("使用より前の上書きでは後の値だけを数える", () => {
+  const { code, lines } = check({
+    "packages/ui/src/App.tsx": `let cls = "pw-a";
+let color = "red";
+cls = "pw-b";
+color = "var(--pw-ink)";
+const view = <p class={cls} style={{ color }} />;
+`,
+    "packages/ui/src/app.css": `.pw-a { color: var(--pw-ink); }
+.pw-b { color: var(--pw-ink); }
+`,
+  });
+  expect(code).toBe(1);
+  expect(lines.some((line) => line.includes("使っていない CSS クラス: .pw-a"))).toBe(true);
+  expect(lines.some((line) => line.includes("使っていない CSS クラス: .pw-b"))).toBe(false);
+  expect(lines.some((line) => line.endsWith("色のリテラル: color: red"))).toBe(false);
+});
