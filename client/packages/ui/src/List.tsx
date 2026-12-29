@@ -48,7 +48,11 @@ export function List({ label, items, selectedId, onSelect }: ListProps) {
           aria-selected={item.id === selectedId}
           aria-disabled={item.disabled === true ? "true" : undefined}
           tabindex={item === entry ? 0 : -1}
-          onFocus={() => setActiveId(item.id)}
+          onFocus={(event) => {
+            setActiveId(item.id);
+            // Tab で入った項目が端で切れているとき、Firefox はスクロールしない。矢印で移したときと同じに見えるようにする。
+            event.currentTarget.scrollIntoView({ block: "nearest" });
+          }}
           onKeyDown={onKeyDown(item)}
           onClick={onClick(item)}
         >
