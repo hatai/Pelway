@@ -16,6 +16,7 @@ describe("既知の形の秘密を伏せる", () => {
     ["Set-Cookie: sid=opaque-value; HttpOnly", "opaque-value"],
     ["[\n  'x-api-key',\n  'opaque-value',\n  'accept'\n]", "opaque-value"],
     ["token=合言葉\u3000山と川", "山と川"],
+    ["https://利用者\u3000名:opaque-value@example.com/", "opaque-value"],
     ["https://user:合言葉\u3000山と川@example.com/", "山と川"],
     ["失敗: Bearer opaque-value を送った", "opaque-value"],
     [`値は ${JWT} です`, JWT],

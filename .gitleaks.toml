@@ -66,3 +66,11 @@ targetRules = ["generic-api-key"]
 condition = "AND"
 paths = ['''^\.agents/skills/websocket-engineer/references/protocol\.md$''']
 regexes = ['''^x3JJHMbDL1EzLkh9GBhXDw==$''']
+
+# ログの伏せ字の試験の JWT。中身は {"sub":"1234"} で、署名の部分は「signature」という語。秘密ではない。
+[[allowlists]]
+description = "client のログの伏せ字の試験の合成の JWT"
+targetRules = ["jwt"]
+condition = "AND"
+paths = ['''^client/packages/logging/src/redact\.test\.ts$''']
+regexes = ['''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0In0\.c2lnbmF0dXJl$''']

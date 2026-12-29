@@ -80,7 +80,9 @@ function fakeElectron(packaged: boolean, situation: Situation): { electron: Main
       requestSingleInstanceLock: () => situation.isFirstInstance ?? true,
     },
     BrowserWindow: class {
-      on() {}
+      on(event: string, listener: () => void) {
+        registered.events.set(event, listener);
+      }
       isDestroyed() {
         return false;
       }
@@ -227,6 +229,19 @@ test.each([
 test("HTML を読み終えてすぐ、画面が出る前に利用者が閉じた起動は、失敗に数えない", async () => {
   const { events } = await start(true, { canRender: false });
   events.get("will-quit")!();
+  expect(readStartRecord()).toEqual({ phase: "exited", failures: 0 });
+});
+
+test("画面が出る前に画面のプロセスが落ちた起動は、失敗に数える", async () => {
+  const { events } = await start(true, { canRender: false });
+  events.get("render-process-gone")!();
+  events.get("will-quit")!();
+  expect(readStartRecord()).toEqual({ phase: "exited", failures: 1 });
+});
+
+test("Windows のサインアウトで終わっても、きれいに終わったと記録する", async () => {
+  const { events } = await start(true);
+  events.get("session-end")!();
   expect(readStartRecord()).toEqual({ phase: "exited", failures: 0 });
 });
 
