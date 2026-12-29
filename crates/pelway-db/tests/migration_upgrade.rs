@@ -158,8 +158,9 @@ async fn check_rls(db: &TestDb, shipped: &Tables, from: i64) {
         let unset = sqlx::query(AssertSqlSafe(format!("SELECT 1 FROM {table}")))
             .fetch_all(&db.app)
             .await
-            .expect("読めること");
-        assert!(unset.is_empty(), "{context}: 会社が未設定なら見えないこと");
+            .expect_err("会社が未設定なら断られること");
+        let code = unset.as_database_error().and_then(|e| e.code());
+        assert_eq!(code.as_deref(), Some("55000"), "{context}: {unset}");
 
         for (own, other) in [("ws-a", "ws-b"), ("ws-b", "ws-a")] {
             let expected: i64 = sqlx::query_scalar(AssertSqlSafe(format!(

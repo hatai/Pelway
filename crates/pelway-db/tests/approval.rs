@@ -153,7 +153,11 @@ fn rls_blocks_other_workspaces_cards() {
                 .expect_err("別の会社へは書けない");
             assert!(err.to_string().contains("row-level security"), "{err}");
             drop(tx);
-            assert_eq!(count().fetch_one(&db.app).await.unwrap(), 0);
+            let err = count()
+                .fetch_one(&db.app)
+                .await
+                .expect_err("会社を設定しないと読めない");
+            assert!(err.to_string().contains("app.workspace_id"), "{err}");
             assert_eq!(count().fetch_one(&db.owner).await.unwrap(), 1);
         });
     });

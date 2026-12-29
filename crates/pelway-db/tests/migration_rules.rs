@@ -519,7 +519,7 @@ fn find_tenant_rls_violations(sql: &str) -> Vec<String> {
                 .collect::<Vec<_>>()
                 .join(" ")
         })
-        .filter(|s| s.starts_with("create policy "))
+        .filter(|s| s.starts_with("create policy ") || s.starts_with("alter policy "))
         .collect();
     let mut violations = Vec::new();
     for table in tables {
@@ -533,16 +533,15 @@ fn find_tenant_rls_violations(sql: &str) -> Vec<String> {
                 violations.push(format!("{table}: missing {kind} ROW LEVEL SECURITY"));
             }
         }
-        let policy_ok = policies.iter().any(|s| {
-            let hit =
-                s.contains(&format!(" on {table} ")) || s.contains(&format!(" on public.{table} "));
-            let nullif = s.contains("nullif(current_setting('app.workspace_id', true), '')")
-                || s.contains("nullif(current_setting('app.workspace_id',true),'')");
-            hit && nullif
+        // 出荷済みの移行は書き換えないので、後の移行の ALTER POLICY が置き換えた形を見る。
+        let last = policies.iter().rfind(|s| {
+            s.contains(&format!(" on {table} ")) || s.contains(&format!(" on public.{table} "))
         });
+        // USING と WITH CHECK の両方。
+        let policy_ok = last.is_some_and(|s| s.matches("= current_workspace_id()").count() == 2);
         if !policy_ok {
             violations.push(format!(
-                "{table}: missing CREATE POLICY using nullif(current_setting('app.workspace_id', true), '')"
+                "{table}: missing CREATE POLICY using current_workspace_id() in USING and WITH CHECK"
             ));
         }
     }
@@ -827,7 +826,7 @@ fn deferred_numbering_detector_catches_numbered_and_allows_descriptive_names() {
 }
 
 #[test]
-fn tenant_tables_enable_and_force_rls_with_nullif_policy() {
+fn tenant_tables_enable_and_force_rls_with_workspace_policy() {
     let combined = sql_files_in("migrations")
         .into_iter()
         .map(|(_, p)| std::fs::read_to_string(p).expect("SQL 読取可"))
@@ -847,12 +846,29 @@ fn tenant_rls_detector_catches_missing_force_or_policy_and_allows_compliant_sql(
     assert!(v.iter().any(|s| s.contains("FORCE ROW LEVEL SECURITY")));
     assert!(v.iter().any(|s| s.contains("CREATE POLICY")));
 
-    let good = "CREATE TABLE items (workspace_id TEXT NOT NULL);\nALTER TABLE items ENABLE ROW LEVEL SECURITY;\nALTER TABLE items FORCE ROW LEVEL SECURITY;\nCREATE POLICY tenant_isolation ON items FOR ALL TO pelway_app USING (workspace_id = nullif(current_setting('app.workspace_id', true), '')) WITH CHECK (workspace_id = nullif(current_setting('app.workspace_id', true), ''));";
+    let good = "CREATE TABLE items (workspace_id TEXT NOT NULL);\nALTER TABLE items ENABLE ROW LEVEL SECURITY;\nALTER TABLE items FORCE ROW LEVEL SECURITY;\nCREATE POLICY tenant_isolation ON items FOR ALL TO pelway_app USING (workspace_id = current_workspace_id()) WITH CHECK (workspace_id = current_workspace_id());";
     assert!(find_tenant_rls_violations(good).is_empty());
     assert!(
         find_tenant_rls_violations("CREATE TABLE admin_audit_events (workspace_id TEXT NOT NULL);")
             .is_empty()
     );
+
+    // 会社が未設定だと空の結果になる書き方（#495）は、片方に残っていても断る。
+    let quiet = "nullif(current_setting('app.workspace_id', true), '')";
+    let fixed = "current_workspace_id()";
+    for (using, check, violations) in [
+        (quiet, quiet, 1),
+        (fixed, quiet, 1),
+        (quiet, fixed, 1),
+        (fixed, fixed, 0),
+    ] {
+        let altered = format!(
+            "{}\nALTER POLICY tenant_isolation ON items USING (workspace_id = {using}) WITH CHECK (workspace_id = {check});",
+            good.replace(fixed, quiet)
+        );
+        let found = find_tenant_rls_violations(&altered);
+        assert_eq!(found.len(), violations, "{using} / {check}: {found:?}");
+    }
 
     let cross = format!(
         "{good}\nCREATE TABLE bad_items (workspace_id TEXT NOT NULL);\nALTER TABLE bad_items ENABLE ROW LEVEL SECURITY;\nALTER TABLE bad_items FORCE ROW LEVEL SECURITY;\nCREATE POLICY bad_p ON bad_items FOR ALL USING (true);"

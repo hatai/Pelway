@@ -7,6 +7,8 @@
 //!   （横断的な読み書きができる。その利用の監査は #149）。
 //! - AC4: アプリが絞り込みを書き忘れても、別のワークスペースの行が返らない。
 //!
+//! 会社が未設定・空白だけのときは、空の結果ではなくエラーになることも確かめる（#495）。
+//!
 //! ポリシーの定義（pg_policies）ではなく、実際に返る行で確かめる。カタログの
 //! 検査は通っても実行時に漏れていることはあり得るため。
 
@@ -15,6 +17,7 @@ mod common;
 use common::TestDb;
 use pelway_contract::ids::WorkspaceId;
 use pelway_db::{WORKSPACE_SETTING, begin_workspace_tx};
+use sqlx::AssertSqlSafe;
 
 const WS_A: &str = "ws_rls_alpha";
 const WS_B: &str = "ws_rls_beta";
@@ -25,6 +28,30 @@ async fn test_db() -> Option<TestDb> {
 
 fn skip() {
     eprintln!("skip: PELWAY_DATABASE_URL が未設定（PostgreSQL が必要）");
+}
+
+/// 会社が未設定・空白だけのために断られたこと。ほかのエラー（権限が無いなど）と区別する。
+fn assert_workspace_required<T: std::fmt::Debug>(result: sqlx::Result<T>, context: &str) {
+    let err = result.expect_err(&format!("{context}: エラーになるべき"));
+    let code = err.as_database_error().and_then(|e| e.code());
+    assert_eq!(code.as_deref(), Some("55000"), "{context}: {err}");
+    assert!(
+        err.to_string().contains(WORKSPACE_SETTING),
+        "{context}: 何が未設定かが分かること: {err}"
+    );
+}
+
+/// RLS をかけたすべての表。後から足した表も漏らさないよう、カタログから拾う。
+async fn rls_tables(owner: &sqlx::PgPool) -> Vec<String> {
+    let tables: Vec<String> = sqlx::query_scalar(
+        "SELECT relname::text FROM pg_class \
+         WHERE relnamespace = 'public'::regnamespace AND relrowsecurity ORDER BY relname",
+    )
+    .fetch_all(owner)
+    .await
+    .expect("表の一覧の取得に失敗した");
+    assert!(tables.iter().any(|t| t == "workspaces"), "{tables:?}");
+    tables
 }
 
 /// 両ワークスペースの行を管理ロールで登録する。チャンネルは A に 2 つ、B に 1 つ。
@@ -91,7 +118,7 @@ async fn workspace_tx_reads_and_writes_only_current_workspace() {
 }
 
 /// AC2: トランザクションで設定した `workspace_id` は、コミット後に同じ物理接続を
-/// 借り直した次の利用者に持ち越されない。未設定のまま読めばどの行も返らない。
+/// 借り直した次の利用者に持ち越されない。未設定のまま読めばエラーになる。
 #[tokio::test]
 async fn pooled_connection_does_not_carry_workspace_setting_to_next_user() {
     let Some(db) = test_db().await else {
@@ -115,14 +142,10 @@ async fn pooled_connection_does_not_carry_workspace_setting_to_next_user() {
 
     // 次の利用者: 同じ物理接続をプールから借り直し、workspace_id を設定せずに読む。
     let mut conn = db.app.acquire().await.expect("接続の借用に失敗した");
-    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM channels")
+    let read = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM channels")
         .fetch_one(&mut *conn)
-        .await
-        .expect("チャンネル数の取得に失敗した");
-    assert_eq!(
-        n, 0,
-        "次の利用者に workspace_id の設定が持ち越されてはならない"
-    );
+        .await;
+    assert_workspace_required(read, "設定が次の利用者に持ち越されてはならない");
     let setting: Option<String> = sqlx::query_scalar("SELECT current_setting($1, true)")
         .bind(WORKSPACE_SETTING)
         .fetch_one(&mut *conn)
@@ -241,7 +264,7 @@ async fn missing_workspace_filter_does_not_return_other_workspaces_rows() {
 }
 
 /// #459: 添付の行は、絞り込みを書き忘れても別のワークスペースから読めず、
-/// 書き換えも削除も挿入もできない。ワークスペースが未設定なら 1 行も返らない。
+/// 書き換えも削除も挿入もできない。
 #[tokio::test]
 async fn attachments_of_other_workspaces_are_not_reachable() {
     let Some(db) = test_db().await else {
@@ -264,15 +287,6 @@ async fn attachments_of_other_workspaces_are_not_reachable() {
     .expect("添付の登録に失敗した");
 
     let ids = "SELECT attachment_id FROM message_attachments ORDER BY attachment_id";
-    let unset: Vec<String> = sqlx::query_scalar(ids)
-        .fetch_all(&db.app)
-        .await
-        .expect("添付の一覧の取得に失敗した");
-    assert!(
-        unset.is_empty(),
-        "ワークスペースが未設定なら返らない: {unset:?}"
-    );
-
     let mut tx = begin_workspace_tx(&db.app, &WorkspaceId::from(WS_B))
         .await
         .expect("workspace トランザクションの開始に失敗した");
@@ -308,5 +322,82 @@ async fn attachments_of_other_workspaces_are_not_reachable() {
         "RLS の拒否であるべき: {err}"
     );
     tx.rollback().await.expect("ロールバックに失敗した");
+    db.dispose().await;
+}
+
+/// #495: 会社を設定し忘れた読み書きは、空の結果ではなくエラーになる。一度も設定して
+/// いない接続（NULL）でも、前のトランザクションが終わった接続（空文字列に戻る）でも同じ。
+#[tokio::test]
+async fn rls_unset_workspace_errors() {
+    let Some(db) = test_db().await else {
+        skip();
+        return;
+    };
+    seed_via_admin(&db.admin).await;
+
+    for state in ["一度も設定していない接続", "設定が戻った後の接続"] {
+        for table in rls_tables(&db.owner).await {
+            let read = sqlx::query(AssertSqlSafe(format!("SELECT 1 FROM {table}")))
+                .fetch_all(&db.app)
+                .await;
+            assert_workspace_required(read, &format!("{state}: {table}"));
+        }
+        for sql in [
+            "INSERT INTO channels (workspace_id, id, name) VALUES ('ws_rls_alpha', 'x', 'x')",
+            "UPDATE channels SET name = 'changed'",
+            "DELETE FROM channels",
+        ] {
+            let written = sqlx::query(sql).execute(&db.app).await;
+            assert_workspace_required(written, &format!("{state}: {sql}"));
+        }
+
+        // アプリプールは物理接続 1 本なので、次の周は同じ接続を使う。
+        begin_workspace_tx(&db.app, &WorkspaceId::from(WS_A))
+            .await
+            .expect("workspace トランザクションの開始に失敗した")
+            .commit()
+            .await
+            .expect("コミットに失敗した");
+    }
+    db.dispose().await;
+}
+
+/// #495: 空・空白だけの会社もエラーになる。空白の範囲は Rust の `str::trim` と同じ
+/// （Unicode の `White_Space`）。
+#[tokio::test]
+async fn rls_blank_workspace_errors() {
+    let Some(db) = test_db().await else {
+        skip();
+        return;
+    };
+    seed_via_admin(&db.admin).await;
+
+    let whitespace: String = ('\0'..=char::MAX).filter(|c| c.is_whitespace()).collect();
+    let mut blanks: Vec<String> = whitespace.chars().map(String::from).collect();
+    blanks.extend([String::new(), "   ".to_owned(), whitespace]);
+    let tables = rls_tables(&db.owner).await;
+    for blank in &blanks {
+        for table in &tables {
+            let mut tx = begin_workspace_tx(&db.app, &WorkspaceId::from(blank.as_str()))
+                .await
+                .expect("workspace トランザクションの開始に失敗した");
+            let read = sqlx::query(AssertSqlSafe(format!("SELECT 1 FROM {table}")))
+                .fetch_all(&mut *tx)
+                .await;
+            assert_workspace_required(read, &format!("{blank:?}: {table}"));
+        }
+    }
+
+    // 空白以外の文字があれば、前後の空白を除かずにそのままの会社として扱う。
+    for id in ["v", "u", " ws_rls_alpha", "会社"] {
+        let mut tx = begin_workspace_tx(&db.app, &WorkspaceId::from(id))
+            .await
+            .expect("workspace トランザクションの開始に失敗した");
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM channels")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap_or_else(|e| panic!("{id:?} は空白ではない: {e}"));
+        assert_eq!(n, 0, "{id:?} の行は無い");
+    }
     db.dispose().await;
 }
