@@ -34,6 +34,7 @@ MEASUREMENT_RE = re.compile(r"^<!-- improvement-measurement pr=(\d+) class=(\S+)
 WEEK_RECORD_RE = re.compile(r"^<!-- review-improvement-weekly-record version=1 start=(\d{4}-\d{2}-\d{2}) end=(\d{4}-\d{2}-\d{2})(?: part=(\d+)/(\d+))?(?: sha256=([0-9a-f]{64}))? -->$")
 WEEK_DIR_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})-(\d{4}-\d{2}-\d{2})$")
 ROOT_PATTERN_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,79}$")
+OUTCOME_JUDGMENTS = {"revert", "fix_forward", "not_outcome", "cannot_judge"}
 SKILL_PATH_RE = re.compile(r"\.agents/skills/([a-z0-9-]+)")
 SKILL_TEXT_RE = re.compile(r"skill [`'“]([a-z0-9-]+)")
 CLOSES_RE = re.compile(r"Closes\s+#(\d+)")
@@ -184,6 +185,51 @@ def closed_pull_requests(gh, repo, issue_numbers):
             nodes = (((item or {}).get("closedByPullRequestsReferences") or {}).get("nodes") or [])
             result[number] = [node for node in nodes if isinstance(node, dict) and node.get("merged") is True and node.get("mergedAt")]
     return result
+def positive_int(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+def validate_extraction(extract, label):
+    version = extract.get("schema_version")
+    if not isinstance(version, int) or isinstance(version, bool) or version not in (2, 3): die(f"extraction schema_version must be an integer 2 or 3: {label}")
+    if version == 2:
+        if "outcomes" in extract: die(f"extraction outcomes must not be present when schema_version is 2: {label}")
+        return
+    outcomes = extract.get("outcomes")
+    if not isinstance(outcomes, dict): die(f"extraction outcomes must be an object when schema_version is 3: {label}")
+    if not positive_int(outcomes.get("rules_version")): die(f"outcomes.rules_version must be a positive integer: {label}")
+    for key in ("counting", "candidate_extraction"):
+        if not isinstance(outcomes.get(key), str) or not outcomes.get(key): die(f"outcomes.{key} must be a non-empty string: {label}")
+    if not positive_int(outcomes.get("fix_forward_window_days")): die(f"outcomes.fix_forward_window_days must be a positive integer: {label}")
+    merged_count = outcomes.get("merged_pr_count")
+    if not isinstance(merged_count, int) or isinstance(merged_count, bool) or merged_count < 0: die(f"outcomes.merged_pr_count must be a non-negative integer: {label}")
+    candidates = outcomes.get("candidates")
+    if not isinstance(candidates, list): die(f"outcomes.candidates must be a list: {label}")
+    candidate_ids = set()
+    candidate_prs = set()
+    for row in candidates:
+        if not isinstance(row, dict): die(f"outcome candidates must be objects: {label}")
+        candidate_id = row.get("id")
+        if not isinstance(candidate_id, str) or not candidate_id: die(f"an outcome candidate is missing id: {label}")
+        if candidate_id in candidate_ids: die(f"duplicate outcome candidate id: {candidate_id} ({label})")
+        candidate_ids.add(candidate_id)
+        if row.get("candidate_type") not in {"revert", "fix_forward"}: die(f"unknown outcome candidate type: {row.get('candidate_type')} ({label})")
+        pr = row.get("pr")
+        if not positive_int(pr): die(f"outcome candidate {candidate_id} is missing positive integer pr: {label}")
+        candidate_prs.add(pr)
+        causes = row.get("candidate_cause_prs")
+        if not isinstance(causes, list) or any(not positive_int(cause) for cause in causes): die(f"candidate_cause_prs for outcome candidate {candidate_id} must be positive integers: {label}")
+    if merged_count < len(candidate_prs): die(f"outcomes.merged_pr_count is smaller than the distinct candidate PR count: {label}")
+    replay_cases = outcomes.get("replay_case_candidates")
+    if not isinstance(replay_cases, list): die(f"outcomes.replay_case_candidates must be a list: {label}")
+    replay_ids = set()
+    for row in replay_cases:
+        if not isinstance(row, dict): die(f"replay case candidates must be objects: {label}")
+        replay_id = row.get("id")
+        if not isinstance(replay_id, str) or not replay_id: die(f"a replay case candidate is missing id: {label}")
+        if replay_id in replay_ids: die(f"duplicate replay case candidate id: {replay_id} ({label})")
+        replay_ids.add(replay_id)
+        if row.get("type") not in {"revert", "fix_forward"}: die(f"unknown replay case candidate type: {row.get('type')} ({label})")
+        if not positive_int(row.get("cause_pr")) or not positive_int(row.get("event_pr")): die(f"replay case candidate {replay_id} must have positive integer cause_pr and event_pr: {label}")
+        if row.get("candidate_id") not in candidate_ids: die(f"replay case candidate {replay_id} refers to a candidate outside the extraction: {label}")
 def load_weeks(digest_fd, repo):
     weeks = []
     for name in sorted(os.listdir(digest_fd)):
@@ -197,9 +243,8 @@ def load_weeks(digest_fd, repo):
         try:
             if not exists_at(week_fd, "extract.json"): continue
             extract = load_json_file("extract.json", f"extraction {name}", dir_fd=week_fd)
+            validate_extraction(extract, f"extraction {name}")
             require_extract_repo(extract, repo, name)
-            extract_version = extract.get("schema_version")
-            if not isinstance(extract_version, int) or isinstance(extract_version, bool) or extract_version not in (2, 3): die(f"extraction schema_version must be an integer 2 or 3: {name}")
             if not exists_at(week_fd, "classification.json"): continue
             weeks.append({
                 "start": date.fromisoformat(match.group(1)),
@@ -238,14 +283,20 @@ def machine_week(week):
         if not ((isinstance(cause, int) and not isinstance(cause, bool)) or cause is None or cause == "unknown"): die(f"cause_pr for report PR {report_pr} must be an integer, null, or \"unknown\"")
         investigations.setdefault(report_pr, {"number": report_pr, "merged_at": report.get("merged_at", ""), "report_path": row.get("report_path", "")})
         escape_rows.append({"report_pr": report_pr, "report_path": row.get("report_path", ""), "cause_pr": cause, "basis": row.get("basis", "")})
-    extract = {"schema_version": 2, "prs": [{"rounds": [{"reviews": reviews}], "qa_verdicts": qa}], "bug_investigations": list(investigations.values())}
+    extract_schema = week["extract"]["schema_version"]
+    class_schema = week["classification"]["schema_version"]
+    extract = {"schema_version": extract_schema, "prs": [{"rounds": [{"reviews": reviews}], "qa_verdicts": qa}], "bug_investigations": list(investigations.values())}
+    if extract_schema == 3: extract["outcomes"] = week["extract"]["outcomes"]
     classification = {
-        "schema_version": 2,
+        "schema_version": class_schema,
         "classifications": classifications,
         "non_findings": week["classification"].get("non_findings", []),
         "escapees": escape_rows,
         "non_escapees": week["classification"].get("non_escapees", []),
     }
+    if class_schema == 3:
+        classification["outcome_rubric_version"] = week["classification"]["outcome_rubric_version"]
+        classification["outcome_judgments"] = week["classification"]["outcome_judgments"]
     return {"schema_version": 1, "start": week["start"].isoformat(), "end": week["end"].isoformat(), "extract": extract, "classification": classification}
 def week_record_marker(record, part, total, digest):
     return f"<!-- review-improvement-weekly-record version=1 start={record['start']} end={record['end']} part={part}/{total} sha256={digest} -->"
@@ -276,6 +327,7 @@ def week_from_record_payload(record):
     try: start, end = date.fromisoformat(record["start"]), date.fromisoformat(record["end"])
     except (TypeError, ValueError): die("weekly record dates must be YYYY-MM-DD")
     if not isinstance(record.get("extract"), dict) or not isinstance(record.get("classification"), dict): die("weekly record is missing extract or classification")
+    validate_extraction(record["extract"], f"weekly record {record['start']}-{record['end']}")
     week = {"start": start, "end": end, "extract": record["extract"], "classification": record["classification"], "name": f"{record['start']}-{record['end']}", "record": record}
     digest_data([week])
     for row in classification_rows(week): parse_ts(row.get("submitted_at", ""))
@@ -350,6 +402,7 @@ def same_record_identity(local_record, archived_record):
     return (
         canonical_json(local_record.get("classification")) == canonical_json(archived_record.get("classification"))
         and positive_finding_ids(local_record) == positive_finding_ids(archived_record)
+        and canonical_json(local_record.get("extract", {}).get("outcomes")) == canonical_json(archived_record.get("extract", {}).get("outcomes"))
     )
 def sync_weekly_records(args, local_weeks, cache_fd=None, report_archived=False):
     archived, incomplete = archived_weeks(args.gh, args.repo, args.state_issue)
@@ -363,7 +416,7 @@ def sync_weekly_records(args, local_weeks, cache_fd=None, report_archived=False)
             if report_archived:
                 action = {"action": "already-archived", "week": f"{week['start'].isoformat()}..{week['end'].isoformat()}"}
                 if not same_record_identity(machine_week(week), archived[key]["record"]):
-                    action.update({"action": "archive-conflict", "reason": "local classification or finding ids differ from the archived weekly record"})
+                    action.update({"action": "archive-conflict", "reason": "local classification, finding ids, or outcomes differ from the archived weekly record"})
                 actions.append(action)
             continue
         combined[key] = week
@@ -399,7 +452,14 @@ def restore_archived_classifications(digest_fd, repo, archived):
         try:
             if not exists_at(week_fd, "extract.json") or exists_at(week_fd, "classification.json"): continue
             local_extract = load_json_file("extract.json", f"extraction {name}", dir_fd=week_fd)
+            validate_extraction(local_extract, f"extraction {name}")
             require_extract_repo(local_extract, repo, name)
+            archived_extract = archived[key]["extract"]
+            local_extract["schema_version"] = archived_extract["schema_version"]
+            outcomes = archived_extract.get("outcomes")
+            if outcomes is not None: local_extract["outcomes"] = outcomes
+            else: local_extract.pop("outcomes", None)
+            write_text_no_follow(week_fd, "extract.json", json.dumps(local_extract, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
             classification = archived[key]["classification"]
             write_text_no_follow(week_fd, "classification.json", json.dumps(classification, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
             restored.append({"action": "restore", "week": name})
@@ -467,6 +527,34 @@ def finding_index(extraction):
 def classification_rows(week):
     class_version = week["classification"].get("schema_version")
     if not isinstance(class_version, int) or isinstance(class_version, bool) or class_version not in (2, 3): die(f"classification schema_version must be an integer 2 or 3: {week['name']}")
+    if class_version == 3:
+        rubric_version = week["classification"].get("outcome_rubric_version")
+        if not isinstance(rubric_version, int) or isinstance(rubric_version, bool): die(f"outcome_rubric_version must be an integer: {week['name']}")
+        outcome_rows = week["classification"].get("outcome_judgments")
+        if not isinstance(outcome_rows, list): die(f"classification.outcome_judgments must be a list: {week['name']}")
+        outcomes = week["extract"].get("outcomes")
+        candidates = outcomes.get("candidates") if isinstance(outcomes, dict) else None
+        if not isinstance(candidates, list): die(f"extraction outcomes candidates must be a list: {week['name']}")
+        candidate_ids = []
+        for candidate in candidates:
+            candidate_id = candidate.get("id") if isinstance(candidate, dict) else None
+            if not isinstance(candidate_id, str) or not candidate_id: die(f"an outcome candidate is missing id: {week['name']}")
+            if candidate_id in candidate_ids: die(f"duplicate outcome candidate id in one extraction: {candidate_id} ({week['name']})")
+            candidate_ids.append(candidate_id)
+        candidate_set = set(candidate_ids)
+        judged = set()
+        for row in outcome_rows:
+            if not isinstance(row, dict): die(f"outcome judgment rows must be objects: {week['name']}")
+            candidate_id = row.get("candidate_id")
+            if candidate_id not in candidate_set: die(f"outcome judgment refers to a candidate outside the extraction: {candidate_id} ({week['name']})")
+            if candidate_id in judged: die(f"duplicate outcome judgment for candidate: {candidate_id} ({week['name']})")
+            judged.add(candidate_id)
+            if row.get("judgment") not in OUTCOME_JUDGMENTS: die(f"outcome judgment for {candidate_id} must be revert, fix_forward, not_outcome, or cannot_judge")
+            causes = row.get("cause_prs")
+            if not isinstance(causes, list) or any(not isinstance(cause, int) or isinstance(cause, bool) or cause < 1 for cause in causes): die(f"cause_prs for outcome candidate {candidate_id} must be positive integers")
+            basis = row.get("basis")
+            if not isinstance(basis, str) or not basis.strip(): die(f"outcome judgment for {candidate_id} is missing basis")
+        if judged != candidate_set: die(f"outcome judgments do not cover every extraction candidate: {week['name']}")
     rows = week["classification"].get("classifications")
     if not isinstance(rows, list): die(f"classification.classifications must be a list: {week['name']}")
     indexed = finding_index(week["extract"])

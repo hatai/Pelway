@@ -466,3 +466,20 @@ push の状態: `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 107
 5. 改善案: 抽出と分類のどちらの検証で止まったかを区別できない終了コードだけの試験は、エラー文の pin を最初から書く習慣にすると、この種の弱さを実装時に防げる。
 
 使ったスキル: implement-issue, receiving-code-review
+
+## PR-B の失敗の筋（archive 保存・復元）
+
+- 失敗の筋: schema 3 の抽出・分類を週次機械記録へ正規化するとき、outcome 候補・replay case・outcome 判定・rubric 版が落ち、archive 済みの週から outcome 指標を再構成できない。
+  確かめ方: `scripts/tests/review-improvement.test.sh` の `archive preserves outcome candidates and replay case identifiers`・`archive preserves outcome judgments and rubric version`・`archive cache preserves outcome extraction and classification`。
+- 失敗の筋: archive だけが残った週を別 worktree で再開するとき、再抽出の outcomes が archive 時点と食い違ってもそのまま使われ、週の値が未来の再抽出で変わる。
+  確かめ方: 同じテストの `archive-only restore uses archived outcomes over a divergent re-extract`・`restored schema 3 week renders a digest`。
+- 失敗の筋: outcome を持たない古い週次機械記録の再開で、再抽出の outcome を混ぜて旧週の意味を変える。
+  確かめ方: 同じテストの `archive-only restore keeps legacy weeks without outcomes`。
+- 失敗の筋: すでに archive した週のローカル再抽出で outcomes だけが書き換わっても、分類と指摘 id が同じなら競合なしで通り、正本と違う outcome が残る。
+  確かめ方: 同じテストの `divergent outcomes stop archive as a conflict`。
+- 失敗の筋: outcome 判定の候補 id 不一致・判定漏れ・重複・不正な `cause_prs`・空の `basis` を archive が通し、判定前や壊れた判定が正本に保存される。
+  確かめ方: 同じテストの `invalid outcome judgment missing is rejected by archive`・`invalid outcome judgment unknown is rejected by archive`・`invalid outcome judgment duplicate is rejected by archive`・`invalid outcome judgment bad-cause is rejected by archive`・`invalid outcome judgment empty-basis is rejected by archive`・`invalid outcome judgment bad-judgment is rejected by archive`。
+- 失敗の筋: 抽出側の outcomes メタデータ・候補の原因リスト・replay case 参照が壊れていても archive が通り、正本だけが digest の入力検証より緩い。
+  確かめ方: 同じテストの `invalid outcome extraction missing-metadata is rejected by archive`・`invalid outcome extraction bad-merged-count is rejected by archive`・`invalid outcome extraction missing-cause-list is rejected by archive`・`invalid outcome extraction bad-replay-candidate is rejected by archive`・`invalid outcome extraction schema2-outcomes is rejected by archive`。
+- 失敗の筋: schema 3 extraction と schema 2 classification の移行期に outcome 候補だけ落ち、分類がまだ schema 2 の週から replay case id を辿れない。
+  確かめ方: 同じテストの `schema 3 extraction with schema 2 classification archives outcome candidates without judgments`。

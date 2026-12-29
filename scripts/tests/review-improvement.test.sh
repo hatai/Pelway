@@ -60,8 +60,15 @@ for index, start, end in weeks:
         body = "原因は PR #49 の別報告"
         investigations.append({"number": 51, "url": "https://github.com/hatai/Pelway/pull/51", "title": "調査報告: 同じ原因の後の報告", "merged_at": day.isoformat() + "T13:00:00Z", "report_path": "docs/worklogs/bugs/escape-later/report.md", "linked_issue": 61, "merge_commit_sha": "c" * 40, "report_body": body, "report_paths": ["docs/worklogs/bugs/escape-later/report.md"], "report_bodies": {"docs/worklogs/bugs/escape-later/report.md": body}, "body": body})
         escapees.append({"report_pr": 51, "report_path": "docs/worklogs/bugs/escape-later/report.md", "cause_pr": 49, "basis": "後の報告も PR #49 を原因としている"})
-    write(digest / f"{start.isoformat()}-{end.isoformat()}" / "extract.json", {"schema_version": 2, "repo": "hatai/Pelway", "range": {"start": start.isoformat(), "end": end.isoformat(), "timezone": "UTC"}, "prs": [{"number": 20, "url": "https://github.com/hatai/Pelway/pull/20", "round_count": 1, "in_period_round_count": 1, "reviewers": [], "rounds": [{"round": 1, "reviews": reviews}], "qa": {"verdict": "none", "in_period": False}, "qa_verdicts": qa_verdicts}], "bug_investigations": investigations})
-    write(digest / f"{start.isoformat()}-{end.isoformat()}" / "classification.json", {"schema_version": 2, "classifications": classifications, "non_findings": [], "escapees": escapees, "non_escapees": []})
+    extract = {"schema_version": (3 if index == 1 else 2), "repo": "hatai/Pelway", "range": {"start": start.isoformat(), "end": end.isoformat(), "timezone": "UTC"}, "prs": [{"number": 20, "url": "https://github.com/hatai/Pelway/pull/20", "round_count": 1, "in_period_round_count": 1, "reviewers": [], "rounds": [{"round": 1, "reviews": reviews}], "qa": {"verdict": "none", "in_period": False}, "qa_verdicts": qa_verdicts}], "bug_investigations": investigations}
+    if index == 1:
+        extract["outcomes"] = {"rules_version": 2, "counting": "llm-judged-remediation-events-in-period", "candidate_extraction": "broad-signals-not-counted", "fix_forward_window_days": 3, "merged_pr_count": 10, "candidates": [{"id": "outcome-candidate-revert-pr-151", "candidate_type": "revert", "pr": 151, "url": "https://github.com/hatai/Pelway/pull/151", "title": "出力を元に戻す", "body": "#150 より前の版に戻す", "merged_at": day.isoformat() + "T15:00:00Z", "merge_commit_sha": "d" * 40, "labels": [], "head_ref": "", "candidate_cause_prs": [150], "attribution_hint": "explicit-reference", "signals": [], "shared_files": []}], "replay_case_candidates": [{"id": "outcome-revert-pr-150", "type": "revert", "cause_pr": 150, "event_pr": 151, "candidate_id": "outcome-candidate-revert-pr-151"}]}
+    classification = {"schema_version": (3 if index == 1 else 2), "classifications": classifications, "non_findings": [], "escapees": escapees, "non_escapees": []}
+    if index == 1:
+        classification["outcome_rubric_version"] = 1
+        classification["outcome_judgments"] = [{"candidate_id": "outcome-candidate-revert-pr-151", "judgment": "revert", "cause_prs": [150], "basis": "本文が PR #150 への rollback を示す"}]
+    write(digest / f"{start.isoformat()}-{end.isoformat()}" / "extract.json", extract)
+    write(digest / f"{start.isoformat()}-{end.isoformat()}" / "classification.json", classification)
 existing_key = key_hash("設計", "scanned-responsibilities")
 existing_body = f"<!-- review-improvement-candidate key={existing_key} -->\n<!-- improvement-target class=設計 pattern=scanned-responsibilities skill=implement-issue -->\n<!-- review-improvement-evidence finding=f201 -->\n### 目的\n\n既存の候補。引用文中の <!-- review-improvement-evidence finding=f202 --> は記録済みの印ではない。\n"
 write(fixture / "open-issues.json", [{"number": 150, "state": "open", "title": "スキル改訂候補: implement-issue で scanned-responsibilities を減らす", "body": existing_body, "html_url": "https://github.com/hatai/Pelway/issues/150", "user": {"login": "pelway-dev[bot]", "type": "Bot"}, "labels": []}])
@@ -199,6 +206,9 @@ rc=$?
 check "archive exits 0" test "$rc" -eq 0
 check "archive stores all weekly records" bash -c 'test "$(jq "[.[] | select(.issue == 1023)] | length" "$FIXTURE/created-comments.json")" -eq 9'
 check "archive materializes prior classifications for a new worktree" test -f "$DIGEST/../review-digest-archive/2026-11-27-2026-12-03/classification.json"
+check "archive preserves outcome candidates and replay case identifiers" bash -c 'grep -q "outcome-candidate-revert-pr-151" "$1" && grep -q "outcome-revert-pr-150" "$1" && grep -q "remediation-events-in-period" "$1"' _ "$FIXTURE/created-comments.json"
+check "archive preserves outcome judgments and rubric version" jq -e 'any(.[]; .issue == 1023 and (.body | contains("outcome_judgments")) and (.body | contains("outcome_rubric_version")) and (.body | contains("本文が PR #150 への rollback を示す")) and (.body | contains("\"schema_version\":3")))' "$FIXTURE/created-comments.json" >/dev/null
+check "archive cache preserves outcome extraction and classification" bash -c 'jq -e ".outcomes.candidates[0].id == \"outcome-candidate-revert-pr-151\" and .outcomes.replay_case_candidates[0].id == \"outcome-revert-pr-150\"" "$1/review-digest-archive/2026-10-16-2026-10-22/extract.json" >/dev/null && jq -e ".schema_version == 3 and .outcome_rubric_version == 1 and .outcome_judgments[0].judgment == \"revert\"" "$1/review-digest-archive/2026-10-16-2026-10-22/classification.json" >/dev/null' _ "$DIGEST/.."
 # 2. 候補スキャン: 既存候補には追記し、別パターンは新規起票する。閾値未満は起票しない。
 run_tool candidates --digest-dir "$DIGEST" --through 2026-12-03 --apply
 rc=$?
@@ -237,11 +247,27 @@ rc=$?
 check "read-only archive sync exits 0 in a fresh worktree" test "$rc" -eq 0
 check "read-only archive sync materializes classification history" test -f "$PARTIAL/../review-digest-archive/2026-11-27-2026-12-03/classification.json"
 RESTORE="$ROOT/restore-input/digest"
-mkdir -p "$RESTORE/2026-11-27-2026-12-03"
+mkdir -p "$RESTORE/2026-10-09-2026-10-15" "$RESTORE/2026-10-16-2026-10-22" "$RESTORE/2026-11-27-2026-12-03"
+cp "$DIGEST/2026-10-09-2026-10-15/extract.json" "$RESTORE/2026-10-09-2026-10-15/"
+cp "$DIGEST/2026-10-16-2026-10-22/extract.json" "$RESTORE/2026-10-16-2026-10-22/"
 cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$RESTORE/2026-11-27-2026-12-03/"
+jq '.schema_version = 3 | .outcomes = {"rules_version": 2, "counting": "llm-judged-remediation-events-in-period", "candidate_extraction": "broad-signals-not-counted", "fix_forward_window_days": 3, "merged_pr_count": 999, "candidates": [], "replay_case_candidates": []}' "$RESTORE/2026-10-09-2026-10-15/extract.json" >"$RESTORE/extract.next" && mv "$RESTORE/extract.next" "$RESTORE/2026-10-09-2026-10-15/extract.json"
+jq '.outcomes.merged_pr_count = 999' "$RESTORE/2026-10-16-2026-10-22/extract.json" >"$RESTORE/extract.next" && mv "$RESTORE/extract.next" "$RESTORE/2026-10-16-2026-10-22/extract.json"
+ln "$RESTORE/2026-10-16-2026-10-22/extract.json" "$ROOT/external-extract.json"
 run_tool archive --digest-dir "$RESTORE"
 rc=$?
 check "archive-only week is restored in another worktree" bash -c 'test "$1" -eq 0 && jq -e ".actions[] | select(.action == \"restore\")" "$2" >/dev/null && cmp -s "$3/2026-11-27-2026-12-03/classification.json" "$4/2026-11-27-2026-12-03/classification.json"' _ "$rc" "$ROOT/out.json" "$RESTORE" "$RESTORE/../review-digest-archive"
+check "archive-only restore uses archived outcomes over a divergent re-extract" bash -c 'test "$(jq -r .outcomes.merged_pr_count "$1/2026-10-16-2026-10-22/extract.json")" = 10 && jq -e ".outcomes.candidates[0].id == \"outcome-candidate-revert-pr-151\"" "$1/2026-10-16-2026-10-22/extract.json" >/dev/null' _ "$RESTORE"
+check "archive-only restore keeps legacy weeks without outcomes" jq -e '.schema_version == 2 and .range.start == "2026-10-09" and .repo == "hatai/Pelway" and .prs[0].number == 20 and (.outcomes | not)' "$RESTORE/2026-10-09-2026-10-15/extract.json" >/dev/null
+check "archive-only restore replaces a hardlink without rewriting its other link" bash -c 'test "$(jq -r .outcomes.merged_pr_count "$1")" = 999 && test "$(jq -r .outcomes.merged_pr_count "$2/2026-10-16-2026-10-22/extract.json")" = 10' _ "$ROOT/external-extract.json" "$RESTORE"
+python3 -I "$REPO/scripts/review-digest" --extraction "$RESTORE/2026-10-16-2026-10-22/extract.json" --classification "$RESTORE/2026-10-16-2026-10-22/classification.json" --classes "$REPO/docs/agents/review-finding-classes.md" --prior-classification-dir "$RESTORE/../review-digest-archive" >"$ROOT/restored-digest.md" 2>"$ROOT/restored-digest.err"
+rc=$?
+check "restored schema 3 week renders a digest" bash -c 'test "$1" -eq 0 && test "$(sed -n "1p" "$2")" = "### 週次ダイジェスト 2026-10-16〜2026-10-22（UTC）"' _ "$rc" "$ROOT/restored-digest.md"
+OUTCOME_CONFLICT="$ROOT/outcome-conflict/digest"; mkdir -p "$OUTCOME_CONFLICT/2026-10-16-2026-10-22"
+cp "$DIGEST/2026-10-16-2026-10-22/extract.json" "$DIGEST/2026-10-16-2026-10-22/classification.json" "$OUTCOME_CONFLICT/2026-10-16-2026-10-22/"
+jq '.outcomes.merged_pr_count = 999' "$OUTCOME_CONFLICT/2026-10-16-2026-10-22/extract.json" >"$OUTCOME_CONFLICT/extract.next" && mv "$OUTCOME_CONFLICT/extract.next" "$OUTCOME_CONFLICT/2026-10-16-2026-10-22/extract.json"
+run_tool archive --digest-dir "$OUTCOME_CONFLICT" --apply; rc=$?
+check "divergent outcomes stop archive as a conflict" bash -c 'test "$1" -eq 1 && jq -e ".actions[] | select(.action == \"archive-conflict\" and (.reason | contains(\"outcomes\")))" "$2" >/dev/null' _ "$rc" "$ROOT/out.json"
 REPO_MISMATCH="$ROOT/repo-mismatch/digest"; mkdir -p "$REPO_MISMATCH/2026-11-27-2026-12-03"
 cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$DIGEST/2026-11-27-2026-12-03/classification.json" "$REPO_MISMATCH/2026-11-27-2026-12-03/"
 jq '.repo = "hatai/Private"' "$REPO_MISMATCH/2026-11-27-2026-12-03/extract.json" >"$REPO_MISMATCH/extract.next" && mv "$REPO_MISMATCH/extract.next" "$REPO_MISMATCH/2026-11-27-2026-12-03/extract.json"
@@ -345,7 +371,7 @@ module = importlib.util.module_from_spec(spec)
 loader.exec_module(module)
 
 key = (date(2026, 11, 27), date(2026, 12, 3))
-archived_week = {"start": key[0], "end": key[1], "extract": {}, "classification": current, "name": week, "record": {}}
+archived_week = {"start": key[0], "end": key[1], "extract": {"schema_version": 2, "prs": [], "bug_investigations": []}, "classification": current, "name": week, "record": {}}
 module.archived_weeks = lambda *a: ({key: archived_week}, {})
 # この run の cache 更新は、並行する別の保存先の run に上書きされて残らない（cache は検証済み記録の写しではない）。
 module.write_archived_cache = lambda *a, **k: None
@@ -590,18 +616,72 @@ if count != 480:
 PYCHECK
 ' _ "$FIXTURE"
 
+# 7. outcome 判定が正本へ入る前に、候補との対応と形を archive が検査する。
+OUTCOME_BAD_BASE="$ROOT/outcome-bad-base"
+mkdir -p "$OUTCOME_BAD_BASE/2027-03-01-2027-03-07"
+python3 - "$OUTCOME_BAD_BASE/2027-03-01-2027-03-07" <<'PYOUTCOMEBASE'
+import json, pathlib, sys
+week = pathlib.Path(sys.argv[1])
+extract = {"schema_version": 3, "repo": "hatai/Pelway", "range": {"start": "2027-03-01", "end": "2027-03-07", "timezone": "UTC"}, "prs": [], "bug_investigations": [], "outcomes": {"rules_version": 2, "counting": "llm-judged-remediation-events-in-period", "candidate_extraction": "broad-signals-not-counted", "fix_forward_window_days": 3, "merged_pr_count": 1, "candidates": [{"id": "outcome-candidate-revert-pr-601", "candidate_type": "revert", "pr": 601, "candidate_cause_prs": [600]}], "replay_case_candidates": [{"id": "outcome-revert-pr-600", "type": "revert", "cause_pr": 600, "event_pr": 601, "candidate_id": "outcome-candidate-revert-pr-601"}]}}
+classification = {"schema_version": 3, "outcome_rubric_version": 1, "outcome_judgments": [{"candidate_id": "outcome-candidate-revert-pr-601", "judgment": "revert", "cause_prs": [600], "basis": "本文が rollback を示す"}], "classifications": [], "non_findings": [], "escapees": [], "non_escapees": []}
+(week / "extract.json").write_text(json.dumps(extract, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+(week / "classification.json").write_text(json.dumps(classification, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+PYOUTCOMEBASE
+for bad_case in missing unknown duplicate bad-cause empty-basis bad-judgment; do
+  BAD_OUTCOME="$ROOT/outcome-bad-$bad_case/digest"
+  mkdir -p "$BAD_OUTCOME"
+  cp -R "$OUTCOME_BAD_BASE/2027-03-01-2027-03-07" "$BAD_OUTCOME/"
+  python3 - "$BAD_OUTCOME/2027-03-01-2027-03-07/classification.json" "$bad_case" <<'PYOUTCOMEBAD'
+import json, pathlib, sys
+path, case = pathlib.Path(sys.argv[1]), sys.argv[2]
+row = json.loads(path.read_text(encoding="utf-8"))
+if case == "missing": row["outcome_judgments"] = []
+elif case == "unknown": row["outcome_judgments"][0]["candidate_id"] = "outcome-candidate-revert-pr-999"
+elif case == "duplicate": row["outcome_judgments"].append(dict(row["outcome_judgments"][0]))
+elif case == "bad-cause": row["outcome_judgments"][0]["cause_prs"] = [-1]
+elif case == "empty-basis": row["outcome_judgments"][0]["basis"] = "  "
+elif case == "bad-judgment": row["outcome_judgments"][0]["judgment"] = "maybe"
+path.write_text(json.dumps(row, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+PYOUTCOMEBAD
+  run_tool archive --digest-dir "$BAD_OUTCOME" --apply
+  rc=$?
+  check "invalid outcome judgment $bad_case is rejected by archive" test "$rc" -ne 0
+done
+
+for bad_extract_case in missing-metadata bad-merged-count missing-cause-list bad-replay-candidate schema2-outcomes; do
+  BAD_EXTRACT="$ROOT/outcome-extract-bad-$bad_extract_case/digest"
+  mkdir -p "$BAD_EXTRACT"
+  cp -R "$OUTCOME_BAD_BASE/2027-03-01-2027-03-07" "$BAD_EXTRACT/"
+  python3 - "$BAD_EXTRACT/2027-03-01-2027-03-07/extract.json" "$bad_extract_case" <<'PYOUTCOMEEXTRACTBAD'
+import json, pathlib, sys
+path, case = pathlib.Path(sys.argv[1]), sys.argv[2]
+row = json.loads(path.read_text(encoding="utf-8"))
+outcomes = row["outcomes"]
+if case == "missing-metadata": del outcomes["counting"]
+elif case == "bad-merged-count": outcomes["merged_pr_count"] = 0
+elif case == "missing-cause-list": del outcomes["candidates"][0]["candidate_cause_prs"]
+elif case == "bad-replay-candidate": outcomes["replay_case_candidates"][0]["candidate_id"] = "outcome-candidate-revert-pr-999"
+elif case == "schema2-outcomes": row["schema_version"] = 2
+path.write_text(json.dumps(row, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+PYOUTCOMEEXTRACTBAD
+  run_tool archive --digest-dir "$BAD_EXTRACT" --apply
+  rc=$?
+  check "invalid outcome extraction $bad_extract_case is rejected by archive" test "$rc" -ne 0
+done
+
 # 8. extraction schema 3 の週も、移行期の archive・candidates・measurements が schema 不一致で止まらない。
 SCHEMA3="$ROOT/schema3/digest"
 mkdir -p "$SCHEMA3/2027-02-01-2027-02-07"
 python3 - "$SCHEMA3/2027-02-01-2027-02-07" <<'PYSCHEMA3'
 import json, pathlib, sys
 week = pathlib.Path(sys.argv[1])
-(week / "extract.json").write_text(json.dumps({"schema_version": 3, "repo": "hatai/Pelway", "range": {"start": "2027-02-01", "end": "2027-02-07", "timezone": "UTC"}, "prs": [], "bug_investigations": [], "outcomes": {"rules_version": 2, "candidates": [], "replay_case_candidates": []}}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+(week / "extract.json").write_text(json.dumps({"schema_version": 3, "repo": "hatai/Pelway", "range": {"start": "2027-02-01", "end": "2027-02-07", "timezone": "UTC"}, "prs": [], "bug_investigations": [], "outcomes": {"rules_version": 2, "counting": "llm-judged-remediation-events-in-period", "candidate_extraction": "broad-signals-not-counted", "fix_forward_window_days": 3, "merged_pr_count": 1, "candidates": [{"id": "outcome-candidate-revert-pr-701", "candidate_type": "revert", "pr": 701, "candidate_cause_prs": [700]}], "replay_case_candidates": [{"id": "outcome-revert-pr-700", "type": "revert", "cause_pr": 700, "event_pr": 701, "candidate_id": "outcome-candidate-revert-pr-701"}]}}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 (week / "classification.json").write_text(json.dumps({"schema_version": 2, "classifications": [], "non_findings": [], "escapees": [], "non_escapees": []}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PYSCHEMA3
 run_tool archive --digest-dir "$SCHEMA3" --apply
 rc=$?
 check "schema 3 extraction does not stop archive" test "$rc" -eq 0
+check "schema 3 extraction with schema 2 classification archives outcome candidates without judgments" jq -e 'any(.[]; .issue == 1023 and (.body | contains("start=2027-02-01")) and (.body | contains("outcome-candidate-revert-pr-701")) and (.body | contains("outcome-revert-pr-700")) and ((.body | contains("outcome_judgments")) | not))' "$FIXTURE/created-comments.json" >/dev/null
 run_tool candidates --digest-dir "$SCHEMA3" --through 2027-02-07
 check "schema 3 extraction does not stop candidates" test "$?" -eq 0
 run_tool measurements --digest-dir "$SCHEMA3" --today 2027-02-08
@@ -609,19 +689,19 @@ check "schema 3 extraction does not stop measurements" test "$?" -eq 0
 
 # 9. classification schema 3 の週も、移行期の archive・candidates・measurements が止まらない。
 SCHEMA3C="$ROOT/schema3-classification/digest"
-mkdir -p "$SCHEMA3C/2027-02-01-2027-02-07"
-python3 - "$SCHEMA3C/2027-02-01-2027-02-07" <<'PYSCHEMA3C'
+mkdir -p "$SCHEMA3C/2027-02-08-2027-02-14"
+python3 - "$SCHEMA3C/2027-02-08-2027-02-14" <<'PYSCHEMA3C'
 import json, pathlib, sys
 week = pathlib.Path(sys.argv[1])
-(week / "extract.json").write_text(json.dumps({"schema_version": 3, "repo": "hatai/Pelway", "range": {"start": "2027-02-01", "end": "2027-02-07", "timezone": "UTC"}, "prs": [], "bug_investigations": [], "outcomes": {"rules_version": 2, "candidates": [], "replay_case_candidates": []}}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+(week / "extract.json").write_text(json.dumps({"schema_version": 3, "repo": "hatai/Pelway", "range": {"start": "2027-02-08", "end": "2027-02-14", "timezone": "UTC"}, "prs": [], "bug_investigations": [], "outcomes": {"rules_version": 2, "counting": "llm-judged-remediation-events-in-period", "candidate_extraction": "broad-signals-not-counted", "fix_forward_window_days": 3, "merged_pr_count": 0, "candidates": [], "replay_case_candidates": []}}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 (week / "classification.json").write_text(json.dumps({"schema_version": 3, "outcome_rubric_version": 1, "outcome_judgments": [], "classifications": [], "non_findings": [], "escapees": [], "non_escapees": []}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PYSCHEMA3C
 run_tool archive --digest-dir "$SCHEMA3C" --apply
 rc=$?
 check "schema 3 classification does not stop archive" test "$rc" -eq 0
-run_tool candidates --digest-dir "$SCHEMA3C" --through 2027-02-07
+run_tool candidates --digest-dir "$SCHEMA3C" --through 2027-02-14
 check "schema 3 classification does not stop candidates" test "$?" -eq 0
-run_tool measurements --digest-dir "$SCHEMA3C" --today 2027-02-08
+run_tool measurements --digest-dir "$SCHEMA3C" --today 2027-02-15
 check "schema 3 classification does not stop measurements" test "$?" -eq 0
 run_tool archive --digest-dir "$SCHEMA3C"
 rc=$?
@@ -633,7 +713,7 @@ mkdir -p "$FLOATV/2027-02-01-2027-02-07"
 python3 - "$FLOATV/2027-02-01-2027-02-07" <<'PYFLOATV'
 import json, pathlib, sys
 week = pathlib.Path(sys.argv[1])
-(week / "extract.json").write_text(json.dumps({"schema_version": 3, "repo": "hatai/Pelway", "range": {"start": "2027-02-01", "end": "2027-02-07", "timezone": "UTC"}, "prs": [], "bug_investigations": [], "outcomes": {"rules_version": 2, "candidates": [], "replay_case_candidates": []}}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+(week / "extract.json").write_text(json.dumps({"schema_version": 3, "repo": "hatai/Pelway", "range": {"start": "2027-02-01", "end": "2027-02-07", "timezone": "UTC"}, "prs": [], "bug_investigations": [], "outcomes": {"rules_version": 2, "counting": "llm-judged-remediation-events-in-period", "candidate_extraction": "broad-signals-not-counted", "fix_forward_window_days": 3, "merged_pr_count": 0, "candidates": [], "replay_case_candidates": []}}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 (week / "classification.json").write_text(json.dumps({"schema_version": 3.0, "classifications": [], "non_findings": [], "escapees": [], "non_escapees": []}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PYFLOATV
 run_tool archive --digest-dir "$FLOATV" --apply 2>/dev/null
@@ -643,7 +723,7 @@ python3 - "$FLOATV/2027-02-01-2027-02-07" <<'PYFLOATE'
 import json, pathlib, sys
 week = pathlib.Path(sys.argv[1])
 (week / "classification.json").write_text(json.dumps({"schema_version": 3, "outcome_rubric_version": 1, "outcome_judgments": [], "classifications": [], "non_findings": [], "escapees": [], "non_escapees": []}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-(week / "extract.json").write_text(json.dumps({"schema_version": 3.0, "repo": "hatai/Pelway", "range": {"start": "2027-02-01", "end": "2027-02-07", "timezone": "UTC"}, "prs": [], "bug_investigations": [], "outcomes": {"rules_version": 2, "candidates": [], "replay_case_candidates": []}}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+(week / "extract.json").write_text(json.dumps({"schema_version": 3.0, "repo": "hatai/Pelway", "range": {"start": "2027-02-01", "end": "2027-02-07", "timezone": "UTC"}, "prs": [], "bug_investigations": [], "outcomes": {"rules_version": 2, "counting": "llm-judged-remediation-events-in-period", "candidate_extraction": "broad-signals-not-counted", "fix_forward_window_days": 3, "merged_pr_count": 0, "candidates": [], "replay_case_candidates": []}}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PYFLOATE
 run_tool archive --digest-dir "$FLOATV" --apply 2>/dev/null
 rc=$?
