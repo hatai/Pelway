@@ -88,37 +88,179 @@ const scanCss = (sourceText: string, tokens: ReadonlySet<string>): Found[] =>
     return kind === undefined ? [] : [{ offset: declaration.offset, kind, text: declaration.text }];
   });
 
-type Binding = { name: string; scope: ast.AstNode; value: ast.AstNode | undefined };
+type Binding = {
+  name: string;
+  scope: ast.AstNode;
+  execution: ast.AstNode;
+  value: ast.AstNode | undefined;
+  at: number;
+  assigned: boolean;
+  controlPath: readonly string[];
+};
 type Resolve = (value: unknown) => ast.AstNode | undefined;
 
 const SCOPE =
   /^(?:Program|BlockStatement|FunctionDeclaration|FunctionExpression|ArrowFunctionExpression|For\w*Statement)$/;
+const EXECUTION = /^(?:Program|FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/;
+const CONDITIONAL_CHILDREN: Record<string, readonly string[]> = {
+  IfStatement: ["consequent", "alternate"],
+  ConditionalExpression: ["consequent", "alternate"],
+  LogicalExpression: ["right"],
+  WhileStatement: ["body"],
+  DoWhileStatement: ["body"],
+  ForStatement: ["body", "update"],
+  ForInStatement: ["body"],
+  ForOfStatement: ["body"],
+  SwitchCase: ["consequent"],
+  CatchClause: ["body"],
+};
 
 /** 名前を、同じファイルでその名前に入れた式にたどる関数を返す。引数や import のように、値が書かれていない名前は undefined にする。 */
 function bindingsOf(root: ast.AstNode): (identifier: ast.AstNode) => ast.AstNode | undefined {
   const bindings: Binding[] = [];
-  const bind = (pattern: unknown, scope: ast.AstNode, value: ast.AstNode | undefined): void => {
+  const executions: ast.AstNode[] = [];
+  const controlPaths = new Map<ast.AstNode, readonly string[]>();
+  const bind = (
+    pattern: unknown,
+    scope: ast.AstNode,
+    execution: ast.AstNode,
+    controlPath: readonly string[],
+    value: ast.AstNode | undefined,
+    assigned = false,
+  ): void => {
     if (!ast.isAstNode(pattern)) return;
-    if (pattern.type === "Identifier") bindings.push({ name: String(pattern["name"]), scope, value });
-    else for (const child of ast.childAstNodes(pattern)) bind(child, scope, undefined);
-  };
-  const walk = (node: ast.AstNode, outer: ast.AstNode): void => {
-    const scope = SCOPE.test(node.type) ? node : outer;
-    if (node.type === "FunctionDeclaration") bind(node["id"], outer, node);
-    for (const parameter of ast.nodeChildren(node["params"])) bind(parameter, scope, undefined);
-    if (node.type === "VariableDeclarator") {
-      bind(node["id"], scope, ast.isAstNode(node["init"]) ? node["init"] : undefined);
+    if (pattern.type === "Identifier") {
+      bindings.push({
+        name: String(pattern["name"]),
+        scope,
+        execution,
+        value,
+        at: pattern.start ?? 0,
+        assigned,
+        controlPath,
+      });
+      return;
     }
-    for (const child of ast.childAstNodes(node)) walk(child, scope);
+    if (pattern.type === "AssignmentPattern") {
+      bind(
+        pattern["left"],
+        scope,
+        execution,
+        controlPath,
+        ast.isAstNode(pattern["right"]) ? pattern["right"] : value,
+        assigned,
+      );
+      return;
+    }
+    if (pattern.type === "RestElement") {
+      bind(pattern["argument"], scope, execution, controlPath, undefined, assigned);
+      return;
+    }
+    if (pattern.type === "ObjectPattern") {
+      for (const property of ast.nodeChildren(pattern["properties"])) {
+        if (property.type === "Property") bind(property["value"], scope, execution, controlPath, undefined, assigned);
+        else bind(property, scope, execution, controlPath, undefined, assigned);
+      }
+      return;
+    }
+    if (pattern.type === "ArrayPattern") {
+      for (const element of ast.nodeChildren(pattern["elements"])) {
+        bind(element, scope, execution, controlPath, undefined, assigned);
+      }
+    }
   };
-  walk(root, root);
+  const childEntries = (node: ast.AstNode): [string, ast.AstNode][] =>
+    Object.entries(node).flatMap(([key, value]) =>
+      key === "parent"
+        ? []
+        : Array.isArray(value)
+          ? value.filter(ast.isAstNode).map((child): [string, ast.AstNode] => [key, child])
+          : ast.isAstNode(value)
+            ? [[key, value]]
+            : [],
+    );
+  const walk = (
+    node: ast.AstNode,
+    outer: ast.AstNode,
+    outerExecution: ast.AstNode,
+    outerControlPath: readonly string[],
+  ): void => {
+    const scope = SCOPE.test(node.type) ? node : outer;
+    const execution = EXECUTION.test(node.type) ? node : outerExecution;
+    const controlPath = outerControlPath;
+    controlPaths.set(node, controlPath);
+    if (EXECUTION.test(node.type)) executions.push(node);
+    if (node.type === "FunctionDeclaration") bind(node["id"], outer, outerExecution, controlPath, node);
+    for (const parameter of ast.nodeChildren(node["params"])) bind(parameter, scope, execution, controlPath, undefined);
+    if (node.type === "VariableDeclarator") {
+      bind(node["id"], scope, execution, controlPath, ast.isAstNode(node["init"]) ? node["init"] : undefined);
+    }
+    if (node.type === "AssignmentExpression" && node["operator"] === "=") {
+      bind(node["left"], scope, execution, controlPath, ast.isAstNode(node["right"]) ? node["right"] : undefined, true);
+    }
+    for (const [key, child] of childEntries(node)) {
+      const conditional = (CONDITIONAL_CHILDREN[node.type] ?? []).includes(key) ? [`${node.start ?? 0}:${key}`] : [];
+      walk(child, scope, execution, [...controlPath, ...conditional]);
+    }
+  };
+  walk(root, root, root, []);
   const contains = (scope: ast.AstNode, node: ast.AstNode): boolean =>
     (scope.start ?? 0) <= (node.start ?? 0) && (node.end ?? 0) <= (scope.end ?? 0);
+  const containsAt = (scope: ast.AstNode, at: number): boolean => (scope.start ?? 0) <= at && at <= (scope.end ?? 0);
+  const declarations = bindings.filter(({ assigned }) => !assigned);
+  const scopedBindings = bindings.map((binding) => {
+    if (!binding.assigned) return binding;
+    const target = declarations
+      .filter(
+        (declaration) =>
+          declaration.name === binding.name &&
+          declaration.at <= binding.at &&
+          containsAt(declaration.scope, binding.at),
+      )
+      .sort((left, right) => (right.scope.start ?? 0) - (left.scope.start ?? 0) || right.at - left.at)[0];
+    return target === undefined ? binding : { ...binding, scope: target.scope };
+  });
+  const innermostExecution = (node: ast.AstNode): ast.AstNode =>
+    executions
+      .filter((scope) => contains(scope, node))
+      .sort((left, right) => (right.start ?? 0) - (left.start ?? 0))[0] ?? root;
+  const startsWithPath = (path: readonly string[], prefix: readonly string[]): boolean =>
+    prefix.every((part, index) => path[index] === part);
+  const commonPathLength = (left: readonly string[], right: readonly string[]): number => {
+    let index = 0;
+    while (index < left.length && left[index] === right[index]) index += 1;
+    return index;
+  };
+  const dominates = (later: Binding, earlier: Binding, referencePath: readonly string[]): boolean => {
+    const relativePath = ({ controlPath }: Binding) => controlPath.slice(commonPathLength(controlPath, referencePath));
+    const laterPath = relativePath(later);
+    const earlierPath = relativePath(earlier);
+    return later.execution === earlier.execution && later.at > earlier.at && startsWithPath(earlierPath, laterPath);
+  };
   // 内側の scope ほど後から始まる。
-  return (identifier) =>
-    bindings
-      .filter(({ name, scope }) => name === identifier["name"] && contains(scope, identifier))
-      .sort((left, right) => (right.scope.start ?? 0) - (left.scope.start ?? 0))[0]?.value;
+  return (identifier) => {
+    const execution = innermostExecution(identifier);
+    const visible = scopedBindings.filter(
+      ({ name, scope }) => name === identifier["name"] && contains(scope, identifier),
+    );
+    const innermostScopeStart = Math.max(...visible.map(({ scope }) => scope.start ?? 0));
+    const candidates = visible
+      .filter(({ scope }) => (scope.start ?? 0) === innermostScopeStart)
+      .filter((binding) => binding.execution !== execution || binding.at <= (identifier.start ?? 0));
+    const referencePath = controlPaths.get(identifier) ?? [];
+    const reaching = candidates.filter(
+      (binding) => !candidates.some((other) => other !== binding && dominates(other, binding, referencePath)),
+    );
+    const values = [...new Set(reaching.map(({ value }) => value).filter(ast.isAstNode))];
+    if (values.length === 0) return undefined;
+    if (values.length === 1) return values[0];
+    return {
+      type: "PossibleValues",
+      start: identifier.start,
+      end: identifier.end,
+      expressions: values,
+    } as ast.AstNode;
+  };
 }
 
 /** 括弧や型の注釈を外し、名前と `styles.box` の形を、書いてある式までたどる。 */
@@ -144,6 +286,9 @@ function resolver(bindingOf: (identifier: ast.AstNode) => ast.AstNode | undefine
 const branches: (value: unknown, resolve: Resolve) => ast.AstNode[] = (value, resolve) => {
   const node = resolve(value);
   if (node === undefined) return [];
+  if (node.type === "PossibleValues") {
+    return ast.nodeChildren(node["expressions"]).flatMap((branch) => branches(branch, resolve));
+  }
   if (node.type === "ConditionalExpression") {
     return [node["consequent"], node["alternate"]].flatMap((branch) => branches(branch, resolve));
   }
@@ -165,6 +310,51 @@ const staticLeaves = (value: unknown, resolve: Resolve): { node: ast.AstNode; te
 
 const cssName = (name: string): string =>
   name.startsWith("--") ? name : name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+
+const cssSemicolons = (text: string): number[] => {
+  const offsets: number[] = [];
+  let quote: string | undefined;
+  let comment = false;
+  let urlDepth = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index] ?? "";
+    const next = text[index + 1];
+    if (comment) {
+      if (char === "*" && next === "/") {
+        comment = false;
+        index += 1;
+      }
+      continue;
+    }
+    if (quote !== undefined) {
+      if (char === "\\") index += 1;
+      else if (char === quote) quote = undefined;
+      continue;
+    }
+    if (char === "/" && next === "*") {
+      comment = true;
+      index += 1;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      continue;
+    }
+    if (urlDepth === 0 && text.slice(index, index + 4).toLowerCase() === "url(") {
+      urlDepth = 1;
+      index += 3;
+      continue;
+    }
+    if (urlDepth > 0) {
+      if (char === "\\") index += 1;
+      else if (char === "(") urlDepth += 1;
+      else if (char === ")") urlDepth -= 1;
+      continue;
+    }
+    if (char === ";") offsets.push(index);
+  }
+  return offsets;
+};
 
 const jsxName = (name: unknown): string | undefined =>
   ast.isAstNode(name) && name.type === "JSXIdentifier" && typeof name["name"] === "string" ? name["name"] : undefined;
@@ -194,11 +384,46 @@ function scanSource(root: ast.AstNode, isUi: boolean, tokens: ReadonlySet<string
       check(node, text);
     }
   };
+  const checkTemplateStyle = (template: ast.AstNode): void => {
+    const quasis = ast.nodeChildren(template["quasis"]);
+    const parts = quasis.map(ast.templatePartText);
+    const starts: number[] = [];
+    let joined = "";
+    for (const [index, part] of parts.entries()) {
+      starts.push(joined.length);
+      joined += part;
+      if (index < parts.length - 1) joined += "0";
+    }
+    const semicolons = cssSemicolons(joined);
+    for (const [index, quasi] of quasis.entries()) {
+      const part = parts[index] ?? "";
+      const start = starts[index] ?? 0;
+      const end = start + part.length;
+      const boundaries = semicolons.filter((at) => start <= at && at < end);
+      let from = 0;
+      let to = part.length;
+      if (index > 0) {
+        const boundary = boundaries[0];
+        if (boundary === undefined) continue;
+        from = boundary - start + 1;
+      }
+      if (index < quasis.length - 1) {
+        const boundary = boundaries.at(-1);
+        if (boundary === undefined) continue;
+        to = boundary - start + 1;
+      }
+      const text = part.slice(from, to);
+      if (text.trim() === "") continue;
+      ast.walkAst(quasi, (child) => checked.add(child));
+      for (const { kind, text: declaration } of scanCss(`style{${text}}`, tokens)) add(quasi, kind, declaration);
+    }
+  };
   const checkStyle = (value: unknown): void => {
     checkLeaves(value, (node, text) => {
       for (const { kind, text: declaration } of scanCss(`style{${text}}`, tokens)) add(node, kind, declaration);
     });
     for (const style of branches(value, resolve)) {
+      if (style.type === "TemplateLiteral" && ast.staticStringText(style) === undefined) checkTemplateStyle(style);
       for (const property of ast.nodeChildren(style.type === "ObjectExpression" ? style["properties"] : undefined)) {
         if (property.type === "SpreadElement") checkStyle(property["argument"]);
         const name = ast.staticKeyText(property["key"], property["computed"]);
@@ -222,13 +447,19 @@ function scanSource(root: ast.AstNode, isUi: boolean, tokens: ReadonlySet<string
     else if (role !== undefined) add(node, "element", `role="${role.text}"`);
   };
 
-  ast.walkAst(root, (node) => {
+  ast.walkAst(root, (node, parent) => {
     if (!isUi && node.type === "JSXOpeningElement") checkElement(node);
     if (node.type !== "JSXAttribute") return;
     const name = jsxName(node["name"]);
     if (name === "data-testid") add(node, "testId", name);
     if (name === "style") checkStyle(node["value"]);
-    if (name !== undefined && PRESENTATION.test(name)) {
+    const elementName = parent?.type === "JSXOpeningElement" ? parent["name"] : undefined;
+    const elementText = jsxName(elementName);
+    const intrinsic =
+      !ast.isAstNode(elementName) ||
+      elementName.type === "JSXNamespacedName" ||
+      (elementText !== undefined && /^[a-z]/.test(elementText));
+    if (name !== undefined && PRESENTATION.test(name) && intrinsic) {
       checkLeaves(node["value"], (leaf, text) => {
         const kind = presentationKind(name, text, tokens);
         if (kind !== undefined) add(leaf, kind, `${name}: ${text}`);
@@ -279,6 +510,44 @@ const scanHtml = (sourceText: string, tokens: ReadonlySet<string>): Found[] =>
     return found.map((entry) => ({ ...entry, offset }));
   });
 
+type ClassPart = { text: string; hasStatic: boolean };
+
+const classPart = (value: unknown): ClassPart => {
+  if (!ast.isAstNode(value)) return { text: "*", hasStatic: false };
+  const staticText = ast.staticStringText(value);
+  if (staticText !== undefined) return { text: staticText, hasStatic: staticText.trim() !== "" };
+  if (value.type === "BinaryExpression" && value["operator"] === "+") {
+    const left = classPart(value["left"]);
+    const right = classPart(value["right"]);
+    return { text: left.text + right.text, hasStatic: left.hasStatic || right.hasStatic };
+  }
+  if (value.type === "TemplateLiteral") {
+    const quasis = ast.nodeChildren(value["quasis"]);
+    const expressions = ast.nodeChildren(value["expressions"]);
+    if (quasis.length !== expressions.length + 1) return { text: "*", hasStatic: false };
+    let text = ast.templatePartText(quasis[0]);
+    let hasStatic = text.trim() !== "";
+    for (const [index, expression] of expressions.entries()) {
+      const expressionText = ast.staticStringText(expression);
+      if (expressionText === undefined) text += "*";
+      else {
+        text += expressionText;
+        if (expressionText.trim() !== "") hasStatic = true;
+      }
+      const quasi = ast.templatePartText(quasis[index + 1]);
+      text += quasi;
+      if (quasi.trim() !== "") hasStatic = true;
+    }
+    return { text, hasStatic };
+  }
+  return { text: "*", hasStatic: false };
+};
+
+const concatenatedClassText = (value: ast.AstNode): string | undefined => {
+  const part = classPart(value);
+  return part.hasStatic ? part.text : undefined;
+};
+
 /**
  * `class` に渡した式から、同じファイルの中でたどれる文字列を集め、当たるクラス名の正規表現を返す。
  * `pw-tone-${tone}` のように組み立てた名前は、式の所を何にでも当てるので、形が同じ使っていないクラスは見つからない。
@@ -293,15 +562,16 @@ function classPatterns(root: ast.AstNode): RegExp[] {
     seen.add(value);
     // 比べる相手の文字列は、付けるクラスではない。
     if (value.type === "BinaryExpression" && value["operator"] !== "+") return;
+    if (value.type === "BinaryExpression" || value.type === "TemplateLiteral") {
+      const concatenated = concatenatedClassText(value);
+      if (concatenated !== undefined) texts.push(concatenated);
+    }
     // `classes.primary` のように選ぶ値が決まるときは、その値だけをたどる。
     const chosen = value.type === "MemberExpression" ? resolve(value) : undefined;
     if (chosen !== undefined) return collect(chosen);
     if (value.type === "Identifier") collect(bindingOf(value));
     if (value.type === "Property") texts.push(ast.staticKeyText(value["key"], value["computed"]) ?? "");
     if (value.type === "Literal" && typeof value["value"] === "string") texts.push(value["value"]);
-    if (value.type === "TemplateLiteral") {
-      texts.push(ast.nodeChildren(value["quasis"]).map(ast.templatePartText).join("*"));
-    }
     for (const child of ast.childAstNodes(value)) collect(child);
   };
   ast.walkAst(root, (node) => {
@@ -327,7 +597,7 @@ function classPatterns(root: ast.AstNode): RegExp[] {
 const patternsOf = (texts: readonly string[]): RegExp[] =>
   texts
     .flatMap((text) => text.split(/\s+/))
-    .filter((name) => /^[a-z_][\w*-]*$/i.test(name))
+    .filter((name) => /^[a-z_*][\w*-]*$/i.test(name))
     .map((name) => new RegExp(`^${name.replaceAll("*", "[\\w-]*")}$`));
 
 export function runUiFoundationCheck(

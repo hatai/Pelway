@@ -29,6 +29,7 @@ const ALWAYS_FULL = new Set([
 const EXACT_FLAGS: Record<string, BoolKey[]> = {
   "hk.pkl": ["hk_validate"], "fnox.toml": ["fnox_check"], "pitchfork.toml": ["pitchfork_check"],
   "deny.toml": ["deny_check"], "deny-warn.toml": ["deny_check"], "GLOSSARY.md": ["client_verify"],
+  "docs/design-system/tokens/pelway.tokens.json": ["client_verify"],
 };
 const SCRIPT_EXACT_FLAGS: Record<string, BoolKey[]> = {
   "scripts/script-test.sh": ["script_tests_all"], "scripts/actions-lock-check.ts": ["actions_lock_check"], "scripts/deny-warn-extract.ts": ["deny_check"],
