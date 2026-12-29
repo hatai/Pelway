@@ -26,8 +26,8 @@ status: accepted
 
 ### 記録する項目と記録しない項目
 
-- **記録する**: actor、subject、操作、結果、snapshot hash、policy版、日時、workspace_id、event ID、`hash`・`prev_hash`（04の`audit_events`の定義どおり）。
-- **記録しない**: メッセージ本文、ツール引数、秘密（prompt全文、認証情報、鍵、token類）。輸出・SIEM転送でも同じ境界を適用し、輸出を理由に記録項目を増やさない。04の「秘密・prompt全文を既定で含めない」を輸出にも拡張した形で、例外（既定を超える記録）は持たない。
+- **記録する**: actor、subject、操作、結果、snapshot hash、policy版、日時、workspace_id、event ID、`hash`・`prev_hash`（04の`audit_events`の定義を基礎とする）。操作の種類ごとに定めた版・参照・hash を、本文を複写しない範囲で含める。管理操作の理由では、理由の種別、理由本文を置いた権限制御付きの記録への参照、理由本文の hash を含める。
+- **記録しない**: メッセージ本文、ツール引数、秘密（prompt全文、認証情報、鍵、token類）、管理操作や承認の理由本文。輸出・SIEM転送でも同じ境界を適用し、輸出を理由に記録項目を増やさない。04の「秘密・prompt全文を既定で含めない」を輸出にも拡張した形で、例外（既定を超える記録）は持たない。管理操作の理由本文の置き場所は [ADR 0021](0021-non-delegable-ai-admin-ops.md) の「理由の記録の境界」に従う。
 
 ### 保持期間
 
