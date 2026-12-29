@@ -731,10 +731,10 @@ enum UrlPath {
 /// ただし `**https://…**@ハル` の宛先を読めるように、`@` の直前の `*` と `~` は強調の閉じとみなして
 /// 終える。
 fn url_len(text: &str) -> usize {
-    if !["https://", "http://"]
-        .iter()
-        .any(|scheme| text.starts_with(scheme))
-    {
+    if !["https://", "http://"].iter().any(|scheme| {
+        text.get(..scheme.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(scheme))
+    }) {
         return 0;
     }
     let (mut parens, mut brackets) = (0_usize, 0_usize);
@@ -766,7 +766,8 @@ fn is_url_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || "-._~:/?#@!$&'*+,;=%".contains(c)
 }
 
-/// `text` が `example.com` か `example.com:8080` の形で終わるか。
+/// `text` がホスト名で終わるか。URL らしさの境界は
+/// `at_names_in_urls_and_mail_addresses_are_not_mentions` の試験に合わせる。
 fn ends_with_host(text: &str) -> bool {
     let without_port = text.trim_end_matches(|c: char| c.is_ascii_digit());
     let host = without_port.strip_suffix(':').unwrap_or(text);
@@ -774,7 +775,7 @@ fn ends_with_host(text: &str) -> bool {
     host.len() - name.len() >= 2
         && name
             .strip_suffix('.')
-            .is_some_and(|name| name.ends_with(|c: char| c.is_ascii_alphanumeric()))
+            .is_some_and(|name| name.ends_with(|c: char| c.is_alphanumeric()))
 }
 
 fn is_mail_local_char(c: char) -> bool {
@@ -2279,6 +2280,9 @@ mod tests {
             "youtube.com/@ハル",
             "動画はwww.example.com/@ハル",
             "Https://example.com/@ハル",
+            "日本語.jp/@ハル",
+            "資料.pdf/@ハル",
+            "Https://example.com/資料/@ハル",
             "https://example.com/資料/@ハル",
             "https://localhost/資料/@ハル",
             "example.com:8080/a/@ハル",
@@ -2314,6 +2318,10 @@ mod tests {
             "v1.2/@ハル",
             "example.com/資料 田中/@ハル",
             "example.com/資料を確認。田中/@ハル",
+            "example.com/資料/@ハル",
+            "example.com/資料（1）/@ハル",
+            "https://example.com/資料（1）/@ハル",
+            "https://ja.wikipedia.org/wiki/東京・大阪/@ハル",
             "example.com/a（田中/@ハル）",
             "Next.js/Reactの件で田中/@ハル",
         ] {

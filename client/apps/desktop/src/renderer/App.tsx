@@ -1,5 +1,12 @@
 import { useInvokeState } from "@octanejs/electron";
-import { SERVER_CONFIG_CHANNEL, type FetchLike, type MemberKind, type ServerConfigReply } from "@pelway/contracts";
+import {
+  PREVIOUS_EXIT_CHANNEL,
+  SERVER_CONFIG_CHANNEL,
+  type FetchLike,
+  type MemberKind,
+  type PreviousExit,
+  type ServerConfigReply,
+} from "@pelway/contracts";
 import { messageContents } from "@pelway/core";
 import { initialLocale, message, type Locale } from "@pelway/i18n";
 import { ChannelView, type ChannelViewName, Toasts, useToasts } from "@pelway/ui";
@@ -36,6 +43,12 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
     if (live.connection === "offline" && restoredToast.current !== null) dismiss(restoredToast.current);
     wasOffline.current = live.connection === "offline";
   }, [live.connection]);
+  const isPreviousExitUnclean = useInvokeState<PreviousExit>(PREVIOUS_EXIT_CHANNEL).data?.isUnclean === true;
+  useEffect(() => {
+    if (isPreviousExitUnclean) {
+      show({ tone: "warning", text: message(locale, "previous-exit-unclean"), isPersistent: true });
+    }
+  }, [isPreviousExitUnclean]);
   /** 失敗の理由には URL などが入りうるので、画面にもログにも出さない。 */
   const open = async (href: string) => {
     try {

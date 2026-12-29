@@ -76,6 +76,7 @@ client/                 Web と Electron（Node。版は mise で固定）
     ui/                 自前の UI 部品（基本の部品は src/、機能ごとの部品は src/features/<domain>/）。preload の API も main も呼ばず、props と callback で受ける
     tokens/             docs/design-system/tokens/pelway.tokens.json から CSS 変数を作る
     i18n/               画面の文言（ja・en）
+    logging/            main のログの包み。秘密を伏せてから、回しながら書く
     user-errors/        エラーを種類に分け、文のキーと参照番号に変える
 ```
 

@@ -64,5 +64,5 @@ Issue の受け入れ条件の到達点が Draft PR までのときは、ここ�
    最後のコメントの `対象:` の SHA より後のコミットは、指摘の修正、文書のずれの修正、チェックの失敗の修正、main の取り込みだけにする。ほかの変更は PR から外し、別の PR にする。
 4. 画面や動作が変わる PR で必要と判断したときは、投入の前に動作を確かめ、結果を PR 本文に書く。
 5. `gh pr comment <N> --body '/trunk merge'` で投入する。変更したパスやレビューの回数を理由に、hatai のマージを待たない。PR のマージを別のエージェントに任せるときは、その相手に 2 から先を渡す。
-6. `trunk-io[bot]` のコメントでキューに入ったことを確かめ、`gh api repos/hatai/Pelway/pulls/<N> --jq .merged` が `true` になるまで見届ける。コメントが「Submitted to Merge」の間は、まだキューに入っていない。main と競合しているとこの表示のまま進まず、Trunk からの通知も来ないので、必須チェックが通っても表示が変わらなければ `gh api repos/hatai/Pelway/pulls/<N> --jq .mergeable` を見て、`false` なら main を取り込んで直す。断られた、またはキューから外れたときは、理由を読んで直し、もう一度投入する。
+6. `trunk-io[bot]` のコメントでキューに入ったことを確かめ、`gh api repos/hatai/Pelway/pulls/<N> --jq .merged` が `true` になるまで見届ける。コメントが「Submitted to Merge」の間は、まだキューに入っていない。main と競合しているとこの表示のまま進まず、Trunk からの通知も来ないので、必須チェックが通っても表示が変わらなければ `gh api repos/hatai/Pelway/pulls/<N> --jq .mergeable` を見て、`false` なら main を取り込んで直す。キューに入る前に断られたときは、理由を読んで直し、もう一度投入する。キューから外れたときは、直すより前に `docs/superpowers/specs/agent-team.md` の「キューから外れたとき」で判定する。自動再投入に当たるときだけ、その手順で 1 回だけ投入し直す。当たらなければ（テストの失敗を含む）投入し直さず、「止まる条件」の表に従って人の判断を待つ。
 7. マージされたら、Issue の `agent:working` を外す。Issue が閉じていれば自動で外れている。

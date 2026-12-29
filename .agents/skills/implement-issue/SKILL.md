@@ -38,6 +38,7 @@ description: "Internal role instructions. Do not invoke automatically. Use only 
 | 受け入れ条件が Issue のままでは満たせないと分かった（手順 9 で PR を閉じたとき） | 満たせない条件と理由、Issue をどう書き直すかの案 |
 | main への force push や main の削除、または元に戻せない操作（本番データの削除、秘密の公開など）が必要 | 必要になった操作と理由 |
 | push、PR の作成、必須チェックの実行、マージキューへの投入のどれかが、やり直しても通らず、自分で直せない | 失敗したコマンドとエラー、必要な権限か設定 |
+| PR がマージキューから外れ、`docs/superpowers/specs/agent-team.md` の「キューから外れたとき」の自動再投入に当たらない | 外れた回の実行の URL、失敗したジョブと原因、勧める対応 |
 | `mise run verify` が `No space left on device` で失敗した | 失敗したコマンドとエラー、`df -h` の出力 |
 | 頼めるエージェントのどれからもレビューを受けられない（文書だけの PR でも同じ） | 頼んだ相手と、それぞれのエラー |
 | 詳細文書の節か `references/` のファイルの読む条件に当たったのに、読めない | 読めなかった文書と、試した手順とエラー |
