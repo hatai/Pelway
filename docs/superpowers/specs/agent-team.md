@@ -148,7 +148,7 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 
 手順:
 
-1. PR のコメントを読み、1 行目が `<!-- merge-queue-retry -->` の記録を探す。数えるのは、書き込み権限のある人と `pelway-dev[bot]` の記録で、編集されていても数える。記録があれば自動再投入は使い終わっているので、新しい記録も `/trunk merge` も投稿しない。記録より後の `/trunk merge` がキューで処理されている間は結果を待ち、それ以外（再び外れた、記録の後の投入を確かめられない）は、原因を問わず人の判断に回す
+1. PR のコメントを読み、1 行目が `<!-- merge-queue-retry -->` の記録を探す。数えるのは、書き込み権限のある人と `pelway-dev[bot]` の記録で、編集されていても数える。記録があれば自動再投入は使い終わっているので、新しい記録も `/trunk merge` も投稿しない。記録より後に正規の投入（書き込み権限のある人が投稿した、本文が `/trunk merge` だけのコメント）があり、`trunk-io[bot]` のコメントが処理中と示す間は結果を待ち、それ以外（再び外れた、記録の後の投入を確かめられない）は、原因を問わず人の判断に回す
 2. 外れた回の実行を決める。`trunk-io[bot]` のコメントにある検査用の SHA と失敗した実行のリンクを読み、その実行の `head_branch` が `trunk-merge/pr-<PR番号>/` で始まり、`head_sha` がその SHA と同じことを確かめる
 3. その実行で `success`・`skipped` 以外に終わった全ジョブについて、ログ（`gh run view <実行 ID> --job <ジョブ ID> --log-failed`）とチェックのアノテーション（`gh api repos/hatai/Pelway/check-runs/<ジョブ ID>/annotations`）を読み、下の基準で判定する
 4. 下の「再投入の前の確認」を満たすことを確かめ、PR に記録を投稿する
@@ -173,9 +173,9 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 
 再投入の前の確認（1 つでも満たさないか読めなければ、投入しない）:
 
-- PR が open で Draft でなく、キューに入っていない（`trunk-io[bot]` のコメントが外れた回の結果のままで、その後に `/trunk merge` が無い）
-- PR の head が、外れた回の投入時と同じである（検査用の SHA の親コミットに今の head がある）
-- PR と元の Issue のどちらにも `needs-human` が無い
+- PR が open で Draft でなく、キューに入っていない（`trunk-io[bot]` のコメントが外れた回の結果のままで、その後に正規の投入が無い）
+- PR の head が、外れた回の投入時と同じである。検査用の SHA の親コミットに今の head があることに加え、今の head が投入より前に push され、その後に動いていないことを確かめる。今の head の `pull_request` の実行（`gh api "repos/hatai/Pelway/actions/runs?head_sha=<head>&event=pull_request"`）の最も早い `created_at` が、その回の投入時刻より前で、投入の後に PR のタイムラインの `head_ref_force_pushed` が無ければ、同じとみなす。投入時刻は、`trunk-io[bot]` のコメントの編集履歴（GraphQL の `userContentEdits`）で、外れた回の検査より前にある最後の `Submitted to Merge` の `editedAt` から読む（チェックボックスからの投入は `/trunk merge` のコメントを残さないため）。投入の後に push された head は、検査用の SHA の親でも同じとみなさない
+- PR と元の Issue のどちらにも `needs-human` が無い。元の Issue が無い PR（依存更新の bot の PR、調査の報告の PR など）では、無いことを PR の本文と `closingIssuesReferences` で確かめ、PR 自身だけを見る
 - 担当者が自分の GitHub アカウント 1 人だけである（読み方は `docs/agents/grokbot-runbook.md` の「割り当て・停止・再開」）
 - 今の head が、skill `implement-issue` の `references/results.md` の「マージする」の 2 と 3（`mise run verify` と `pr-size` の成功、必要なレビュー結果のコメント）を満たし、指摘の扱いが済んでいる
 
