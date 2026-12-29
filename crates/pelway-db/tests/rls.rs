@@ -374,17 +374,37 @@ async fn rls_unset_or_blank_workspace_errors_on_empty_tables_with_reused_plans()
     for table in rls_tables(&db.owner).await {
         statements.push(format!("SELECT 1 FROM {table}"));
         statements.push(format!("DELETE FROM {table}"));
+        // アプリの文と同じく会社で絞る。絞り込みが先に偽になって、確かめが省かれないこと。
+        let key = if table == "workspaces" {
+            "id"
+        } else {
+            "workspace_id"
+        };
+        statements.push(format!("SELECT 1 FROM {table} WHERE {key} = '{WS_A}'"));
+        statements.push(format!("SELECT 1 FROM {table} WHERE {key} = $1"));
     }
+    let query = |sql: &str| {
+        let query = sqlx::query(AssertSqlSafe(sql));
+        if sql.contains("$1") {
+            query.bind(WS_A)
+        } else {
+            query
+        }
+    };
     // 索引で会社を探す計画は、行が無くても会社を求める。順に読む計画に固定する。
-    sqlx::raw_sql("SET enable_indexscan = off; SET enable_bitmapscan = off")
-        .execute(&db.app)
-        .await
-        .expect("計画の設定に失敗した");
+    // 引数のある文も、最初から計画を使い回させる。
+    sqlx::raw_sql(
+        "SET enable_indexscan = off; SET enable_bitmapscan = off; \
+         SET plan_cache_mode = force_generic_plan",
+    )
+    .execute(&db.app)
+    .await
+    .expect("計画の設定に失敗した");
     for sql in &statements {
         let mut tx = begin_workspace_tx(&db.app, &WorkspaceId::from(WS_A))
             .await
             .expect("workspace トランザクションの開始に失敗した");
-        let rows = sqlx::query(AssertSqlSafe(sql.as_str()))
+        let rows = query(sql)
             .fetch_all(&mut *tx)
             .await
             .unwrap_or_else(|e| panic!("会社を設定すれば使えること: {sql}: {e}"));
@@ -392,17 +412,13 @@ async fn rls_unset_or_blank_workspace_errors_on_empty_tables_with_reused_plans()
         tx.commit().await.expect("コミットに失敗した");
 
         // sqlx は同じ接続の同じ文を準備済みの文として使い回す。
-        let unset = sqlx::query(AssertSqlSafe(sql.as_str()))
-            .fetch_all(&db.app)
-            .await;
+        let unset = query(sql).fetch_all(&db.app).await;
         assert_workspace_required(unset, &format!("未設定: {sql}"));
 
         let mut tx = begin_workspace_tx(&db.app, &WorkspaceId::from(" \u{3000}"))
             .await
             .expect("workspace トランザクションの開始に失敗した");
-        let blank = sqlx::query(AssertSqlSafe(sql.as_str()))
-            .fetch_all(&mut *tx)
-            .await;
+        let blank = query(sql).fetch_all(&mut *tx).await;
         assert_workspace_required(blank, &format!("空白: {sql}"));
     }
     db.dispose().await;
