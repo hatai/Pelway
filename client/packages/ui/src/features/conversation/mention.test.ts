@@ -13,6 +13,11 @@ test.each([
   ["@田中 ", 4, null],
   ["user@example", 12, null],
   ["@田中。", 4, null],
+  ["youtube.com/@ハ", 14, null],
+  ["https://example.com/資料/@ハ", 25, null],
+  ["@田中/@佐", 6, { start: 4, query: "佐" }],
+  ["https://example.com/a @田中/@佐", 28, { start: 26, query: "佐" }],
+  ["https://example.com/aを見て@田中/@佐", 30, { start: 28, query: "佐" }],
 ])("%j のカーソル %d の直前から、入力途中のメンションを見つける", (text, caret, expected) => {
   expect(findMentionToken(text, caret)).toEqual(expected);
 });

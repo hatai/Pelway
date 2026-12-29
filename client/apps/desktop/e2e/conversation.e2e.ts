@@ -551,6 +551,27 @@ test("Enter を押し続けてスレッドを開閉しても、書きかけの�
   expect(server.messages).toHaveLength(count);
 });
 
+test("AI の発言の長い URL は、確認の画面の中をキーボードだけで回って読める", async ({ keyboard, screen, server }) => {
+  server.addMessage("m-hal", "bot", `[進行表](https://example.com/${"a1b2/".repeat(1200)})`);
+  const link = screen.getByRole("link", "進行表");
+  await link.focus();
+  await keyboard.press("Enter");
+  const dialog = screen.getByRole("dialog");
+  const url = dialog.getByRole("group");
+  const open = dialog.getByRole("button", "ブラウザで開く");
+  await expect(open).toBeFocused();
+  await keyboard.press("Tab");
+  await expect(url).toBeFocused();
+  await keyboard.press("End");
+  await keyboard.press("Tab");
+  await expect(dialog.getByRole("button", "やめる")).toBeFocused();
+  await keyboard.press("Tab");
+  await expect(open).toBeFocused();
+  await keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(link).toBeFocused();
+});
+
 test("Electron の窓は、960×640 より小さくできない", async ({ electron, platform }) => {
   if (platform === "web" || electron === undefined) return test.skip(true, "窓の大きさを決めるのは Electron だけ");
   const [width = 0, height = 0] = await electron.evaluate(

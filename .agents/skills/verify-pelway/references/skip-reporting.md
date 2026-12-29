@@ -29,7 +29,7 @@ SKIP feature=client-ui surface=client-ui item=native-file-dialog required=no rea
 
 | class | 使うとき | 例 |
 |---|---|---|
-| `missing-feature` | 対象機能そのものが対象 head に無い | サーバー接続 UI が未結線 |
+| `missing-feature` | 対象機能そのものが対象 head に無い | モバイルアプリがまだ無い |
 | `blocked-dependency` | 別 Issue/PR の未マージ機能に依存する | 確かめたい表示に要る API が、まだマージされていない別の PR にある |
 | `missing-capability` | 実行環境に必要な capability が無い | macOS entitlement、Windows installer、実 GPU |
 | `os-unsupported` | 対象 OS が feature の対象外 | Linux で Windows 専用の通知を確かめる |

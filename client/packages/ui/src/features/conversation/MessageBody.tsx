@@ -16,7 +16,8 @@ export type MessageInline =
 
 export type MessageBlock =
   | { readonly kind: "paragraph" | "heading"; readonly children: readonly MessageInline[] }
-  | { readonly kind: "code" | "text"; readonly text: string }
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "code"; readonly text: string; readonly info?: string }
   | { readonly kind: "quote"; readonly children: readonly MessageBlock[] }
   | { readonly kind: "list"; readonly start: number | null; readonly items: readonly (readonly MessageBlock[])[] };
 
@@ -63,7 +64,9 @@ function renderBlock(context: Context, block: MessageBlock, key: number): Octane
       return (
         <div key={key} class="pw-message-block pw-message-pre">
           <pre class="pw-message-block">
-            <code class="pw-message-code">{block.text}</code>
+            <code class="pw-message-code">
+              {block.info === undefined ? block.text : `${block.info}\n${block.text}`}
+            </code>
           </pre>
           <Button variant="quiet" onClick={() => context.onCopy(block.text)}>
             {message(context.locale, "message-copy-code")}
