@@ -25,7 +25,7 @@ import {
   type CheckResult,
   type RatchetIo,
 } from "./type-ratchet";
-import { fifoTest, flockTest, posixTest, symlinkTest } from "../test/platform";
+import { fifoTest, flockSymlinkTest, flockTest, posixTest, symlinkTest } from "../test/platform";
 
 const TS4111 =
   "apps/desktop/src/main/index.ts(17,63): error TS4111: Property 'ELECTRON_RENDERER_URL' comes from an index signature, so it must be accessed with ['ELECTRON_RENDERER_URL'].";
@@ -490,7 +490,36 @@ describe("baseline file IO", () => {
     }
   });
 
-  symlinkTest("書き込みはシンボリックリンクを拒否し、リンク先と一時ファイルを残さない", () => {
+  test("Windows では symlink がなくても書き込みを拒否し、ロックファイルを作らない", () => {
+    const paths = tempProject();
+    try {
+      const original = '{\n  "old": {}\n}\n';
+      const replacement = '{\n  "new": {}\n}\n';
+      writeFileSync(paths.baseline, original);
+      const script = `
+        import { writeBaselineFile } from "./type-ratchet.ts";
+        Object.defineProperty(process, "platform", { value: "win32" });
+        try {
+          writeBaselineFile(${JSON.stringify(paths.baseline)}, ${JSON.stringify(replacement)}, ${JSON.stringify(original)});
+          process.exit(1);
+        } catch (error) {
+          process.exit(String(error).includes("Windows では基準値を書き込めません") ? 0 : 2);
+        }
+      `;
+      const child = spawnSync("bun", ["-e", script], {
+        cwd: import.meta.dirname,
+        encoding: "utf8",
+      });
+      expect(child.stderr).toBe("");
+      expect(child.status).toBe(0);
+      expect(readFileSync(paths.baseline, "utf8")).toBe(original);
+      expect(readdirSync(paths.project).sort()).toEqual(["type-ratchet-baseline.json"]);
+    } finally {
+      rmSync(paths.root, { recursive: true, force: true });
+    }
+  });
+
+  flockSymlinkTest("書き込みはシンボリックリンクを拒否し、リンク先と一時ファイルを残さない", () => {
     const paths = tempProject();
     try {
       const original = '{\n  "outside": {}\n}\n';
