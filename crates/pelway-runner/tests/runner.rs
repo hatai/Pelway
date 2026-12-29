@@ -378,6 +378,14 @@ fn non_bot_mention_and_plain_message_create_no_task() {
     assert_eq!(runner.on_message_posted(&to_human), None);
     let plain = post(&store, REQUESTER, MemberKind::Human, "普通の発言");
     assert_eq!(runner.on_message_posted(&plain), None);
+    // URL の中だけにハルの名前がある発言でも起こさない（#1603）。
+    let url = post(
+        &store,
+        REQUESTER,
+        MemberKind::Human,
+        "https://example.com/@ハル を見て",
+    );
+    assert_eq!(runner.on_message_posted(&url), None);
     // bot 自身の投稿は起動しない（runner の投稿で再発火しない）。
     let bot_msg = post(&store, HAL, MemberKind::Bot, "@ハル 自分宛て");
     assert_eq!(runner.on_message_posted(&bot_msg), None);
