@@ -1,0 +1,10 @@
+import { expect, mock, test } from "bun:test";
+
+test("モジュールを差し替える", () => {
+  mock.module("electron", () => ({})); // flag
+  mock.module("./service", () => ({})); // flag
+  vi.mock("./service"); // flag
+  vi.doMock("../server", () => ({})); // flag
+  vi.unstable_mockModule("./service", () => ({})); // flag
+  jest.mock("./service"); // flag
+});

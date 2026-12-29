@@ -13,7 +13,6 @@ const withItem = (item: Partial<DecisionCardItem>): Story<DecisionCardProps> => 
 });
 
 export const Waiting = withItem({});
-export const WaitingEnglish: Story<DecisionCardProps> = { args: { locale: "en" } };
 export const Deciding = withItem({ deciding: true });
 export const Decided = withItem({ outcome: DECIDED });
 export const Failed = withItem({ failed: true });

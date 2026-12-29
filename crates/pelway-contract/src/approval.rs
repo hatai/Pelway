@@ -345,6 +345,8 @@ pub struct SendAttempt {
     /// 承認で確定した操作の中身。カードは後で直されることがあるので、ここに写しを残す。
     pub payload: ActionPayload,
     pub started_at: TsMs,
+    /// どこへ送ったか。この欄ができる前の記録では `None` で、分からない。
+    pub route: Option<SendRouteKind>,
     /// まだ結果を記録していなければ `None`。
     pub result: Option<SendResult>,
     /// 結果不明を人が確定した記録。

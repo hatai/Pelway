@@ -1,0 +1,7 @@
+import { expect, test } from "bun:test";
+
+test("操作できる名前で見つける", async () => {
+  expect(screen.getByRole("button", { name: "送信" })).toBeTruthy();
+  expect(screen.getByLabelText("件名")).toBeTruthy();
+  expect(screen.getByText("保存しました")).toBeTruthy();
+});

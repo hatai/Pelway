@@ -461,6 +461,12 @@ description = "ビルドしたクライアントを Electron とブラウザで�
 depends = ["client:bootstrap"]
 run = "scripts/client-e2e"
 
+# cargo のビルドが要り、偽のサーバーの試験より遅いので、mise run verify には入れない。CI では client-e2e.yml が回す。
+[tasks."client:real-server"]
+description = "通信層（LiveSession）を、ビルドした本物のデモサーバーにつないで試験する"
+depends = ["client:bootstrap"]
+run = "scripts/client-real-server"
+
 # 書体は固定した版を使い、OS は Linux に限る。ブラウザを起動するので、mise run verify には入れない。CI では client-e2e.yml が回す。
 [tasks."client:vrt"]
 description = "Storybook の全ストーリーを撮り、コミットした基準の画像と比べる（-- -u で基準を撮り直す。Linux だけ）"

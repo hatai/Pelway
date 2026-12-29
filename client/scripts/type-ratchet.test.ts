@@ -581,6 +581,24 @@ esac
   });
 });
 
+describe("import.meta.main の無い処理系", () => {
+  test("直接動かすと検査をせずに成功で終わらず、原因を示して失敗する", () => {
+    const paths = tempProject();
+    try {
+      const script = join(paths.project, "type-ratchet.ts");
+      // import.meta.main を持たない処理系を、本体の先頭で消して再現する（import は巻き上げられるので先頭に足せる）。
+      const source = readFileSync(join(import.meta.dirname, "type-ratchet.ts"), "utf8");
+      writeFileSync(script, `delete (import.meta as { main?: boolean }).main;\n${source}`);
+      const child = spawnSync("node", [script], { encoding: "utf8" });
+      expect(child.error).toBeUndefined();
+      expect(child.status).toBe(1);
+      expect(child.stderr).toContain("には import.meta.main が無い");
+    } finally {
+      rmSync(paths.root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("mise の依存構造", () => {
   test("client:type-ratchet が bootstrap と client:verify の間に入り、verify-static から回る", () => {
     const mise = readFileSync(join(import.meta.dirname, "..", "..", "mise.toml"), "utf8");

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use pelway_contract::approval::{
     ApprovalCard, ApproveError, ApproveRequest, CommentError, ConfirmOutcomeError,
     ConfirmOutcomeRequest, ConfirmedResult, CreateCardError, Decider, ReviseError, ReviseRequest,
-    ReviseSnapshotError, SaveCommentRequest, SendResult,
+    ReviseSnapshotError, SaveCommentRequest, SendResult, SendRouteKind,
 };
 use pelway_contract::handoff::{HandoffContext, HandoffError, HandoffRequest};
 use pelway_contract::ids::{IdempotencyKey, WorkspaceId};
@@ -139,7 +139,7 @@ fn reserve(ledger: &mut ApprovalLedger, req: &ApproveRequest) -> SendTicket {
 
 fn start(ledger: &mut ApprovalLedger, req: &ApproveRequest) -> Result<StartedSend, ApproveError> {
     let ticket = reserve(ledger, req);
-    ledger.start_send(ticket, "op-1".into(), 100)
+    ledger.start_send(ticket, "op-1".into(), SendRouteKind::Live, 100)
 }
 
 fn comment(ledger: &mut ApprovalLedger) -> Result<String, CommentError> {
@@ -309,7 +309,7 @@ fn reservation_without_saved_start_goes_back_to_approval() {
             panic!("承認し直せる");
         };
         let _started = ledger
-            .start_send(ticket, "op-2".into(), 100)
+            .start_send(ticket, "op-2".into(), SendRouteKind::Live, 100)
             .expect("開始できる");
         assert_eq!(card(&ledger).send_attempts.len(), 1);
     }
@@ -332,7 +332,7 @@ fn start_is_refused_unless_it_is_saved() {
         // どちらも記録は 1 件になる。
         fake.fail_with(Fault::None);
         let ticket = reserve(&mut ledger, &req);
-        let retried = ledger.start_send(ticket, "op-2".into(), 100);
+        let retried = ledger.start_send(ticket, "op-2".into(), SendRouteKind::Live, 100);
         assert_eq!(retried.is_ok(), fault == Fault::Lost, "{fault:?}");
         assert_eq!(fake.saved().send_attempts.len(), 1);
     }

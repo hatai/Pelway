@@ -35,6 +35,7 @@ import type {
   ReviseRequest,
   SendAttempt,
   SendRoute,
+  SendRouteKind,
   SentContent,
   ServerStatus,
   StoredMessage,
@@ -769,9 +770,12 @@ function isSendRoute(value: unknown): value is SendRoute {
   return kind === "simulated" || ((kind === "loopback" || kind === "live") && isString(from));
 }
 
+const SEND_ROUTE_KINDS: readonly unknown[] = ["simulated", "loopback", "live"] satisfies SendRouteKind[];
+
 function isSendAttempt(value: unknown): value is SendAttempt {
-  const { operation_id, card_version_approved, result, confirmation } = fields(value);
+  const { operation_id, card_version_approved, route, result, confirmation } = fields(value);
   return (
+    (route === null || SEND_ROUTE_KINDS.includes(route)) &&
     isString(operation_id) &&
     Number.isSafeInteger(card_version_approved) &&
     (result === null || isSendResult(fields(result))) &&
