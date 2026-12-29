@@ -11,15 +11,21 @@ export interface FileLogOptions {
   maxBytes?: number;
   /** 書いている `main.log` を含む数。 */
   maxFiles?: number;
+  /** 伏せた後の行を、ファイルのほかにも出す先。 */
+  echo?: (line: string) => void;
 }
 
+/** ヘッダーの名前と値を同じ行に置く。伏せる処理は、名前から行の終わりまでを伏せるため。 */
+const SINGLE_LINE = { compact: true, breakLength: Number.POSITIVE_INFINITY };
+
 /** 秘密を伏せてから `main.log` に書く。古いものは `main.1.log`・`main.2.log`… と番号を送る。 */
-export function createFileLog({ dir, redactor, maxBytes = 1024 * 1024, maxFiles = 5 }: FileLogOptions): Log {
+export function createFileLog({ dir, redactor, maxBytes = 1024 * 1024, maxFiles = 5, echo }: FileLogOptions): Log {
   const file = (index: number) => join(dir, index === 0 ? "main.log" : `main.${index}.log`);
   return (level, message, detail) => {
-    const text = detail === undefined ? message : `${message} ${inspect(detail)}`;
+    const text = detail === undefined ? message : `${message} ${inspect(detail, SINGLE_LINE)}`;
     // 続きの行を字下げし、ログの中身が別の記録の行に見えないようにする。
     const line = `${new Date().toISOString()} [${level}] ${redactor.redact(text).replace(/\r?\n/g, "\n  ")}\n`;
+    echo?.(line.trimEnd());
     try {
       mkdirSync(dir, { recursive: true });
       const size = statSync(file(0), { throwIfNoEntry: false })?.size ?? 0;

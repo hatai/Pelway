@@ -3,7 +3,7 @@
 export const REDACTED = "[redacted]";
 
 /** 名前と値の間。JSON・JSON の中の JSON・ヘッダーの配列・`key=value` のどれでも合う。 */
-const NAME_END = String.raw`[\\"']{0,4}\s{0,4}[:=,]\s{0,4}`;
+const NAME_END = String.raw`[\\"']{0,4}\s{0,4}[:=,][\s[]{0,40}`;
 /** 値。順に、JSON の中の JSON の文字列、引用符の中（`\"` を含む）、閉じていない引用符の後ろ、引用符の無い 1 語。 */
 const VALUE = String.raw`\\"[^"\x00-\x1f]*"|"(?:\\.|[^"\\\x00-\x1f])*"|'(?:\\.|[^'\\\x00-\x1f])*'|["'][^\x00-\x1f]*|[^\s"',;&\\\x00-\x1f]+`;
 
@@ -19,6 +19,33 @@ const PATTERNS: readonly RegExp[] = [
   /(\/\/[^\s/:@]*:)([^\s/@]+)(?=@)/g,
 ];
 
+type Range = readonly [start: number, end: number];
+
+/**
+ * 伏せる範囲を、前から順に、重なりをまとめて返す。1 つずつ置き換えると、先に伏せた所で次の形が途切れて残りを
+ * 見逃すので、どれも元の文から探す。
+ */
+function secretRanges(text: string, secrets: Iterable<string>): Range[] {
+  const found: Range[] = [];
+  for (const secret of secrets) {
+    for (let at = text.indexOf(secret); at !== -1; at = text.indexOf(secret, at + 1)) {
+      found.push([at, at + secret.length]);
+    }
+  }
+  for (const pattern of PATTERNS) {
+    for (const match of text.matchAll(pattern)) {
+      found.push([match.index + (match[1]?.length ?? 0), match.index + match[0].length]);
+    }
+  }
+  const merged: Range[] = [];
+  for (const [start, end] of found.sort((a, b) => a[0] - b[0])) {
+    const last = merged.at(-1);
+    if (last !== undefined && start <= last[1]) merged[merged.length - 1] = [last[0], Math.max(last[1], end)];
+    else merged.push([start, end]);
+  }
+  return merged;
+}
+
 export interface Redactor {
   /** この後に伏せる値を足す。読み込んだトークンなどを、使う前に登録する。 */
   register(secret: string): void;
@@ -27,15 +54,19 @@ export interface Redactor {
 
 export function createRedactor(): Redactor {
   const secrets = new Set<string>();
-  const longestFirst = () => [...secrets].sort((a, b) => b.length - a.length);
   return {
     register(secret) {
       if (secret === "") return;
       for (const form of [secret, encodeURIComponent(secret), JSON.stringify(secret).slice(1, -1)]) secrets.add(form);
     },
     redact(text) {
-      const known = longestFirst().reduce((current, secret) => current.replaceAll(secret, REDACTED), text);
-      return PATTERNS.reduce((current, pattern) => current.replace(pattern, `$1${REDACTED}`), known);
+      let output = "";
+      let from = 0;
+      for (const [start, end] of secretRanges(text, secrets)) {
+        output += text.slice(from, start) + REDACTED;
+        from = end;
+      }
+      return output + text.slice(from);
     },
   };
 }

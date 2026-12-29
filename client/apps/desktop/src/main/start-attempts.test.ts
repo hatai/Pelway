@@ -33,13 +33,24 @@ test("起動できる前に 3 回続けて終わると復旧を求め、一度�
   expect(begin().needsRecovery).toBe(false);
 });
 
-test("画面を読めずに失敗した起動は、窓を閉じて終わっても失敗に数える", () => {
+test("画面を出せなかった起動は、窓を閉じて終わっても失敗に数え、異常終了とは知らせない", () => {
   for (let index = 0; index < 3; index++) {
     const start = begin();
+    expect(start).toMatchObject({ previousUnclean: false, needsRecovery: false });
     start.failed();
     start.exited();
   }
-  expect(begin().needsRecovery).toBe(true);
+  expect(begin()).toMatchObject({ previousUnclean: false, needsRecovery: true });
+});
+
+test("一度失敗しても、その後に画面を出せれば成功とし、成功した後の失敗は数えない", () => {
+  for (let index = 0; index < 3; index++) begin();
+  const start = begin();
+  start.failed();
+  start.succeeded();
+  start.failed();
+  start.exited();
+  expect(begin()).toMatchObject({ previousUnclean: false, needsRecovery: false });
 });
 
 test("起動が終わる前に利用者が閉じても失敗に数えず、それまでの失敗の数も消さない", () => {

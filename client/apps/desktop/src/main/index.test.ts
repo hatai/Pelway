@@ -1,6 +1,6 @@
 // main の入口（index.ts）が、画面に届く応答へ CSP を実際に付けることを確かめる。electron は偽物に差し替える。
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,6 +41,8 @@ const startRecord = join(userDataDir, "start-attempts.json");
 /** 復旧の窓で押すボタン。 */
 let recoveryAnswer: "recovery-retry" | "recovery-quit" = "recovery-retry";
 let canLoadPage = true;
+/** false なら、HTML は読めても、画面の初期化が前回の終わり方を聞くところまで進まない。 */
+let canRender = true;
 let isFirstInstance = true;
 
 const app = {
@@ -110,12 +112,20 @@ afterEach(() => {
     else process.env[name] = value;
   }
   canLoadPage = true;
+  canRender = true;
   isFirstInstance = true;
   rmSync(userDataDir, { recursive: true, force: true });
   mkdirSync(userDataDir);
 });
 
 let starts = 0;
+/** 画面が最後の起動で受け取った、前回の終わり方。 */
+let reported: unknown;
+const PAGE = "pelway://app/index.html";
+const previousExit = () =>
+  registered.ipc.get(PREVIOUS_EXIT_CHANNEL)!({
+    senderFrame: { url: app.isPackaged ? PAGE : "http://localhost:5173/" },
+  });
 
 /** 入口は読み込んだときに環境変数を読むので、起動ごとに別のモジュールとして読み直す。 */
 async function startMain(packaged: boolean): Promise<void> {
@@ -136,6 +146,7 @@ async function startMain(packaged: boolean): Promise<void> {
   await import(entry);
   processOn.mockRestore();
   await Bun.sleep(1);
+  if (canLoadPage && canRender && registered.loaded.length > 0) reported = previousExit();
 }
 
 const POLICY = "connect-src 'self' http://127.0.0.1:9999";
@@ -183,9 +194,6 @@ test("デバッグポートは開発版でだけ開き、配布版では起動�
   expect(registered.switches.has("remote-debugging-port")).toBe(false);
 });
 
-const PAGE = "pelway://app/index.html";
-const previousExit = () => registered.ipc.get(PREVIOUS_EXIT_CHANNEL)!({ senderFrame: { url: PAGE } });
-
 test("クラッシュダンプを外へ送らず、ログをユーザーデータのフォルダに書く", async () => {
   await startMain(true);
   expect(registered.crashReporter.at(-1)).toEqual({ uploadToServer: false });
@@ -194,16 +202,19 @@ test("クラッシュダンプを外へ送らず、ログをユーザーデー�
 
 test("前回きれいに終わらなかったときだけ、それを画面に渡す", async () => {
   await startMain(true);
-  expect(previousExit()).toEqual({ isUnclean: false });
+  expect(reported).toEqual({ isUnclean: false });
   await startMain(true);
-  expect(previousExit()).toEqual({ isUnclean: true });
+  expect(reported).toEqual({ isUnclean: true });
   registered.events.get("will-quit")!();
   await startMain(true);
-  expect(previousExit()).toEqual({ isUnclean: false });
+  expect(reported).toEqual({ isUnclean: false });
 });
 
-test("画面を読めない起動が 3 回続くと、画面より先に復旧の窓を出す", async () => {
-  canLoadPage = false;
+test.each([
+  ["HTML を読めない", () => (canLoadPage = false)],
+  ["HTML は読めても画面を初期化できない", () => (canRender = false)],
+])("%s起動が 3 回続くと、画面より先に復旧の窓を出す", async (_name, breakScreen) => {
+  breakScreen();
   for (let index = 0; index < 3; index++) {
     await startMain(true);
     expect(registered.dialogs).toEqual([]);
@@ -217,6 +228,7 @@ test("画面を読めない起動が 3 回続くと、画面より先に復旧�
 
   recoveryAnswer = "recovery-retry";
   canLoadPage = true;
+  canRender = true;
   await startMain(true);
   expect(registered.loaded).toEqual([PAGE]);
   expect(JSON.parse(readFileSync(startRecord, "utf8"))).toEqual({ phase: "running", failures: 0 });
@@ -227,7 +239,19 @@ test("同じユーザーデータで 2 つ目を開いても、1 つ目の記録
   writeFileSync(startRecord, first);
   isFirstInstance = false;
   await startMain(true);
-  expect(previousExit()).toEqual({ isUnclean: false });
+  expect(reported).toEqual({ isUnclean: false });
   registered.events.get("will-quit")!();
   expect(readFileSync(startRecord, "utf8")).toBe(first);
+});
+
+test("2 つ目は、上限を超えたログにも書き足すだけで、1 つ目のログを回さない", async () => {
+  const logs = join(userDataDir, "logs");
+  mkdirSync(logs);
+  writeFileSync(join(logs, "main.log"), "x".repeat(2 * 1024 * 1024));
+  isFirstInstance = false;
+  await startMain(true);
+  expect(readdirSync(logs)).toEqual(["main.log"]);
+  isFirstInstance = true;
+  await startMain(true);
+  expect(readdirSync(logs).sort()).toEqual(["main.1.log", "main.log"]);
 });
