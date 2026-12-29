@@ -69,6 +69,37 @@ describe("取得", () => {
     expect((await open()).getSnapshot().approvals.map((a) => a.card.card_id)).toEqual([CARD]);
   });
 
+  test("承認の後に開き直しても、誰として開いても、同じカードを出す", async () => {
+    server.addCard("card-msg-2", "まだ承認していない");
+    await (await open()).approve(CARD);
+    for (const actor of ["m-yamamoto", "m-tanaka", "m-sato"]) {
+      const cards = (await open(actor)).getSnapshot().approvals.map(({ card }) => [card.card_id, card.state]);
+      expect(cards).toEqual([
+        [CARD, "sent_awaiting_reply"],
+        ["card-msg-2", "awaiting_send_approval"],
+      ]);
+    }
+  });
+
+  test("カードの見え方は、表示ユーザーを切り替えた順番で変わらない", async () => {
+    server.addCard("card-msg-2", "まだ承認していない");
+    await (await open()).approve(CARD);
+    const shown: unknown[] = [];
+    for (const order of [
+      ["m-sato", "m-tanaka", "m-yamamoto"],
+      ["m-tanaka", "m-yamamoto", "m-sato"],
+    ]) {
+      const session = await open(order[0]);
+      for (const actor of order) {
+        session.switchActor(actor);
+        await session.refresh();
+        shown.push(session.getSnapshot().approvals);
+      }
+    }
+    expect(shown[0]).toHaveLength(2);
+    for (const approvals of shown) expect(approvals).toEqual(shown[0]);
+  });
+
   test("サーバーから無くなったカードは消す", async () => {
     const session = await open();
     server.cards.clear();
@@ -160,6 +191,61 @@ describe("承認", () => {
     expect(keys().size).toBe(1);
     expect(server.sends).toHaveLength(1);
     expect(view(session)).toMatchObject({ card: { state: "sent_awaiting_reply" }, problem: null });
+  });
+
+  test.each([
+    ["60 秒たった", 60_000],
+    ["時計が戻った", -1],
+  ])("届かなかった承認は、サーバーが戻る前に%sら自動で送らず、押し直すと同じキーで 1 回だけ送る", async (_, later) => {
+    const session = await open();
+    server.responder = () => Promise.reject(new Error("refused"));
+    await session.approve(CARD);
+    await expect(session.refresh()).rejects.toThrow();
+    server.responder = null;
+    now = later;
+    await session.refresh();
+    now += 10_000;
+    await session.refresh();
+    expect(approvals()).toHaveLength(1);
+    expect(server.sends).toEqual([]);
+    expect(view(session)).toMatchObject({ problem: "cannot_check", canAct: true, checking: false });
+    await session.approve(CARD);
+    await session.refresh();
+    expect(approvals()).toHaveLength(2);
+    expect(keys().size).toBe(1);
+    expect(server.sends).toHaveLength(1);
+    expect(view(session)).toMatchObject({ card: { state: "sent_awaiting_reply" }, problem: null });
+  });
+
+  test("届かなかった承認は、60 秒たつ前にサーバーが戻れば自動で送る", async () => {
+    const session = await open();
+    server.responder = () => Promise.reject(new Error("refused"));
+    await session.approve(CARD);
+    server.responder = null;
+    now = 59_999;
+    await session.refresh();
+    expect(server.sends).toHaveLength(1);
+  });
+
+  test("取り直しを待つ間に 60 秒たったら、最初の 1 回も送らない", async () => {
+    const session = await open();
+    const refreshing = session.refresh();
+    const approving = session.approve(CARD);
+    now = 60_000;
+    await Promise.all([refreshing, approving]);
+    expect(approvals()).toEqual([]);
+    expect(view(session)).toMatchObject({ problem: "cannot_check", canAct: true, checking: false });
+  });
+
+  test("60 秒たつ間に実は届いていた承認は、押し直さなくても送信済みと分かる", async () => {
+    const session = await open();
+    loseResponses();
+    await session.approve(CARD);
+    server.responder = null;
+    now = 60_000;
+    await session.refresh();
+    expect(view(session)).toMatchObject({ card: { state: "sent_awaiting_reply" }, problem: null, checking: false });
+    expect(server.sends).toHaveLength(1);
   });
 
   test("送れない内容と断られたら、取り直しても知らせを残し、押せないままにする", async () => {

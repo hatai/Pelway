@@ -669,6 +669,14 @@ export function createFakePelwayServer(): FakePelwayServer {
     }
     const approval = /^\/v1\/approvals\/([^/]+)(?:\/(revise|approve|outcome))?$/.exec(request.path);
     if (approval !== null) return serveApproval(request, decodeURIComponent(approval[1] ?? ""), approval[2]);
+    const listed = /^\/v1\/channels\/([^/]+)\/approvals$/.exec(request.path);
+    if (listed !== null) {
+      if (request.method !== "GET") return methodNotAllowed();
+      if (actorOf(request) === undefined) return badRequest();
+      const channelId = decodeURIComponent(listed[1] ?? "");
+      const inChannel = [...cards.values()].filter((card) => card.channel_id === channelId);
+      return json(200, inChannel.map((card) => card.card_id).sort());
+    }
     if (isChannelPath(request.path)) {
       if (request.method !== "GET") return methodNotAllowed();
       if (actorOf(request) === undefined) return badRequest();

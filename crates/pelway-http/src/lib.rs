@@ -22,6 +22,9 @@
 //!   （判断待ち一覧）。一覧用のデータは保存せず、台帳
 //!   （[`pelway_contract::ledger::ApprovalLedger`]）の承認カードを検索して
 //!   その場で組み立てる。
+//! - チャンネルの承認カードの ID の一覧
+//!   （[`CHANNEL_APPROVALS_PATH`](pelway_contract::approval::CHANNEL_APPROVALS_PATH)。`GET`、
+//!   actor はクエリで必須）。判断待ち一覧と違い、見る人とカードの状態では絞らない。
 //! - #328 で加えた **A/B 決定（判断待ち）の経路**（送信承認 API とは別。
 //!   経路は契約のテンプレート定数 `pelway_contract::decision::DECISIONS_PATH` /
 //!   `DECIDE_PATH` と照合）:
@@ -1587,6 +1590,18 @@ fn route_inner(
         };
         return (resp, log::Route::Messages);
     }
+    if let Some(params) = match_path(pelway_contract::approval::CHANNEL_APPROVALS_PATH, &segments) {
+        logger.emit(log::Event::RequestReceived {
+            route: log::Route::ChannelApprovals,
+            method,
+            card: None,
+        });
+        let resp = match req.method.as_str() {
+            "GET" => handle_list_channel_approvals(req, params[0], ledger, logger),
+            _ => HttpError::MethodNotAllowed.response(log::Code::MethodNotAllowed),
+        };
+        return (resp, log::Route::ChannelApprovals);
+    }
     if let Some(params) = match_path(pelway_contract::message::CHANNEL_ATTACHMENT_PATH, &segments) {
         logger.emit(log::Event::RequestReceived {
             route: log::Route::Attachment,
@@ -2394,6 +2409,28 @@ fn handle_list_use_policies(
         actor: actor_pid,
     });
     Response::json(200, &policies)
+}
+
+/// チャンネルの承認カードの ID の一覧（#1623）。`actor` は記録用で、カードの読み取り
+/// （[`handle_get_card`]）と同じく閲覧の可否は検査しない。
+fn handle_list_channel_approvals(
+    req: &Request,
+    channel: &str,
+    ledger: &SharedLedger,
+    logger: &log::Logger,
+) -> Response {
+    let Some(actor) = query_param_decoded(&req.path, "actor").filter(|a| !a.is_empty()) else {
+        return bad_request();
+    };
+    let Ok(ledger) = ledger.lock() else {
+        return internal_error();
+    };
+    let ids = ledger.channel_card_ids(&ChannelId::from(channel));
+    logger.emit(log::Event::ChannelApprovalsListed {
+        channel: logger.id(channel),
+        actor: logger.id(&actor),
+    });
+    Response::json(200, &ids)
 }
 
 /// 判断待ち一覧の読み取り（#88 の仮の経路 `GET /v1/workspaces/{id}/inbox`）。

@@ -181,6 +181,8 @@ pub enum Route {
     UsePolicies,
     /// 判断待ち一覧の読み取り（#88 の仮の経路。workspace ごと・actor はクエリ）。
     Inbox,
+    /// チャンネルの承認カードの一覧（#1623。channel 経路）。
+    ChannelApprovals,
     /// A/B 決定の判断待ちの作成・一覧（#328。workspace 経路）。
     Decisions,
     /// A/B 決定の確定（#328。判断待ちの経路）。
@@ -445,6 +447,11 @@ pub enum Event {
     /// 判断待ち一覧を読み取った（#88。件数も項目も出さない）。
     InboxListed {
         workspace: Pseudonym,
+        actor: Pseudonym,
+    },
+    /// チャンネルの承認カードの一覧を読み取った（#1623。件数もカードの ID も出さない）。
+    ChannelApprovalsListed {
+        channel: Pseudonym,
         actor: Pseudonym,
     },
     /// A/B 決定の判断待ちを作った（#328。workspace・判断待ち・決定者は仮名化。

@@ -45,6 +45,7 @@ import {
   approvePath,
   assigneePath,
   cardPath,
+  channelApprovalsPath,
   decidePath,
   decisionsPath,
   err,
@@ -71,7 +72,7 @@ export interface LiveSnapshot {
   readonly channel: Channel | null;
   /** 表示中のチャンネルのメッセージ（seq の昇順）。切断中は最後に取れた分を残す。最初の取得では channel より後に入る。 */
   readonly messages: readonly StoredMessage[];
-  /** 表示中のチャンネルの、メールの承認カード（見つけた順）。 */
+  /** 表示中のチャンネルの、メールの承認カード。表示ユーザーと、カードの状態では絞らない。 */
   readonly approvals: readonly ApprovalView[];
   /** 一度でも送信を始めた承認カードの、引き継ぎ欄。 */
   readonly handovers: readonly HandoverView[];
@@ -121,7 +122,7 @@ export interface LiveSessionOptions {
   actorId: string;
   fetch: FetchLike;
   requestTimeoutMs?: number;
-  /** 承認の結果を確かめ直す間隔を測る時計。試験で差し替える。 */
+  /** 承認を押してからの時間を測る時計。試験で差し替える。 */
   nowMs?: () => number;
 }
 
@@ -150,7 +151,8 @@ export class LiveSession {
     this.#options = options;
     this.#desk = new ApprovalDesk(
       { freshKey: () => crypto.randomUUID() },
-      { nowMs: options.nowMs ?? (() => performance.now()) },
+      // performance.now() は PC のスリープ中に進まないことがあり、長く眠った後に古い承認を送ってしまう。
+      { nowMs: options.nowMs ?? (() => Date.now()) },
     );
     this.#snapshot = {
       connection: "connecting",
@@ -217,7 +219,7 @@ export class LiveSession {
 
   /**
    * 見せている版を承認する。送るのは押した時点の版で、結果は `approvals` に出る。
-   * 承認されたか分からないときは、取り直しのたびに同じ冪等キーで確かめ直す。
+   * 承認されたか分からないときは、取り直しのたびに同じ冪等キーで確かめ直す。押してから時間がたったら、もう一度押すのを待つ。
    */
   async approve(cardId: CardId): Promise<void> {
     const { actorId } = this.#snapshot;
@@ -349,6 +351,10 @@ export class LiveSession {
   }
 
   async #sendApprove(request: ApproveRequest, operatorId: string): Promise<void> {
+    if (this.#desk.giveUpIfExpired(request)) {
+      this.#publishApprovals();
+      return;
+    }
     const reply = await this.#operate(
       approvePath(encodeURIComponent(request.card_id)),
       operatorId,
@@ -440,15 +446,14 @@ export class LiveSession {
     }
     // カードは下書きの投稿より先に、判断待ちは案の投稿より後に作られる。一覧を先に取ると、どちらの投稿も発言に入っている。
     const inbox = parseInbox(await this.#get(`/v1/workspaces/${workspace}/inbox`, viewerId));
+    const ids = parseArray(
+      await this.#get(channelApprovalsPath(encodeURIComponent(channel.channel_id)), viewerId),
+      parseCardId,
+    );
     const waiting = parseArray(await this.#get(decisionsPath(workspace), viewerId), parseDecision);
     const messages = await this.#loadMessages(channel.channel_id, viewerId);
-    // 送信の後のカードは承認者の判断待ちから外れるので、一度見つけたカードは取り続ける。
-    const listed = [...inbox.needs_my_decision, ...inbox.my_requests].filter(
-      (item) => item.channel_id === channel.channel_id && item.action_kind === "customer_send",
-    );
-    const ids = [...new Set([...this.#desk.ids(), ...listed.map((item) => item.card_id)])];
     const cards = await Promise.all(ids.map((id) => this.#loadCard(id, viewerId)));
-    const shown = cards.filter((card) => card?.channel_id === channel.channel_id) as ApprovalCardDetail[];
+    const shown = cards.filter((card) => card?.payload.action_kind === "customer_send") as ApprovalCardDetail[];
     const started = shown.filter((card) => isSendSide(card.state) || card.send_attempts.length > 0);
     const loaded = await Promise.all(started.map((card) => this.#loadHandover(card.card_id, viewerId)));
     const handovers = loaded.filter((handover) => handover !== null);
@@ -567,6 +572,11 @@ function parseJson(text: string): unknown {
 function parseArray<T>(value: unknown, parse: (item: unknown) => T): T[] {
   if (!Array.isArray(value)) throw new LiveError("response");
   return value.map(parse);
+}
+
+function parseCardId(value: unknown): CardId {
+  if (!isString(value)) throw new LiveError("response");
+  return value;
 }
 
 function parseMember(value: unknown): ChannelMember {
