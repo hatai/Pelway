@@ -69,7 +69,7 @@ type Phase =
 
 const RECHECK_DELAYS_MS = [1000, 2000, 4000] as const;
 /** 承認を押してから、もう一度押さなくても送ってよい時間。 */
-export const APPROVE_WINDOW_MS = 60_000;
+const APPROVE_WINDOW_MS = 60_000;
 
 export class ApprovalMachine {
   private cardView: CardView;
