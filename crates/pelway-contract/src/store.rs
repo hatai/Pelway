@@ -663,45 +663,63 @@ fn validate_scope(column: &'static str, value: &str) -> Result<(), StoreError> {
 ///
 /// URL とメールアドレスを貼っただけでは宛先にしない。そのため、URL の中の `@` と、直前が
 /// メールアドレスに使う文字の `@` は読まない。`youtube.com/@名前` や `https://example.com/資料/@名前`
-/// のように [`url_len`] の範囲に入らない URL のために、ホスト名か URL から区切りなしで続く `/` の
-/// 直後の `@` も読まない。`@田中/@佐藤` のように並べた宛先は読む。日本語は前の語と空白で区切らない
-/// ので、かな・漢字の直後の `@` は読む。
+/// のように [`url_len`] の範囲に入らない URL のために、[`UrlPath`] が続く間の `/` の直後の `@` も
+/// 読まない。`@田中/@佐藤` のように並べた宛先は読む。日本語は前の語と空白で区切らないので、
+/// かな・漢字の直後の `@` は読む。
 ///
 /// 画面の印（`client/packages/core/src/message-content.ts`）と、入力欄の候補
 /// （`client/packages/ui/src/features/conversation/mention.ts`）も、この規則に合わせる。
 fn mention_tokens(body: &str) -> Vec<&str> {
     let mut tokens = Vec::new();
     let mut previous = None;
-    let mut in_path = false;
+    let mut path = None;
     let mut rest = body;
     while let Some(c) = rest.chars().next() {
         let url = url_len(rest);
         if url > 0 {
             previous = rest[..url].chars().next_back();
-            in_path = true;
+            path = Some(UrlPath::AfterUrl);
             rest = &rest[url..];
             continue;
         }
         let after = &rest[c.len_utf8()..];
-        if c.is_whitespace() || matches!(c, '、' | '。') {
-            in_path = false;
-        } else if c == '/' {
-            in_path = in_path || ends_with_host(&body[..body.len() - rest.len()]);
+        let is_at = matches!(c, '@' | '＠');
+        let continues = match path {
+            Some(UrlPath::AfterUrl) => is_url_char(c) || c.is_alphanumeric() || is_at,
+            Some(UrlPath::AfterHost) => is_url_char(c) || is_at,
+            None => false,
+        };
+        if !continues {
+            path = None;
+        }
+        if path.is_none() && c == '/' && ends_with_host(&body[..body.len() - rest.len()]) {
+            path = Some(UrlPath::AfterHost);
         }
         let in_address =
-            previous.is_some_and(is_mail_local_char) || (in_path && previous == Some('/'));
-        if matches!(c, '@' | '＠') && !in_address {
+            previous.is_some_and(is_mail_local_char) || (path.is_some() && previous == Some('/'));
+        if is_at && !in_address {
             let end = after
                 .find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
                 .unwrap_or(after.len());
             if end > 0 {
                 tokens.push(&after[..end]);
+                path = None;
             }
         }
         previous = Some(c);
         rest = after;
     }
     tokens
+}
+
+/// URL の続きとみなす範囲。宛先を 1 つ読むか、URL に使わない文字（空白、括弧、全角の記号）が来ると終わる。
+#[derive(Clone, Copy)]
+enum UrlPath {
+    /// [`url_len`] の範囲の後。日本語のパスが続きうる。
+    AfterUrl,
+    /// `youtube.com/` のように scheme の無いホスト名の後。`Next.js/React` のような語もここに入るので、
+    /// 日本語が来たら終える。
+    AfterHost,
 }
 
 /// `text` の先頭から始まる URL の長さ。URL で始まらなければ 0。範囲は ADR 0020「リンク」の
@@ -733,7 +751,7 @@ fn url_len(text: &str) -> usize {
             ')' => &mut parens,
             ']' => &mut brackets,
             '*' | '~' if text[at + 1..].starts_with('@') => return at,
-            _ if c.is_ascii_alphanumeric() || "-._~:/?#@!$&'*+,;=%".contains(c) => continue,
+            _ if is_url_char(c) => continue,
             _ => return at,
         };
         match open.checked_sub(1) {
@@ -742,6 +760,10 @@ fn url_len(text: &str) -> usize {
         }
     }
     text.len()
+}
+
+fn is_url_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || "-._~:/?#@!$&'*+,;=%".contains(c)
 }
 
 /// `text` が `example.com` か `example.com:8080` の形で終わるか。
@@ -2259,7 +2281,8 @@ mod tests {
             "Https://example.com/@ハル",
             "https://example.com/資料/@ハル",
             "https://localhost/資料/@ハル",
-            "example.com:8080/資料/@ハル",
+            "example.com:8080/a/@ハル",
+            "youtube.com/@m-sato/@ハル",
             "taro@m-sato.example",
             "taro.@m-sato",
             "taro_@m-sato",
@@ -2291,6 +2314,8 @@ mod tests {
             "v1.2/@ハル",
             "example.com/資料 田中/@ハル",
             "example.com/資料を確認。田中/@ハル",
+            "example.com/a（田中/@ハル）",
+            "Next.js/Reactの件で田中/@ハル",
         ] {
             assert_eq!(
                 mentioned(body),
@@ -2299,7 +2324,15 @@ mod tests {
             );
         }
         assert_eq!(mentioned("@ハル@m-sato"), [hal.clone(), sato.clone()]);
-        assert_eq!(mentioned("@ハル/@m-sato"), [hal, sato]);
+        for body in [
+            "@ハル/@m-sato",
+            "[資料](https://example.com/a)@ハル/@m-sato",
+            "**https://example.com/a**@ハル/@m-sato",
+            "https://example.com/aを確認して！@ハル/@m-sato",
+            "https://example.com/aを見て@ハル/@m-sato",
+        ] {
+            assert_eq!(mentioned(body), [hal.clone(), sato.clone()], "{body}");
+        }
     }
 
     // 受け入れ: 起動時に最小 seed（チャンネル・メンバー・過去の会話・根拠）が

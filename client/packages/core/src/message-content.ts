@@ -57,6 +57,8 @@ const URL_CHARACTER = /[\w\-.~:/?#[\]@!$&'()*+,;=%]/;
 const MENTION = /(?<![A-Za-z0-9._%+-])[@＠]([\p{Alphabetic}\p{N}_-]+)/uy;
 const HOST_END = /[A-Za-z0-9]\.[A-Za-z]{2,}(?::\d*)?$/;
 const MAX_HOST_END = 80;
+const AFTER_HOST = /[\w\-.~:/?#@＠!$&'*+,;=%]/;
+const AFTER_URL = /[\w\-.~:/?#@＠!$&'*+,;=%\p{Alphabetic}\p{N}]/u;
 
 /** 本文を表示用の型に変える。`names` は、チャンネルの参加者の ID と表示名。 */
 export function messageContent(body: string, names: ReadonlySet<string>): readonly MessageBlock[] {
@@ -311,24 +313,26 @@ function urlRanges(text: string): { range: Range; end: number }[] {
 function mentionRanges(body: string, names: ReadonlySet<string>): Range[] {
   const ranges: Range[] = [];
   let at = 0;
-  let inPath = false;
+  // URL の続きに使える文字。続きでなければ null。範囲の決め方はサーバーの `UrlPath` に合わせる。
+  let path: RegExp | null = null;
   while (at < body.length) {
     if (/^https?:\/\//.test(body.slice(at, at + 8))) {
       const url = body.slice(at, urlEnd(body, at));
       // `**https://…**@名前` のように、`@` の直前にある強調の閉じで終える。
       const close = url.search(/[*~]@/);
       at += close < 0 ? url.length : close;
-      inPath = true;
+      path = AFTER_URL;
       continue;
     }
-    const character = body[at] ?? "";
-    if (/[\s、。]/.test(character)) inPath = false;
-    else if (character === "/") inPath ||= HOST_END.test(body.slice(Math.max(0, at - MAX_HOST_END), at));
+    const character = String.fromCodePoint(body.codePointAt(at) ?? 0);
+    if (path?.test(character) !== true) path = null;
+    if (character === "/" && HOST_END.test(body.slice(Math.max(0, at - MAX_HOST_END), at))) path ??= AFTER_HOST;
     MENTION.lastIndex = at;
-    const match = inPath && body[at - 1] === "/" ? null : MENTION.exec(body);
+    const match = path !== null && body[at - 1] === "/" ? null : MENTION.exec(body);
     if (match !== null && names.has(match[1] ?? "")) ranges.push([at, at + match[0].length]);
+    if (match !== null) path = null;
     // 名前の直後の URL も飛ばせるように、サーバーと同じく 1 文字ずつ進む。
-    at += 1;
+    at += character.length;
   }
   return ranges;
 }

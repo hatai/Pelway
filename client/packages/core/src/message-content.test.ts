@@ -146,6 +146,7 @@ test("参加者の ID か表示名と一致するメンションにだけ印を�
     "youtube.com/@ハル",
     "Https://example.com/@ハル",
     "https://example.com/資料/@ハル",
+    "https://example.com/𠮷野/@ハル",
     "a.example:80/@ハル",
   ]) {
     expect(mentions(convert(body))).toEqual([]);
@@ -155,6 +156,10 @@ test("参加者の ID か表示名と一致するメンションにだけ印を�
     "@だれか/@ハル",
     "v1.2/@ハル",
     "example.com/資料を確認。田中/@ハル",
+    "example.com/a（田中/@ハル）",
+    "Next.js/Reactの件で田中/@ハル",
+    "[資料](https://example.com/a)@だれか/@ハル",
+    "https://example.com/aを確認して！@だれか/@ハル",
   ]) {
     expect(mentions(convert(body))).toEqual(["@ハル"]);
   }
