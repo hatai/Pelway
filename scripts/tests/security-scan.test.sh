@@ -292,6 +292,10 @@ want_contains ledger-semgrep-stale "$REPLY_SUMMARY" '| 検出に無い | ` unsaf
 run_case ledger-semgrep-odd-path semgrep 1 '{"results":[{"check_id":"r.args","path":"x\n::error::FAKEPATH|.rs","start":{"line":1},"extra":{"severity":"INFO"}}],"errors":[]}' 0
 want_absent ledger-semgrep-odd-path "$REPLY_LOG" "FAKEPATH"
 want_contains ledger-semgrep-odd-path "$REPLY_SUMMARY" '` args x ::error::FAKEPATH\|.rs `'
+# 台帳の表の \| は、GFM と同じくパスの中の | として読む。
+write_ledger '| `args` | `src/a\|b.rs` | 理由 |' '| RUSTSEC-2026-0441 | pin-utils | #1 |'
+run_case ledger-semgrep-pipe-path semgrep 1 '{"results":[{"check_id":"r.args","path":"src/a|b.rs","start":{"line":1},"extra":{"severity":"INFO"}}],"errors":[]}' 0
+want_absent ledger-semgrep-pipe-path "$REPLY_LOG" "台帳"
 # osv-scanner は unmaintained の勧告だけを台帳と比べる。検出の無い台帳の行は知らせない。
 osv_new="${osv_unmaintained/RUSTSEC-2026-0441/RUSTSEC-2099-0002}"
 run_case ledger-osv-new osv-scanner 1 "$osv_new" 0

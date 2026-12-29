@@ -166,8 +166,8 @@ case "$tool" in
 esac
 
 # 報告のみの検出と台帳のずれ。台帳の表は見出しの行で探し、見つからなければ「読めない」と警告する
-# （ずれなしと取り違えないため）。osv-scanner では、検出の無い台帳の行は知らせない（Cargo.lock に
-# 無い間も残す勧告があるため）。
+# （ずれなしと取り違えないため）。セルの中の \| は、区切りではなく | として読む。
+# osv-scanner では、検出の無い台帳の行は知らせない（Cargo.lock に無い間も残す勧告があるため）。
 ledger_doc="docs/dev-environment.md"
 # shellcheck disable=SC2016 # jq の式をそのまま渡す
 case "$tool" in
@@ -196,7 +196,8 @@ if [[ -n "${ledger_header:-}" ]]; then
       [inputs]
       | first(after_line(. == "#### 報告のみの検出の台帳") | until_line(test("^#+ "))
           | after_line(startswith($header)) | .[1:] | until_line(startswith("|") | not)
-          | map(split("|")[1:$cols + 1] | map(gsub("^[ `]+|[ `]+$"; "")))) // null' \
+          | map(gsub("\\\\\\|"; "\u0000") | split("|")[1:$cols + 1]
+            | map(gsub("\u0000"; "|") | gsub("^[ `]+|[ `]+$"; "")))) // null' \
       "$ledger_doc" >"$ledger"
   fi
   if [[ "$(jq -r type "$ledger")" == null ]]; then
