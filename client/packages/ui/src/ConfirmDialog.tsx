@@ -62,10 +62,12 @@ export function ConfirmDialog({
       if (event.key !== "Escape" && event.key !== "Tab") return;
       event.preventDefault();
       if (event.key === "Escape") return onCancel();
-      const buttons = Array.from(dialogRef.current?.querySelectorAll("button") ?? []);
-      const current = buttons.findIndex((button) => button === document.activeElement);
-      const next = event.shiftKey ? (current <= 0 ? buttons.length : current) - 1 : (current + 1) % buttons.length;
-      buttons[next]?.focus();
+      const stops = Array.from(
+        dialogRef.current?.querySelectorAll<HTMLElement>(".pw-dialog-description, button") ?? [],
+      ).filter((stop) => stop.tagName === "BUTTON" || stop.scrollHeight > stop.clientHeight);
+      const current = stops.findIndex((stop) => stop === document.activeElement);
+      const next = event.shiftKey ? (current <= 0 ? stops.length : current) - 1 : (current + 1) % stops.length;
+      stops[next]?.focus();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
@@ -87,7 +89,8 @@ export function ConfirmDialog({
         {title}
       </h2>
       {description === undefined ? null : (
-        <div class="pw-dialog-description" id={descriptionId}>
+        // 収まらない説明は、Tab で入って矢印や PageDown で読む。
+        <div class="pw-dialog-description" id={descriptionId} role="group" aria-labelledby={titleId} tabindex={-1}>
           {description}
         </div>
       )}

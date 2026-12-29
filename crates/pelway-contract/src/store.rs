@@ -662,22 +662,35 @@ fn validate_scope(column: &'static str, value: &str) -> Result<(), StoreError> {
 /// なければその `@` はメンションではない。日本語入力で打たれる全角の `＠` も `@` と同じに読む。
 ///
 /// URL とメールアドレスを貼っただけでは宛先にしない。そのため、URL の中の `@` と、直前が
-/// メールアドレスに使う文字の `@` は読まない。直前の文字の規則は、入力欄の候補
-/// （`client/packages/ui/src/features/conversation/mention.ts`）と同じにする。日本語は前の語と
-/// 空白で区切らないので、かな・漢字の直後の `@` は読む。
+/// メールアドレスに使う文字の `@` は読まない。`youtube.com/@名前` や `https://example.com/資料/@名前`
+/// のように [`url_len`] の範囲に入らない URL のために、ホスト名か URL から区切りなしで続く `/` の
+/// 直後の `@` も読まない。`@田中/@佐藤` のように並べた宛先は読む。日本語は前の語と空白で区切らない
+/// ので、かな・漢字の直後の `@` は読む。
+///
+/// 画面の印（`client/packages/core/src/message-content.ts`）と、入力欄の候補
+/// （`client/packages/ui/src/features/conversation/mention.ts`）も、この規則に合わせる。
 fn mention_tokens(body: &str) -> Vec<&str> {
     let mut tokens = Vec::new();
     let mut previous = None;
+    let mut in_path = false;
     let mut rest = body;
     while let Some(c) = rest.chars().next() {
         let url = url_len(rest);
         if url > 0 {
             previous = rest[..url].chars().next_back();
+            in_path = true;
             rest = &rest[url..];
             continue;
         }
         let after = &rest[c.len_utf8()..];
-        if matches!(c, '@' | '＠') && !previous.is_some_and(is_mail_local_char) {
+        if c.is_whitespace() || matches!(c, '、' | '。') {
+            in_path = false;
+        } else if c == '/' {
+            in_path = in_path || ends_with_host(&body[..body.len() - rest.len()]);
+        }
+        let in_address =
+            previous.is_some_and(is_mail_local_char) || (in_path && previous == Some('/'));
+        if matches!(c, '@' | '＠') && !in_address {
             let end = after
                 .find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
                 .unwrap_or(after.len());
@@ -697,6 +710,8 @@ fn mention_tokens(body: &str) -> Vec<&str> {
 ///
 /// `[資料](https://…)@ハル` の宛先を読めるように、対になる開きの無い閉じ括弧で終える。末尾の
 /// 句読点は ADR と違って除かない。直後に `@` が続くと、URL の途中の文字と区別できないため。
+/// ただし `**https://…**@ハル` の宛先を読めるように、`@` の直前の `*` と `~` は強調の閉じとみなして
+/// 終える。
 fn url_len(text: &str) -> usize {
     if !["https://", "http://"]
         .iter()
@@ -717,6 +732,7 @@ fn url_len(text: &str) -> usize {
             }
             ')' => &mut parens,
             ']' => &mut brackets,
+            '*' | '~' if text[at + 1..].starts_with('@') => return at,
             _ if c.is_ascii_alphanumeric() || "-._~:/?#@!$&'*+,;=%".contains(c) => continue,
             _ => return at,
         };
@@ -726,6 +742,17 @@ fn url_len(text: &str) -> usize {
         }
     }
     text.len()
+}
+
+/// `text` が `example.com` か `example.com:8080` の形で終わるか。
+fn ends_with_host(text: &str) -> bool {
+    let without_port = text.trim_end_matches(|c: char| c.is_ascii_digit());
+    let host = without_port.strip_suffix(':').unwrap_or(text);
+    let name = host.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    host.len() - name.len() >= 2
+        && name
+            .strip_suffix('.')
+            .is_some_and(|name| name.ends_with(|c: char| c.is_ascii_alphanumeric()))
 }
 
 fn is_mail_local_char(c: char) -> bool {
@@ -2227,6 +2254,12 @@ mod tests {
             "https://example.com/@m-sato/@ハル",
             "https://example.com/a_(b)/@ハル",
             "https://example.com/?q[]=@m-sato",
+            "youtube.com/@ハル",
+            "動画はwww.example.com/@ハル",
+            "Https://example.com/@ハル",
+            "https://example.com/資料/@ハル",
+            "https://localhost/資料/@ハル",
+            "example.com:8080/資料/@ハル",
             "taro@m-sato.example",
             "taro.@m-sato",
             "taro_@m-sato",
@@ -2252,6 +2285,12 @@ mod tests {
             "(https://example.com/@m-sato)@ハル",
             "[https://example.com/a]@ハル",
             "taro@m-sato.example に送って @ハル",
+            "**https://example.com/a**@ハル",
+            "~~https://example.com/a~~@ハル",
+            "田中/@ハル",
+            "v1.2/@ハル",
+            "example.com/資料 田中/@ハル",
+            "example.com/資料を確認。田中/@ハル",
         ] {
             assert_eq!(
                 mentioned(body),
@@ -2259,7 +2298,8 @@ mod tests {
                 "宛先に入れる: {body}"
             );
         }
-        assert_eq!(mentioned("@ハル@m-sato"), [hal, sato]);
+        assert_eq!(mentioned("@ハル@m-sato"), [hal.clone(), sato.clone()]);
+        assert_eq!(mentioned("@ハル/@m-sato"), [hal, sato]);
     }
 
     // 受け入れ: 起動時に最小 seed（チャンネル・メンバー・過去の会話・根拠）が

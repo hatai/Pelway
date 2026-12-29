@@ -79,6 +79,11 @@ export const Blocks: Story<MessageBodyProps> = {
   },
 };
 
+/** 囲みの記号と同じ行に書いた文も、囲みの中に見せる。 */
+export const CodeWithInfo: Story<MessageBodyProps> = {
+  args: { content: [{ kind: "code", info: "js:app.js", text: 'const title = "納期のご相談";' }] },
+};
+
 /** 欄の幅より長い行のコードも、折り返して横にあふれない。 */
 export const LongCode: Story<MessageBodyProps> = {
   args: { content: [{ kind: "code", text: `curl https://example.com/${"a1b2/".repeat(60)} -o plan.pdf` }] },

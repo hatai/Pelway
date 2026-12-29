@@ -10,7 +10,7 @@
 
 ```mermaid
 flowchart LR
- subgraph CL["クライアント（Electron の土台は存在。画面・通信・E2E は未完成）"]
+ subgraph CL["クライアント（Electron）"]
   GUI["Electron<br/>main / preload / renderer"]
   WEB["Web UI<br/>TS＋Octane/DOM（Electron とブラウザで共有）"]
   CORE["共通核 TypeScript packages/core"]

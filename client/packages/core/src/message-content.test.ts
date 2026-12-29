@@ -142,6 +142,22 @@ test("参加者の ID か表示名と一致するメンションにだけ印を�
   expect(mentions(convert("taro@ハル `@ハル` [@ハル](https://example.com) https://example.com/@ハル"))).toEqual([]);
   expect(mentions(convert("@だれかhttp://example.com/@alice"))).toEqual([]);
   expect(mentions(convert("```\n@ハル\n```"))).toEqual([]);
+  for (const body of [
+    "youtube.com/@ハル",
+    "Https://example.com/@ハル",
+    "https://example.com/資料/@ハル",
+    "a.example:80/@ハル",
+  ]) {
+    expect(mentions(convert(body))).toEqual([]);
+  }
+  for (const body of [
+    "**https://example.com/a**@ハル",
+    "@だれか/@ハル",
+    "v1.2/@ハル",
+    "example.com/資料を確認。田中/@ハル",
+  ]) {
+    expect(mentions(convert(body))).toEqual(["@ハル"]);
+  }
   // サーバーは `\` の手前までを名前として読む。見える文字は `@alice_bot` でも、alice_bot には印を付けない。
   expect(mentions(convert("@alice\\_bot"))).toEqual(["@alice"]);
   expect(mentions(convert("\\@ハル @ハル"))).toEqual(["@ハル", "@ハル"]);
@@ -166,12 +182,14 @@ test("上限の手前と、記号だけの線は、ふつうに変換する", ()
   expect(inlines("-".repeat(40))).toEqual([text("-".repeat(40))]);
 });
 
-test("コードの囲みと同じ行に書いた文は、消さずに中身として出す", () => {
-  const code = (value: string) => [{ kind: "code", text: value }];
+test("コードの囲みと同じ行に書いた文は、中身と分けて残す", () => {
+  const code = (value: string, info?: string) => [
+    { kind: "code", text: value, ...(info === undefined ? {} : { info }) },
+  ];
   expect(convert("```ts\na\n```")).toEqual(code("a") as MessageBlock[]);
   expect(convert("```c++\na\n```")).toEqual(code("a") as MessageBlock[]);
-  expect(convert("```送金先は A です\na\n```")).toEqual(code("送金先は A です\na") as MessageBlock[]);
-  expect(convert("~~~ ts title=x\na\n~~~")).toEqual(code("ts title=x\na") as MessageBlock[]);
+  expect(convert("```送金先は A です\na\n```")).toEqual(code("a", "送金先は A です") as MessageBlock[]);
+  expect(convert("~~~ ts title=x\na\n~~~")).toEqual(code("a", "ts title=x") as MessageBlock[]);
   expect(convert("```至急\n```")).toEqual(code("至急") as MessageBlock[]);
 });
 

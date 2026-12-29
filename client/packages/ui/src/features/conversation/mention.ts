@@ -17,11 +17,15 @@ export interface MentionToken {
 // なる英数字と記号だけにする。日本語入力では全角の `＠` も打たれるので、候補は同じように出す。
 const TOKEN = String.raw`[\p{Alphabetic}\p{N}_-]`;
 const OPEN_TOKEN = new RegExp(String.raw`(?<![A-Za-z0-9._%+-])[@＠](${TOKEN}*)$`, "u");
+// ホスト名か URL から区切りなしで続く `/` の直後の `@` は、URL の一部とみなす。
+const URL_PATH = /(?:https?:\/\/|[A-Za-z0-9]\.[A-Za-z]{2,}(?::\d*)?\/)(?:[^\s、。]*\/)?$/;
 const WHOLE_TOKEN = new RegExp(`^${TOKEN}+$`, "u");
 
 export function findMentionToken(text: string, caret: number): MentionToken | null {
   const match = OPEN_TOKEN.exec(text.slice(0, caret));
-  return match === null ? null : { start: match.index, query: match[1] ?? "" };
+  return match === null || URL_PATH.test(text.slice(0, match.index))
+    ? null
+    : { start: match.index, query: match[1] ?? "" };
 }
 
 export function filterMembers(members: readonly MentionMember[], query: string): MentionMember[] {

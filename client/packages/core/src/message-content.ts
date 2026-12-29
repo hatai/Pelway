@@ -18,8 +18,10 @@ export type MessageInline =
 
 export type MessageBlock =
   | { readonly kind: "paragraph" | "heading"; readonly children: readonly MessageInline[] }
-  /** `text` は、書いたままの文字で出す範囲。 */
-  | { readonly kind: "code" | "text"; readonly text: string }
+  /** 書いたままの文字で出す範囲。 */
+  | { readonly kind: "text"; readonly text: string }
+  /** `info` は、囲みの記号と同じ行に書いた、言語名に見えない文。中身ではないので「コピー」に入れない。 */
+  | { readonly kind: "code"; readonly text: string; readonly info?: string }
   | { readonly kind: "quote"; readonly children: readonly MessageBlock[] }
   | {
       readonly kind: "list";
@@ -53,6 +55,8 @@ const URL_CHARACTER = /[\w\-.~:/?#[\]@!$&'()*+,;=%]/;
 
 // 宛先の切り出しは、サーバーの規則（`crates/pelway-contract/src/store.rs` の `mention_tokens`）に合わせる。
 const MENTION = /(?<![A-Za-z0-9._%+-])[@＠]([\p{Alphabetic}\p{N}_-]+)/uy;
+const HOST_END = /[A-Za-z0-9]\.[A-Za-z]{2,}(?::\d*)?$/;
+const MAX_HOST_END = 80;
 
 /** 本文を表示用の型に変える。`names` は、チャンネルの参加者の ID と表示名。 */
 export function messageContent(body: string, names: ReadonlySet<string>): readonly MessageBlock[] {
@@ -102,12 +106,13 @@ class Converter {
     return blockText(block).trim() === "" ? { kind: "text", text: this.#source(node) } : block;
   }
 
-  /** コードの囲みの中身。囲みの記号と同じ行に、言語名に見えない文を書いていたら、消さずに 1 行目として出す。 */
-  #codeText(node: Code): string {
+  /** コードの囲み。囲みの記号と同じ行に、言語名に見えない文を書いていたら、消さずに出す。 */
+  #code(node: Code): MessageBlock {
     const isLanguage = /^[\w#+.-]*$/.test(node.lang ?? "") && node.meta == null;
-    if (isLanguage) return node.value;
+    if (isLanguage) return { kind: "code", text: node.value };
     const [opening = ""] = this.#source(node).split(/[\r\n]/, 1);
-    return [opening.replace(/^(?:`+|~+)\s*/, ""), node.value].filter((line) => line !== "").join("\n");
+    const info = opening.replace(/^(?:`+|~+)\s*/, "");
+    return node.value === "" ? { kind: "code", text: info } : { kind: "code", text: node.value, info };
   }
 
   blocks(nodes: readonly Nodes[], depth: number): MessageBlock[] {
@@ -121,7 +126,7 @@ class Converter {
       case "heading":
         return this.#orSource(node, { kind: node.type, children: this.#inlines(node.children, depth + 1, false) });
       case "code":
-        return this.#orSource(node, { kind: "code", text: this.#codeText(node) });
+        return this.#orSource(node, this.#code(node));
       case "blockquote":
         return { kind: "quote", children: this.blocks(node.children, depth + 1) };
       case "list":
@@ -306,13 +311,21 @@ function urlRanges(text: string): { range: Range; end: number }[] {
 function mentionRanges(body: string, names: ReadonlySet<string>): Range[] {
   const ranges: Range[] = [];
   let at = 0;
+  let inPath = false;
   while (at < body.length) {
     if (/^https?:\/\//.test(body.slice(at, at + 8))) {
-      at = urlEnd(body, at);
+      const url = body.slice(at, urlEnd(body, at));
+      // `**https://…**@名前` のように、`@` の直前にある強調の閉じで終える。
+      const close = url.search(/[*~]@/);
+      at += close < 0 ? url.length : close;
+      inPath = true;
       continue;
     }
+    const character = body[at] ?? "";
+    if (/[\s、。]/.test(character)) inPath = false;
+    else if (character === "/") inPath ||= HOST_END.test(body.slice(Math.max(0, at - MAX_HOST_END), at));
     MENTION.lastIndex = at;
-    const match = MENTION.exec(body);
+    const match = inPath && body[at - 1] === "/" ? null : MENTION.exec(body);
     if (match !== null && names.has(match[1] ?? "")) ranges.push([at, at + match[0].length]);
     // 名前の直後の URL も飛ばせるように、サーバーと同じく 1 文字ずつ進む。
     at += 1;
