@@ -7,6 +7,7 @@ import type {
 import {
   COMMENT_MAX_CHARS,
   approvePath,
+  channelApprovalsPath,
   commentLen,
   commentsPath,
   isSendSide,
@@ -45,10 +46,11 @@ describe("contract types", () => {
     expect(String(reexportedCardId)).toBe("card-1");
   });
 
-  test("commentsPath と approvePath は置換記号を含む CardId でもそのまま挿入する", () => {
+  test("経路は、置換記号を含む ID でもそのまま挿入する", () => {
     for (const cardId of ["card-1", "card$&", "card$'tail", "card$`tail", "card$$end"]) {
       expect(commentsPath(cardId)).toBe(`/v1/approvals/${cardId}/comments`);
       expect(approvePath(cardId)).toBe(`/v1/approvals/${cardId}/approve`);
+      expect(channelApprovalsPath(cardId)).toBe(`/v1/channels/${cardId}/approvals`);
     }
   });
 

@@ -797,6 +797,19 @@ impl ApprovalLedger {
         )
     }
 
+    /// チャンネルにあるカードの ID（辞書順）。
+    #[must_use]
+    pub fn channel_card_ids(&self, channel_id: &ChannelId) -> Vec<CardId> {
+        let mut ids: Vec<CardId> = self
+            .cards
+            .values()
+            .filter(|card| &card.channel_id == channel_id)
+            .map(|card| card.card_id.clone())
+            .collect();
+        ids.sort();
+        ids
+    }
+
     /// カードの受け渡し記録（#89。古い順）。
     #[must_use]
     pub fn handoff_log(&self, card_id: &CardId) -> &[HandoffRecord] {

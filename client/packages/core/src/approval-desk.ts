@@ -76,10 +76,6 @@ export class ApprovalDesk {
     private readonly clock: Clock,
   ) {}
 
-  ids(): CardId[] {
-    return [...this.#entries.keys()];
-  }
-
   views(): ApprovalView[] {
     return [...this.#entries.values()].map((entry) => {
       const hasLatest = !isSame(entry.card, entry.latest);
@@ -144,6 +140,15 @@ export class ApprovalDesk {
       const effect = machine.poll();
       return effect?.type === "approve" ? [{ request: effect.request, operatorId: card.decider }] : [];
     });
+  }
+
+  /** 承認を送る直前に呼ぶ。押してから時間がたち過ぎていれば、もう一度押すのを待つ状態にして true を返す。 */
+  giveUpIfExpired(request: ApproveRequest): boolean {
+    const entry = this.#entries.get(request.card_id);
+    if (entry?.pendingKey !== request.idempotency_key || !entry.machine.giveUpIfExpired()) return false;
+    entry.pendingKey = null;
+    entry.problem = "cannot_check";
+    return true;
   }
 
   /** 応答が無いなど、承認されたか分からないときは `approval_in_progress` を渡す。 */

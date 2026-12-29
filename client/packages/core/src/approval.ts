@@ -60,14 +60,16 @@ export type Effect =
 
 type Phase =
   | { name: "idle" }
-  | { name: "awaiting_response"; key: IdempotencyKey; checks: number }
-  | { name: "recheck_scheduled"; key: IdempotencyKey; checks: number; runAtMs: number }
+  | { name: "awaiting_response"; key: IdempotencyKey; checks: number; pressedAtMs: number }
+  | { name: "recheck_scheduled"; key: IdempotencyKey; checks: number; pressedAtMs: number; runAtMs: number }
   | { name: "cannot_check"; key: IdempotencyKey }
   | { name: "needs_reload"; reason: ReloadReason }
   | { name: "client_bug"; reason: BugReason }
   | { name: "approved" };
 
 const RECHECK_DELAYS_MS = [1000, 2000, 4000] as const;
+/** 承認を押してから、もう一度押さなくても送ってよい時間。 */
+export const APPROVE_WINDOW_MS = 60_000;
 
 export class ApprovalMachine {
   private cardView: CardView;
@@ -109,21 +111,32 @@ export class ApprovalMachine {
     } else if (this.phase.name === "cannot_check") key = this.phase.key;
     else return null;
     const request = this.approveRequest(key);
-    this.phase = { name: "awaiting_response", key, checks: 0 };
+    this.phase = { name: "awaiting_response", key, checks: 0, pressedAtMs: this.clock.nowMs() };
     return { type: "approve", request };
   }
 
   poll(): Effect | null {
-    if (this.phase.name !== "recheck_scheduled" || this.clock.nowMs() < this.phase.runAtMs) return null;
-    const { key, checks } = this.phase;
+    if (this.phase.name !== "recheck_scheduled") return null;
+    const { key, checks, pressedAtMs, runAtMs } = this.phase;
+    if (this.clock.nowMs() < runAtMs && !this.isExpired(pressedAtMs)) return null;
     const request = this.approveRequest(key);
-    this.phase = { name: "awaiting_response", key, checks: checks + 1 };
+    this.phase = { name: "awaiting_response", key, checks: checks + 1, pressedAtMs };
     return { type: "approve", request };
+  }
+
+  /**
+   * 承認を送る直前に呼ぶ。押してから時間がたち過ぎていれば、送るのをやめて押し直しを待つ状態に移り、true を返す。
+   */
+  giveUpIfExpired(): boolean {
+    if (this.phase.name !== "awaiting_response") return false;
+    if (!this.isExpired(this.phase.pressedAtMs)) return false;
+    this.phase = { name: "cannot_check", key: this.phase.key };
+    return true;
   }
 
   onApproveResponse(result: Result<ApproveOutcome, ApproveError>): Effect | null {
     if (this.phase.name !== "awaiting_response") return null;
-    const { key, checks } = this.phase;
+    const { key, checks, pressedAtMs } = this.phase;
     if (result.ok) {
       this.cardView = { ...this.cardView, state: result.value.state };
       this.phase = { name: "approved" };
@@ -137,7 +150,7 @@ export class ApprovalMachine {
           this.phase = { name: "cannot_check", key };
           return { type: "notice", notice: { kind: "cannot_check_approval" } };
         }
-        this.phase = { name: "recheck_scheduled", key, checks, runAtMs: this.clock.nowMs() + delay };
+        this.phase = { name: "recheck_scheduled", key, checks, pressedAtMs, runAtMs: this.clock.nowMs() + delay };
         return null;
       }
       case "version_conflict":
@@ -205,6 +218,12 @@ export class ApprovalMachine {
   reload(card: CardView): void {
     this.cardView = { ...card };
     this.phase = { name: "idle" };
+  }
+
+  /** 時計が押した時刻より前に戻ったときは、たった時間が分からないので、過ぎたとみなす。 */
+  private isExpired(pressedAtMs: number): boolean {
+    const elapsed = this.clock.nowMs() - pressedAtMs;
+    return elapsed < 0 || elapsed >= APPROVE_WINDOW_MS;
   }
 
   private approveRequest(key: IdempotencyKey): ApproveRequest {

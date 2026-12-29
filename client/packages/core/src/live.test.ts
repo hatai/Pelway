@@ -5,6 +5,7 @@ import { LiveError, LiveSession, MESSAGE_PAGE_LIMIT, type LiveSessionOptions, ty
 
 const STATUS = "/v1/server/status";
 const CHANNELS = `/v1/workspaces/${DEMO_WORKSPACE_ID}/channels`;
+const APPROVALS = `/v1/channels/${DEMO_CHANNEL_ID}/approvals`;
 const INBOX = `/v1/workspaces/${DEMO_WORKSPACE_ID}/inbox`;
 const DECISIONS = `/v1/workspaces/${DEMO_WORKSPACE_ID}/decisions`;
 const EMPTY_INBOX = { needs_my_decision: [], my_requests: [] };
@@ -66,6 +67,7 @@ describe("取得", () => {
       ["GET", STATUS, null],
       ["GET", CHANNELS, "m-tanaka"],
       ["GET", INBOX, "m-tanaka"],
+      ["GET", APPROVALS, "m-tanaka"],
       ["GET", DECISIONS, "m-tanaka"],
       ["GET", MESSAGES, "m-tanaka"],
     ]);
@@ -117,14 +119,14 @@ describe("取得", () => {
     server.requests.length = 0;
     await session.refresh();
     expect(session.createPost("履歴を取った後")).not.toBeNull();
-    expect(server.requests.map((r) => r.path)).toEqual([STATUS, CHANNELS, INBOX, DECISIONS, MESSAGES]);
+    expect(server.requests.map((r) => r.path)).toEqual([STATUS, CHANNELS, INBOX, APPROVALS, DECISIONS, MESSAGES]);
   });
 
   test("最初の表示ユーザーがメンバーに居ないとき、替わりの人として 1 回だけ取る", async () => {
     const { server, session } = setup({ actorId: "m-unknown" });
     await session.refresh();
     expect(session.getSnapshot().actorId).toBe("m-tanaka");
-    expect(server.requests.map((r) => r.path)).toEqual([STATUS, CHANNELS, INBOX, DECISIONS, MESSAGES]);
+    expect(server.requests.map((r) => r.path)).toEqual([STATUS, CHANNELS, INBOX, APPROVALS, DECISIONS, MESSAGES]);
   });
 
   test("1 ページに収まらない履歴は、after_seq で続きを取る", async () => {
@@ -250,6 +252,7 @@ describe("表示ユーザー", () => {
         memberId,
         memberId,
         memberId,
+        memberId,
       ]);
     }
     expect(session.switchActor("m-hal")).toBe(false);
@@ -276,6 +279,7 @@ describe("表示ユーザー", () => {
     expect(server.requests.map((r) => r.query.get("actor"))).toEqual([
       null,
       "居ない 人",
+      "m-tanaka",
       "m-tanaka",
       "m-tanaka",
       "m-tanaka",

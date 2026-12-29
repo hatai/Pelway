@@ -137,6 +137,10 @@ pub const OUTCOME_PATH: &str = "/v1/approvals/{card_id}/outcome";
 /// カードを読む API のパス。
 pub const CARD_PATH: &str = "/v1/approvals/{card_id}";
 
+/// チャンネルにある承認カードの ID の一覧（`GET`。応答は `Vec<CardId>`）。判断待ち一覧
+/// （[`crate::inbox`]）と違い、見る人とカードの状態では絞らない。
+pub const CHANNEL_APPROVALS_PATH: &str = "/v1/channels/{channel_id}/approvals";
+
 /// [`COMMENTS_PATH`] の `{card_id}` を差し替えて、要求に使う実際の経路を作る。
 /// サーバー（`pelway-http`）の経路判定もテストもこの関数で経路を作り、
 /// 文字列リテラルで書き写さない（定数と経路の一致を構造的に保つ）。
@@ -161,6 +165,12 @@ pub fn revise_path(card_id: &CardId) -> String {
 #[must_use]
 pub fn outcome_path(card_id: &CardId) -> String {
     OUTCOME_PATH.replace("{card_id}", card_id.as_str())
+}
+
+/// [`CHANNEL_APPROVALS_PATH`] の `{channel_id}` を差し替えて、要求に使う実際の経路を作る。
+#[must_use]
+pub fn channel_approvals_path(channel_id: &ChannelId) -> String {
+    CHANNEL_APPROVALS_PATH.replace("{channel_id}", channel_id.as_str())
 }
 
 /// [`CARD_PATH`] の `{card_id}` を差し替えて、要求に使う実際の経路を作る。

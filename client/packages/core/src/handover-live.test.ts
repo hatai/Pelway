@@ -65,6 +65,15 @@ test("田中から佐藤へ 1 回だけ送り、取り直しても、待ち先�
   });
 });
 
+test("担当を引き継いだ人が開き直しても、カードと引き継ぎ欄が出て、次の人へ渡せる", async () => {
+  await (await open()).changeAssignee(CARD, "m-sato");
+  const session = await open("m-sato");
+  expect(session.getSnapshot().approvals.map(({ card }) => card.card_id)).toEqual([CARD]);
+  expect(view(session).handover.assignee).toBe("m-sato");
+  await session.changeAssignee(CARD, "m-yamamoto");
+  expect(view(session).handover.assignee).toBe("m-yamamoto");
+});
+
 test("今の担当でない人からは送らない", async () => {
   const session = await open("m-yamamoto");
   await session.changeAssignee(CARD, "m-sato");

@@ -6,7 +6,7 @@ use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::{Arc, Mutex};
 
-use pelway_contract::approval::Decider;
+use pelway_contract::approval::{Decider, channel_approvals_path};
 use pelway_contract::ids::{CardId, MemberId, WorkspaceId};
 use pelway_contract::ledger::{ApprovalLedger, NewCard};
 use pelway_contract::snapshot::ActionPayload;
@@ -233,4 +233,67 @@ fn empty_ledger_returns_empty_tabs() {
     assert_eq!(card_ids(&json, "needs_my_decision"), Vec::<String>::new());
     assert_eq!(card_ids(&json, "my_requests"), Vec::<String>::new());
     let _ = TaskState::Done; // 状態名の直列化はほかのテストで確認済み（未使用警告回避）。
+}
+
+fn channel_approvals(addr: SocketAddr, channel: &str, actor: &str) -> (u16, Value) {
+    let path = channel_approvals_path(&channel.into());
+    let (status, body) = http(addr, "GET", &format!("{path}?actor={actor}"));
+    (status, serde_json::from_str(&body).unwrap_or(Value::Null))
+}
+
+// チャンネルのカードの一覧は、見る人と状態によらず同じで、ほかのチャンネルのカードを含まない。
+#[test]
+fn channel_approvals_list_every_card_in_the_channel_for_any_viewer() {
+    let shared = ledger();
+    {
+        let mut ledger = shared.lock().expect("ledger lock");
+        ledger
+            .create_card(NewCard {
+                channel_id: "ch-synthetic-other".into(),
+                ..new_card("card-other-channel", ME, ME, None)
+            })
+            .expect("new card");
+        let card = ledger.card(&CardId::from("card-untouched")).expect("card");
+        let approve = pelway_contract::approval::ApproveRequest {
+            card_id: card.card_id.clone(),
+            card_version: card.card_version,
+            snapshot_hash: card.snapshot_hash.clone(),
+            send_route: pelway_contract::approval::SendRouteKind::Simulated,
+            idempotency_key: pelway_contract::ids::IdempotencyKey::new("test-key-http-inbox-0002")
+                .expect("valid key"),
+        };
+        let sent = ledger.approve(approve, &MemberId::from(OTHER));
+        assert_eq!(
+            sent.expect("approve").state,
+            TaskState::SentAwaitingReply,
+            "送信の済んだカードを一覧に含めて試す"
+        );
+    }
+    let addr = spawn_server(shared);
+    for actor in [ME, OTHER, "m-human-third"] {
+        let (status, ids) = channel_approvals(addr, "ch-synthetic-inbox", actor);
+        assert_eq!(status, 200);
+        assert_eq!(
+            ids,
+            serde_json::json!([
+                "card-approve-me",
+                "card-handoff-me",
+                "card-my-request",
+                "card-other-ws",
+                "card-untouched"
+            ]),
+            "{actor}"
+        );
+    }
+    let (status, ids) = channel_approvals(addr, "ch-absent", ME);
+    assert_eq!((status, ids), (200, serde_json::json!([])));
+}
+
+#[test]
+fn channel_approvals_require_actor_and_get_method() {
+    let addr = spawn_server(ledger());
+    let path = channel_approvals_path(&"ch-synthetic-inbox".into());
+    assert_eq!(http(addr, "GET", &path).0, 400);
+    assert_eq!(http(addr, "GET", &format!("{path}?actor=")).0, 400);
+    assert_eq!(http(addr, "POST", &format!("{path}?actor={ME}")).0, 405);
 }
