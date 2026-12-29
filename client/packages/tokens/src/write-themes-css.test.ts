@@ -13,7 +13,9 @@ function withCopiedPackage(run: (root: string, entry: string) => void): void {
     const src = join(root, "tokens", "src");
     mkdirSync(src, { recursive: true });
     copyFileSync(join(import.meta.dirname, "..", "package.json"), join(root, "tokens", "package.json"));
-    copyFileSync(join(import.meta.dirname, "generate.ts"), join(src, "generate.ts"));
+    for (const file of ["generate.ts", "write-css-from.ts"]) {
+      copyFileSync(join(import.meta.dirname, file), join(src, file));
+    }
     const entry = join(src, "write-themes-css.ts");
     const source = readFileSync(join(import.meta.dirname, "write-themes-css.ts"), "utf8");
     writeFileSync(entry, `delete (import.meta as { main?: boolean }).main;\n${source}`);
