@@ -1,9 +1,10 @@
 import { useInvokeState } from "@octanejs/electron";
 import { SERVER_CONFIG_CHANNEL, type FetchLike, type MemberKind, type ServerConfigReply } from "@pelway/contracts";
+import { messageContents } from "@pelway/core";
 import { initialLocale, message, type Locale } from "@pelway/i18n";
 import { ChannelView, type ChannelViewName, Toasts, useToasts } from "@pelway/ui";
 import { toUserError, userErrorMessage } from "@pelway/user-errors";
-import { useEffect, useRef, useState } from "octane";
+import { useEffect, useMemo, useRef, useState } from "octane";
 import { approvalItem } from "./approval-item";
 import { decideComposerKey } from "./composer-keys";
 import { countAiWaiting, decisionItem, todayMail } from "./decision-item";
@@ -36,6 +37,8 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
   }, [live.connection]);
   const [view, setView] = useState<ChannelViewName>("channel");
   const members = live.channel?.members ?? [];
+  const mentionable = JSON.stringify(members.flatMap(({ member_id, display_name }) => [member_id, display_name]));
+  const contentOf = useMemo(() => messageContents(new Set<string>(JSON.parse(mentionable))), [mentionable]);
   const nameOf = (id: string) => members.find((member) => member.member_id === id)?.display_name ?? id;
   const isAi = (kind: MemberKind) => kind !== "human";
   const { actorId, inbox } = live;
@@ -63,6 +66,7 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
           author: nameOf(author_id),
           isAi: isAi(member_kind),
           body,
+          content: contentOf(body),
           createdAt: created_at,
           threadRootId: thread_root,
         }))}

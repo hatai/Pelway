@@ -246,3 +246,11 @@ test("開いているスレッドのボタンをもう一度押すと閉じる",
   openThread();
   expect(pane()).toBeNull();
 });
+
+test("発言の本文を書式どおりに出し、参加者へのメンションに印を付ける", async () => {
+  server.addMessage("m-sato", "human", "**至急** @ハル @だれか");
+  await open();
+  const body = channel().getByText("至急").closest(".pw-message-body");
+  expect(body?.querySelector("strong")?.textContent).toBe("至急");
+  expect([...(body?.querySelectorAll(".pw-message-mention") ?? [])].map((mark) => mark.textContent)).toEqual(["@ハル"]);
+});

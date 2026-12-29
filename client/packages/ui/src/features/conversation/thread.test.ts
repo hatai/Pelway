@@ -7,6 +7,7 @@ const said = (id: string, threadRootId: string | null = null) => ({
   author: "田中",
   isAi: false,
   body: id,
+  content: [],
   createdAt: 0,
   threadRootId,
 });

@@ -1,5 +1,6 @@
 // electron-vite の設定（ADR 0014）。main・preload・画面（renderer）を別々に組み立てる。
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "electron-vite";
 import { octane } from "octane/compiler/vite";
 import { writeThemesCss } from "@pelway/tokens/write-themes-css";
@@ -35,6 +36,12 @@ export default defineConfig({
     // サーバーの CORS は割り当てたポートの Origin だけを許す。別のポートへ移ると、画面は出るのにつながらない。
     server: { port: devServerPort(process.env), strictPort: true },
     plugins: [octane()],
+    resolve: {
+      // 画面のビルドが選ぶ `browser` 条件の実装（index.dom.js）は innerHTML で文字参照を読むので、使わない実装に差し替える（ADR 0020）。
+      alias: {
+        "decode-named-character-reference": fileURLToPath(import.meta.resolve("decode-named-character-reference")),
+      },
+    },
     build: {
       rollupOptions: {
         input: {

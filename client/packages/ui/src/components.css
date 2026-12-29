@@ -484,8 +484,53 @@
 .pw-message-body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  unicode-bidi: isolate;
   font: var(--pw-type-body);
   letter-spacing: var(--pw-type-body-letter-spacing);
+}
+
+.pw-message-block {
+  margin: 0;
+}
+
+.pw-message-block + .pw-message-block {
+  margin-block-start: var(--pw-space-8);
+}
+
+.pw-message-list {
+  padding-inline-start: var(--pw-space-24);
+}
+
+.pw-message-list .pw-message-list {
+  margin: 0;
+}
+
+.pw-message-quote {
+  padding-inline-start: var(--pw-space-12);
+  border-inline-start: var(--pw-border-judge) solid var(--pw-border-form);
+  color: var(--pw-sub);
+}
+
+.pw-message-code {
+  font: var(--pw-type-mono-13);
+  letter-spacing: var(--pw-type-mono-13-letter-spacing);
+}
+
+.pw-message-pre {
+  padding: var(--pw-space-8) var(--pw-space-12);
+  white-space: pre-wrap;
+  background: var(--pw-bg);
+  border: var(--pw-border-hairline) solid var(--pw-line);
+  border-radius: var(--pw-radius-mini);
+}
+
+.pw-message-mention {
+  color: var(--pw-link);
+}
+
+.pw-message-host {
+  unicode-bidi: isolate;
+  color: var(--pw-sub);
 }
 
 .pw-avatar {

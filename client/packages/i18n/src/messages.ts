@@ -150,6 +150,7 @@ const ja = {
   "request-suggestion-extend": "{ $mention } 納期延長の案を2つ作って",
   "request-suggestion-reply": "{ $mention } 納期の相談への返し方を2案出して",
   "mention-candidates-label": "メンション候補",
+  "message-link-host": "（{$host}）",
   "ai-bot-label": "AI Bot",
 } as const;
 
@@ -311,6 +312,7 @@ const en = {
   "request-suggestion-extend": "{ $mention } Draft two options for extending the deadline",
   "request-suggestion-reply": "{ $mention } Suggest two ways to answer the deadline request",
   "mention-candidates-label": "Mention candidates",
+  "message-link-host": " ({$host})",
   "ai-bot-label": "AI Bot",
 } as const;
 
