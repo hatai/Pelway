@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateThemesCss, generateThemeVariables } from "./generate";
 import { writeThemesCss, writeThemesCssFrom } from "./write-themes-css";
+import { symlinkTest } from "../../../test/platform";
 
 type Obj = Record<string, unknown>;
 type VariableMap = Record<string, string>;
@@ -618,7 +619,7 @@ test("正本 JSON から出力先へ CSS を書く", () => {
   }
 });
 
-test("出力先が正本 JSON と同じ実ファイルなら書かずにエラーにする", () => {
+symlinkTest("出力先が正本 JSON と同じ実ファイルなら書かずにエラーにする", () => {
   const directory = mkdtempSync(join(tmpdir(), "pelway-tokens-protect-"));
   try {
     const sourcePath = join(import.meta.dir, "../../../../docs/design-system/tokens/pelway.tokens.json");

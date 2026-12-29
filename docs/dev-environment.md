@@ -29,7 +29,9 @@
 
 `mise trust` のあと `mise bootstrap` を1回実行すれば完了する。
 
-**Windows ネイティブ（PowerShell）で `mise run verify` を動かす場合の前提**: 検査のタスクは bash のスクリプト（`scripts/*.sh`）を呼ぶため、bash（Git for Windows の Git Bash など）が PATH に要る。テキストは `.gitattributes` の `eol=lf` で LF に固定される（CRLF のままだと bash と AEL が読めない）。checkout が symlink を作れない設定のとき、`.devin/skills/` の symlink は中身がリンク先のパスだけの通常ファイルになる。`mise.toml` の `mutants`・`mutants:diff`・`coverage` は cmd.exe 向けに書かれていないため、Windows では WSL か Linux で実行する。
+**Windows ネイティブ（PowerShell）で検査を動かす場合の前提**: 移行した個別の検査タスクは Bun（`bun scripts/*.ts`）と mise が入れたツールから起動し、bash を介さない（PowerShell の `bash` は WSL の bash.exe に解決され、Windows 側の mise のツールが見えないため）。`mise run verify` の差分実行を束ねる `scripts/verify-plan.ts` には、静的検査の起動に `bash -c` を使う経路が残っている。テキストは `.gitattributes` の `eol=lf` で LF に固定される（CRLF のままだと AEL と解析系のテストが読めない）。checkout が symlink を作れない設定のとき、`.devin/skills/` の symlink は中身がリンク先のパスだけの通常ファイルになる。Windows では次を対象外とし、WSL か Linux で回す: `verify-test`（`script-test`。bash のテスト一式）、`verify-lint` の `contract:typegen-check`・`contract:typegen`（bash の `scripts/contract-typegen*` を呼ぶ。移植は後続）。`mise.toml` の `mutants`・`mutants:diff`・`coverage` は cmd.exe 向けに書かれていないため、同じく WSL か Linux で実行する。
+
+**Windows の `client:verify`（bun test）**: 次の試験は、その環境で使える仕組みを使う前に確かめ、使えなければ飛ばす（判定は `client/test/platform.ts`）。飛ばすのは、symlink を作れない（開発者モードなし）・`flock`・`mkfifo`・POSIX の `sh`・プロセスの終了の扱いに頼る試験（どの試験かは `symlinkTest`・`flockTest`・`flockSymlinkTest`・`fifoTest`・`posixTest` の使用箇所で分かる）。製品の symlink の拒否（lstat）は Windows でも動くが、その試験は symlink を作れる環境でだけ動く。`mise run client:type-ratchet-update` と `mise run client:type-ratchet-add` は Windows では `flock` が無く書き込みを排他できないため、理由を出して止まる。基準値の更新と追加は WSL か Linux で実行する。
 
 `mise bootstrap` の実行内容と順序（mise の run order 仕様）:
 
@@ -237,7 +239,7 @@ CI で mbx を外すための環境変数（`MISE_RUST_MR_BOXINGTON`）は置か
 | ジョブ | 実行するもの | PR の verify との違い |
 |---|---|---|
 | `test` | `mise run verify-test`（cargo-nextest の通常テスト＋doctest＋script-test）を PostgreSQL ありで実行 | PR では `PELWAY_DATABASE_URL` 未設定のため飛ぶ DB 結合テスト（pelway-db の RLS、dev-queue-compare のキュー比較）が実際に走る |
-| `hk-all` | `mise exec -- hk check --all`（cargo を伴うステップを含む全ステップ） | PR の hk-check タスクは cargo を伴わない 3 ステップ（typos / trailing_whitespace / newlines）だけ |
+| `hk-all` | `mise exec -- hk check --all`（cargo を伴うステップを含む全ステップ） | PR の hk-check タスクは cargo を伴わない 2 ステップ（trailing_whitespace / newlines）だけ。typos は PR でも `typos-check` タスクで直接実行する |
 | `deps` | `mise run deny-check`（cargo-deny） | コードが変わらなくても新規 advisory で落ちうるため、main に対して毎晩確かめ直す |
 | `docs-v07` | `python3 docs/technical/v0.7/verification/verify.py` | PR では実行していない文書検証 |
 
@@ -278,7 +280,7 @@ CI で mbx を外すための環境変数（`MISE_RUST_MR_BOXINGTON`）は置か
   - cargo-deny は `deny.toml` の ignore と警告の扱いを持ち、必須チェックの一部である。
   - OSV-Scanner には `deny.toml` の ignore が効かない。cargo-deny で ignore した勧告のうち告知でないものは、`osv-scanner.toml` にも同じ理由で書く。
 - Semgrep の `yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag` は `--exclude-rule` で使わない。この規則は `uses:` がコミット SHA でないことを検出するが、このリポジトリは外部 action の mutable ref（タグ・ブランチ）を `.github/workflows/actions.lock`（`gh actions-lock` が生成）で固定する。
-- `mise run actions-lock-check`（`scripts/actions-lock-check.sh`。`verify-static` の一部で、CI の `static` ジョブで走る）は、arbitre の `actions-lock`・`unpinned-uses`・`yaml-syntax` を offline かつ `--no-ignores` で実行し、`--config-file /dev/null` で lint 設定を読まず、`--strict-exit` で警告も失敗にする。workflow の mutable ref が actions.lock に載っていること、同じ参照が `dependencies` に有効な固定コミットを持つこと、actions.lock に入っている workflow と workflow ファイルの対応が取れていること、workflow と actions.lock の YAML が読めることを確かめる。owner/repo の大文字・小文字は区別せず、ref とサブパスは区別する。inline ignore や lint 設定でこの検査は外せない。足りないとき・古いときの標準の修正は、`gh actions-lock` で lock を作り直して push する。`.github/workflows/` の変更を push するには、`gh` のトークンに `workflow` の権限が要る（無ければ `gh auth refresh -s workflow` で足す）。Pelway の運用では新しい workflow は依存の有無にかかわらず onboard する。依存の無い workflow の未登録だけではこの検査は失敗しないため、全 workflow onboard は検査ではなく運用で守る。
+- `mise run actions-lock-check`（`scripts/actions-lock-check.ts`。`verify-static` の一部で、CI の `static` ジョブで走る）は、arbitre の `actions-lock`・`unpinned-uses`・`yaml-syntax` を offline かつ `--no-ignores` で実行し、`--config-file` で lint 設定を読ませず（Linux は `/dev/null`、Windows は `NUL`）、`--strict-exit` で警告も失敗にする。workflow の mutable ref が actions.lock に載っていること、同じ参照が `dependencies` に有効な固定コミットを持つこと、actions.lock に入っている workflow と workflow ファイルの対応が取れていること、workflow と actions.lock の YAML が読めることを確かめる。owner/repo の大文字・小文字は区別せず、ref とサブパスは区別する。inline ignore や lint 設定でこの検査は外せない。足りないとき・古いときの標準の修正は、`gh actions-lock` で lock を作り直して push する。`.github/workflows/` の変更を push するには、`gh` のトークンに `workflow` の権限が要る（無ければ `gh auth refresh -s workflow` で足す）。Pelway の運用では新しい workflow は依存の有無にかかわらず onboard する。依存の無い workflow の未登録だけではこの検査は失敗しないため、全 workflow onboard は検査ではなく運用で守る。
 - `uses:` の形ごとの扱い: `owner/repo@<40 桁コミット SHA>` は immutable なので lock 無しで使える。`./path` の local action と local reusable workflow は同じリポジトリの同じコミットの中身なので対象外。外部 reusable workflow と `docker://` イメージは actions.lock に表現できないため、reusable workflow は完全なコミット SHA、docker イメージは `sha256` digest で直接固定する。
 - 除外（`.gitleaks.toml`・`.semgrepignore`・`osv-scanner.toml`）は、1 件ずつ理由を書いて足す。`.semgrepignore` を消すと、Semgrep は組み込みの既定の除外一覧（`tests/`・`test/`・`vendor/` など）に戻る。そのため、ファイルは中身が空でも残す。既存の検出を理由に、ルールの無効化や除外の範囲を広げない。
   - Gitleaks の除外は `.gitleaks.toml` の `[[allowlists]]` に書く（`[extend] useDefault = true` で組み込みの規則はそのまま使う）。1 つの allowlist は `condition = "AND"` にし、`targetRules`（規則）・`paths`（ダミー値を置いたファイル。`^…$` で 1 ファイルずつ）・`regexes`（既知のダミー値そのもの。`^…$` で値全体を書き、検出された値に当てる）のすべてに合うものだけを許す。行番号を使わないため、ファイルの行がずれても CI は落ちない。同じファイルの別の値は除外されない。値の形（桁数・文字種）だけの除外は書かない。
@@ -594,7 +596,7 @@ AI の下書きの宛先は、台本モードでは表示名、LLM では応答�
 ## 依存クレートの検査（cargo-deny）
 
 - ツールは `mise.toml` の `[tools]` で `aqua:EmbarkStudios/cargo-deny`（0.22.3）を固定する（`mise.lock` が URL と checksum で取得物を固定。crates.io の同名パッケージを `cargo install` するとソースビルドになるため、公式の事前ビルド済みバイナリを使う）。[0.22.3 のリリース](https://github.com/EmbarkStudios/cargo-deny/releases/tag/0.22.3)は Intel macOS（`x86_64-apple-darwin`）向けの事前ビルド済みバイナリを公開していないため、定義の `os` を Linux・Apple silicon Mac・Windows x64 に限定する（コンテナ構成で Intel Mac は対象外）。
-- 設定はリポジトリ直下の `deny.toml`（ゲート）と `deny-warn.toml`（unmaintained / unsound の警告表示）。実行は `mise run deny-check` で、`verify-static`（CI の `static` ジョブ）に含まれる。cargo をコンパイルに使わない（`cargo metadata` と `Cargo.lock` を読むだけ）。警告行への組み立て（advisory の ID の抜き出しを含む）は `scripts/deny-warn-extract.sh` が担い、`scripts/tests/deny-warn-extract.test.sh`（`script-test` 経由）が cargo-deny の実際の出力を写した固定サンプルで確かめる。
+- 設定はリポジトリ直下の `deny.toml`（ゲート）と `deny-warn.toml`（unmaintained / unsound の警告表示）。実行は `mise run deny-check` で、`verify-static`（CI の `static` ジョブ）に含まれる。cargo をコンパイルに使わない（`cargo metadata` と `Cargo.lock` を読むだけ）。警告行への組み立て（advisory の ID の抜き出しを含む）は `scripts/deny-warn-extract.ts` が担い、`scripts/tests/deny-warn-extract.test.sh`（`script-test` 経由）が cargo-deny の実際の出力を写した固定サンプルで確かめる。
 - 検査内容とポリシー（詳細は `deny.toml` のコメント）:
   - **advisories**: RustSec の脆弱性（vulnerability）が 1 件でもあれば失敗。yanked 版も失敗。unmaintained / unsound は検査を失敗させず、`deny-check` タスクの第2段（`deny-warn.toml` で all として検出し、結果を警告として表示して終了コード 0 で終える）で毎回警告に出す（0.22.3 の設定スキーマに警告レベルが無いための代替。既知の勧告は `ignore` の台帳 + フォロー Issue で管理）。
   - **licenses**: allow リストは現在の依存ツリーで実際に使われているライセンスだけ（棚卸し表: `docs/worklogs/issue-168.md`）。MPL-2.0 は hatai の判断で許可（#168。GPL 系は許可しない）。ワークスペース内クレート（license 宣言なし・`publish = false`）は `[licenses.private]` で対象外。

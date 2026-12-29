@@ -1,7 +1,8 @@
 #:schema https://raw.githubusercontent.com/crate-ci/typos/master/typos.schema.json
 # typos（スペルチェッカ）のリポジトリ共通設定。
 # typos は mise.toml でピンした typos を、hk.pkl の Builtins.typos ステップ
-# （pre-commit・hk check --all＝CI）から --force-exclude 付きで呼び出される形で使う。
+# （pre-commit・nightly の hk check --all）と mise の typos-check タスクから
+# --force-exclude 付きで呼び出される形で使う。
 # このファイルの除外はその経路すべて（素の typos 実行を含む）で効く。
 
 [files]
@@ -11,7 +12,12 @@
 # 手元で直すとハッシュ不一致になり、更新時に上書きされるため。
 # evals/agent-team/*/environment/ は凍結した外部応答の写し（GitHub のレビュー ID
 # PRR_kwDOVm0izM8… 等）。書き換えると凍結記録を壊すため検査対象外にする。
-extend-exclude = [".agents/skills", ".claude/skills", "evals/agent-team/*/environment/**"]
+# 凍結文書（docs/）・ブランド素材（assets/）・正本トークンの写し・eval の成果物は検査対象外
+# （hk.pkl の typos ステップも同じ理由で除外していた。除外の正本はここに置く）。
+extend-exclude = [
+  "/.agents/skills", "/.claude/skills", "/evals/agent-team/*/environment/**",
+  "/docs", "/assets", "/crates/pelway-client-ui/tokens", "/.eval-workspace",
+]
 
 [default.extend-words]
 # RTO は Recovery Time Objective（障害復旧時間目標）の業界略語。

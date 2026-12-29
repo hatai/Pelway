@@ -6,7 +6,7 @@ import { cpus } from "node:os";
 import { basename, dirname, join, relative, sep } from "node:path";
 
 type BoolKey =
-  | "hk_check" | "hk_validate" | "toolchain_check" | "fnox_check" | "pitchfork_check"
+  | "hk_check" | "typos_check" | "hk_validate" | "toolchain_check" | "fnox_check" | "pitchfork_check"
   | "deny_check" | "actions_lock_check" | "arbitre_check" | "shellcheck"
   | "client_verify" | "contract_typegen_check" | "rust_fmt" | "rust_all" | "script_tests_all"
   | "doc_links_check" | "media_dirs_check" | "ael_check";
@@ -19,7 +19,7 @@ type Workspace = { pkgs: Record<string, WsPkg>; dirToPkg: Record<string, string>
 
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const CHECK_KEYS: BoolKey[] = [
-  "hk_check", "hk_validate", "toolchain_check", "fnox_check", "pitchfork_check", "deny_check", "actions_lock_check",
+  "hk_check", "typos_check", "hk_validate", "toolchain_check", "fnox_check", "pitchfork_check", "deny_check", "actions_lock_check",
   "arbitre_check", "shellcheck", "client_verify", "contract_typegen_check", "rust_fmt", "rust_all", "script_tests_all",
   "doc_links_check", "media_dirs_check", "ael_check",
 ];
@@ -31,9 +31,9 @@ const EXACT_FLAGS: Record<string, BoolKey[]> = {
   "deny.toml": ["deny_check"], "deny-warn.toml": ["deny_check"], "GLOSSARY.md": ["client_verify"],
 };
 const SCRIPT_EXACT_FLAGS: Record<string, BoolKey[]> = {
-  "scripts/script-test.sh": ["script_tests_all"], "scripts/actions-lock-check.sh": ["actions_lock_check"], "scripts/deny-warn-extract.sh": ["deny_check"],
+  "scripts/script-test.sh": ["script_tests_all"], "scripts/actions-lock-check.ts": ["actions_lock_check"], "scripts/deny-warn-extract.ts": ["deny_check"],
   "scripts/crate-deps-check.ts": ["ael_check"], "scripts/ael-check.ts": ["ael_check"],
-  "scripts/pitchfork-check.ts": ["pitchfork_check"], "scripts/deny-check.sh": ["deny_check"], "scripts/toolchain-check.sh": ["toolchain_check"],
+  "scripts/pitchfork-check.ts": ["pitchfork_check"], "scripts/deny-check.ts": ["deny_check"], "scripts/toolchain-check.ts": ["toolchain_check"], "scripts/lib/tool-cmd.ts": ["deny_check", "toolchain_check", "actions_lock_check", "shellcheck"],
 };
 const KNOWN_ROOT_FILES = new Set([
   "AGENTS.md", "CLAUDE.md", "README.md", "agent-team.toml", "agent-team.local.toml.example", "renovate.json", "t3.json",
@@ -201,7 +201,7 @@ function buildPlan(root: string, baseArg: string | null, staged: boolean, forceA
   }
   const plan = newPlan("targeted", baseRef, changed), fullReasons: string[] = [], cratePaths: string[] = [], affected = new Set<string>();
   // どのファイルの移動や削除でもリンクは切れ、画像はどこにでも置けるので、差分の場所によらず確かめる。
-  plan.hk_check = plan.doc_links_check = plan.media_dirs_check = true;
+  plan.hk_check = plan.typos_check = plan.doc_links_check = plan.media_dirs_check = true;
   for (const p of changed) {
     if (ALWAYS_FULL.has(p)) fullReasons.push(`共通設定・検証本体が変更された: ${p}`);
     else if (p === "Cargo.toml" || p === "Cargo.lock" || p.startsWith(".cargo/") || p.startsWith(".config/")) plan.rust_all = plan.rust_fmt = plan.deny_check = plan.contract_typegen_check = true;
@@ -253,7 +253,7 @@ function formatDryRun(plan: Plan): string {
   if (plan.rust_all) checks.push("clippy(all)", "test(all)");
   else if (plan.rust_crates.length) checks.push(`clippy(${plan.rust_crates.join(",")})`, `nextest(${plan.rust_crates.join(",")})`);
   if (plan.contract_typegen_check) checks.push("contract:typegen-check");
-  for (const k of ["hk_check", "hk_validate", "toolchain_check", "fnox_check", "pitchfork_check", "deny_check", "actions_lock_check", "arbitre_check", "shellcheck", "doc_links_check", "media_dirs_check", "ael_check", "client_verify"] as BoolKey[]) if (plan[k]) checks.push(k.replaceAll("_", "-"));
+  for (const k of ["hk_check", "typos_check", "hk_validate", "toolchain_check", "fnox_check", "pitchfork_check", "deny_check", "actions_lock_check", "arbitre_check", "shellcheck", "doc_links_check", "media_dirs_check", "ael_check", "client_verify"] as BoolKey[]) if (plan[k]) checks.push(k.replaceAll("_", "-"));
   if (plan.script_tests_all) checks.push("script-test(all)");
   else if (plan.script_tests.length) checks.push(`script-test(${plan.script_tests.length})`);
   lines.push(`checks: ${checks.length ? checks.join(", ") : "none"}`);
@@ -294,7 +294,7 @@ function buildTargetedLanes(scriptDir: string, plan: Plan, scriptTestJobs: strin
     if (plan.rust_doc_crates.length) rust.push(["doctest", [...cargo, "test", "--doc", ...plan.rust_doc_crates.flatMap((c) => ["-p", c]), "--locked"]]);
   } else if (plan.contract_typegen_check) rust.push(["contract:typegen-check", ["mise", "run", "contract:typegen-check"]]);
   if (rust.length) lanes.rust = rust;
-  for (const k of ["hk_check", "hk_validate", "toolchain_check", "fnox_check", "pitchfork_check", "deny_check", "actions_lock_check", "shellcheck", "doc_links_check", "media_dirs_check", "ael_check"] as BoolKey[]) {
+  for (const k of ["hk_check", "typos_check", "hk_validate", "toolchain_check", "fnox_check", "pitchfork_check", "deny_check", "actions_lock_check", "shellcheck", "doc_links_check", "media_dirs_check", "ael_check"] as BoolKey[]) {
     if (plan[k]) { const t = k.replaceAll("_", "-"); stat.push([t, ["mise", "run", t]]); }
   }
   if (plan.arbitre_check) stat.push(["arbitre", Bun.which("arbitre") ? ["arbitre"] : ["mise", "exec", "--", "arbitre"]]);

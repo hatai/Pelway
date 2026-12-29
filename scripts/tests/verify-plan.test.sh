@@ -34,7 +34,8 @@ p_runbook="docs/agents""/grokbot-runbook.md"
 p_ensure="scripts/conductor-watch""-ensure.sh"
 p_watch="scripts/conductor""-watch.sh"
 check_js docs_only "$(plan_files --file "$p_doc")" \
-  'd.mode==="targeted" && d.hk_check && !d.rust_fmt && !d.rust_all && d.rust_crates.length===0 && !d.client_verify && d.script_tests.length===0'
+  'd.mode==="targeted" && d.hk_check && d.typos_check && !d.rust_fmt && !d.rust_all && d.rust_crates.length===0 && !d.client_verify && d.script_tests.length===0'
+check_js typos_toml "$(plan_files --file typos.toml)" 'd.mode==="targeted" && d.typos_check && d.hk_check'
 for p in "$p_doc" "$p_auth" "$p_ipc"; do
   check_js "doc_assets_always_$p" "$(plan_files --file "$p")" 'd.doc_links_check && d.media_dirs_check'
 done
@@ -61,6 +62,18 @@ for p in "$p_ensure" "$p_watch"; do
 done
 check_js workflow_verify "$(plan_files --file "$p_wf")" \
   'd.mode==="targeted" && d.actions_lock_check && d.arbitre_check && d.script_tests.includes("scripts/tests/verify-trigger.test.sh") && d.script_tests.includes("scripts/tests/actions-lock-check.test.sh")'
+check_js actions_lock_ts "$(plan_files --file scripts/actions-lock-check.ts)" \
+  'd.mode==="targeted" && d.actions_lock_check && d.shellcheck'
+check_js deny_check_ts "$(plan_files --file scripts/deny-check.ts)" \
+  'd.mode==="targeted" && d.deny_check && d.shellcheck'
+check_js deny_warn_ts "$(plan_files --file scripts/deny-warn-extract.ts)" \
+  'd.mode==="targeted" && d.deny_check && d.shellcheck'
+check_js toolchain_ts "$(plan_files --file scripts/toolchain-check.ts)" \
+  'd.mode==="targeted" && d.toolchain_check && d.shellcheck'
+check_js shellcheck_ts "$(plan_files --file scripts/shellcheck.ts)" \
+  'd.mode==="targeted" && d.shellcheck'
+check_js tool_cmd_ts "$(plan_files --file scripts/lib/tool-cmd.ts)" \
+  'd.mode==="targeted" && d.deny_check && d.toolchain_check && d.actions_lock_check && d.shellcheck'
 for p in mise.toml mise.lock scripts/verify-plan.ts unexpected.xyz; do
   check_js "full_$p" "$(plan_files --file "$p")" 'd.mode==="full"'
 done
@@ -173,7 +186,7 @@ run_out="$(PELWAY_SCRIPT_TEST_JOBS=abc "$BUN_BIN" "$PLANNER" --root "$REPO" --ru
 
 # 4b. --run と --dry-run/--json の併用: 実行せず計画だけを表示して exit 0（mise run verify -- --dry-run の形）
 dry_out="$("$BUN_BIN" "$PLANNER" --root "$REPO" --run --dry-run --file "$p_doc" 2>&1)"; rc=$?
-[[ $rc -eq 0 ]] && grep -q '^mode: targeted' <<<"$dry_out" || fail "run_dry_run rc=$rc: $dry_out"
+[[ $rc -eq 0 ]] && grep -q '^mode: targeted' <<<"$dry_out" && grep -q 'typos-check' <<<"$dry_out" || fail "run_dry_run rc=$rc: $dry_out"
 dry_all_out="$("$BUN_BIN" "$PLANNER" --root "$REPO" --run --all --dry-run --file "$p_doc" 2>&1)"; rc=$?
 [[ $rc -eq 0 ]] && grep -q '^mode: full' <<<"$dry_all_out" || fail "run_all_dry_run rc=$rc: $dry_all_out"
 json_out="$("$BUN_BIN" "$PLANNER" --root "$REPO" --run --json --file "$p_doc" 2>/dev/null)"; rc=$?
@@ -183,7 +196,7 @@ json_out="$("$BUN_BIN" "$PLANNER" --root "$REPO" --run --json --file "$p_doc" 2>
 TGT="$ROOT/mise-verify-targeted"
 mkdir -p "$TGT/scripts" "$TGT/docs/worklogs"
 cp "$PLANNER" "$TGT/scripts/verify-plan.ts"
-printf '/.hk-ran\n/.lint-ran\n/.links-ran\n/.media-ran\n/.ael-ran\n' >"$TGT/.gitignore"
+printf '/.hk-ran\n/.typos-ran\n/.lint-ran\n/.links-ran\n/.media-ran\n/.ael-ran\n' >"$TGT/.gitignore"
 cat >"$TGT/mise.toml" <<'EOS'
 [tasks.verify-lint]
 run = "touch .lint-ran"
@@ -193,6 +206,8 @@ run = "true"
 run = "true"
 [tasks.hk-check]
 run = "touch .hk-ran"
+[tasks.typos-check]
+run = "touch .typos-ran"
 [tasks.doc-links-check]
 run = "touch .links-ran"
 [tasks.media-dirs-check]
@@ -212,15 +227,15 @@ printf 'note\n' >"$TGT/docs/worklogs/note.md"
 [[ "$rc" == 0 && ! -e "$TGT/.hk-ran" && ! -e "$TGT/.lint-ran" ]] && grep -q '^mode: targeted' "$ROOT/tgt-dry.out" ||
   fail "targeted_dry_run: rc=$rc out=$(cat "$ROOT/tgt-dry.out")"
 (cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify >"$ROOT/tgt-run.out" 2>&1); rc=$?
-[[ "$rc" == 0 && -f "$TGT/.hk-ran" && -f "$TGT/.links-ran" && -f "$TGT/.media-ran" && ! -e "$TGT/.lint-ran" ]] ||
-  fail "targeted_run: rc=$rc hk=$(test -e "$TGT/.hk-ran" && echo y || echo n) lint=$(test -e "$TGT/.lint-ran" && echo y || echo n) out=$(cat "$ROOT/tgt-run.out")"
+[[ "$rc" == 0 && -f "$TGT/.hk-ran" && -f "$TGT/.typos-ran" && -f "$TGT/.links-ran" && -f "$TGT/.media-ran" && ! -e "$TGT/.lint-ran" ]] ||
+  fail "targeted_run: rc=$rc hk=$(test -e "$TGT/.hk-ran" && echo y || echo n) typos=$(test -e "$TGT/.typos-ran" && echo y || echo n) lint=$(test -e "$TGT/.lint-ran" && echo y || echo n) out=$(cat "$ROOT/tgt-run.out")"
 grep -q 'doc-claims' "$ROOT/tgt-run.out" && fail "doc_claims_note_without_claims: $(cat "$ROOT/tgt-run.out")"
 cp "$REPO/scripts/doc-claims" "$TGT/scripts/doc-claims"
 printf 'guide\n' >"$TGT/docs/guide.md"
 git -C "$TGT" add scripts/doc-claims && git -C "$TGT" commit -q -m tool && git -C "$TGT" update-ref refs/remotes/origin/main HEAD
 (cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify >"$ROOT/tgt-note.out" 2>&1); rc=$?
 [[ "$rc" == 0 ]] && grep -q '説明文が 1 件' "$ROOT/tgt-note.out" || fail "doc_claims_note: rc=$rc out=$(cat "$ROOT/tgt-note.out")"
-rm -f "$TGT/.hk-ran" "$TGT/.lint-ran"
+rm -f "$TGT/.hk-ran" "$TGT/.typos-ran" "$TGT/.lint-ran"
 (cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify -- --all >"$ROOT/tgt-all.out" 2>&1); rc=$?
 [[ "$rc" == 0 && -f "$TGT/.lint-ran" && -f "$TGT/.ael-ran" ]] || fail "targeted_all_override: rc=$rc out=$(cat "$ROOT/tgt-all.out")"
 

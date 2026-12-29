@@ -3,6 +3,7 @@ import { copyFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writ
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { checkCatalog, referencedKeys, runI18nCheck } from "./i18n-check";
+import { symlinkTest } from "../test/platform";
 
 const catalog = (ja: string, en: string): string =>
   `export const ja = {${ja}} as const;\nexport const en = {${en}} as const;\n`;
@@ -156,7 +157,7 @@ test("入口は画面・部品・エラーの包みの使用を合わせて調�
   });
 });
 
-test("カタログのコードを実行せずに調べる", () => {
+symlinkTest("カタログのコードを実行せずに調べる", () => {
   const all = `"ui": "u", "error": "e", "app": "a"`;
   const source = `${catalog(all, all)}export const messages = { ja, en };\nthrow new Error("実行された");\n`;
   const client = join(makeTree(""), "client");

@@ -30,8 +30,9 @@ mr-boxington = "v2.6.1"
 hk = "2.19.0"
 fnox = "v1.56.0"
 pitchfork = "2.41.0"
-# スペルチェッカ（typos）。git hook（hk.pkl の Builtins.typos ステップ）と
-# hk check --all（verify タスク・CI）で実行する。担当が公式リリースを確認の上でピン。
+# スペルチェッカ（typos）。git hook（hk.pkl の Builtins.typos ステップ）、
+# verify の typos-check タスク、nightly の hk check --all で実行する。
+# 担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/crate-ci/typos/releases/tag/v1.52.0
 typos = "1.53.0"
 # CI（GitHub Actions）の workflow 静的 lint。v3 で jactionlint から arbitre に改名された。
@@ -217,7 +218,7 @@ run = "cargo run --quiet -p pelway-dev-llm-transcript --locked --"
 
 [tasks.toolchain-check]
 description = "rust.components の全成分の名前の照合（rustup の導入済み一覧と）と、rustfmt・cargo-clippy・llvm-tools の実体の存在確認（欠けていれば失敗し、暗黙の自動ダウンロードには頼らない）"
-run = "bash scripts/toolchain-check.sh"
+run = "bun scripts/toolchain-check.ts"
 
 [tasks.hk-validate]
 description = "hk.pkl の構文検証"
@@ -229,10 +230,16 @@ description = "hk でリポジトリ全体を検査（読み取り専用・cargo
 # fmt-check / clippy タスクで走っており、hk 側でも走らせると依存クレートを
 # 二重にコンパイルすることになる（CI ではジョブ分割のため target が別になり、
 # 二重コンパイルがそのまま時間になる）。そのため hk は cargo を伴わない
-# ステップ（typos / trailing_whitespace / newlines）だけ走らせる。
+# ステップ（trailing_whitespace / newlines）だけ走らせる。
 # cargo を伴う検査は mise の fmt-check / clippy タスクが担当する。
 # hk.pkl の cargo ステップは git hook（pre-commit）用に残す。
-run = "hk check --all --step typos --step trailing_whitespace --step newlines"
+run = "hk check --all --step trailing_whitespace --step newlines"
+
+# typos は hk を通さず直接呼ぶ。hk の typos ステップは生成するシェル（|| status=$?）を
+# Windows の cmd.exe で実行できないため。除外の正本は typos.toml の [files]。
+[tasks.typos-check]
+description = "typos でスペルを検査する（除外は typos.toml の [files]。hk を通さず直接呼ぶ。verify-static に含まれる）"
+run = "typos --force-exclude"
 
 [tasks.fnox-check]
 description = "fnox の定義一覧を確認（秘密値の取得・表示は行わない）"
@@ -250,7 +257,7 @@ run = ["pitchfork --version", "bun scripts/pitchfork-check.ts"]
 description = "cargo-deny で依存クレートを検査（RustSec 脆弱性・yanked・ライセンス・重複・取得元は失敗、unmaintained / unsound は警告として表示）。設定は deny.toml と deny-warn.toml"
 # コンパイルはしない（cargo metadata と Cargo.lock を読むだけ）のため verify-static に入れる。
 # 例外（ignore・例外ライセンス）の足し方は docs/dev-environment.md の「cargo-deny」節。
-run = "bash scripts/deny-check.sh"
+run = "bun scripts/deny-check.ts"
 
 [tasks.ael-check]
 description = "AEL で crate の境界を検査し（仕様は .ael/）、AEL が見ない依存の区分と extern crate の別名を確かめる。コミットしていない仕様の変更は、承認を得たあと PELWAY_AEL_SPEC_APPROVED=1 を付けて通す"
@@ -268,14 +275,14 @@ run = "scripts/doc-claims"
 # actions-lock / unpinned-uses / yaml-syntax を offline・no-ignores で実行する。
 [tasks.actions-lock-check]
 description = "workflow の uses: と .github/workflows/actions.lock の一致を arbitre で確かめる（verify-static に含まれる）"
-run = "bash scripts/actions-lock-check.sh"
+run = "bun scripts/actions-lock-check.ts"
 
 # scripts/ 以下の bash・sh のスクリプト全部の shellcheck 検査（Issue #265・#621）。
 # demo-check 一式（scripts/demo-check/*.sh）は severity 既定、それ以外は --severity=warning。
-# 本体は scripts/shellcheck.sh（検査したファイルの数を合格時に 1 行出す）。
+# 本体は scripts/shellcheck.ts（検査したファイルの数を合格時に 1 行出す）。
 [tasks.shellcheck]
 description = "shellcheck で scripts/ の bash・sh のスクリプト全部を検査する（demo-check 一式は severity 既定、ほかは warning 以上。指摘 0 件で通る。verify-static に含まれる）"
-run = "bash scripts/shellcheck.sh"
+run = "bun scripts/shellcheck.ts"
 
 [tasks.doc-links-check]
 description = "Markdown の相対リンクと #アンカー の先があることを確かめる（外部の URL は対象外。verify-static に含まれる）"
@@ -356,8 +363,8 @@ depends = ["test", "script-test"]
 # cargo-deny は cargo metadata と Cargo.lock を読むだけでコンパイルしない。
 # shellcheck もシェルスクリプトの静的解析のためコンパイルを伴わない）。
 [tasks.verify-static]
-description = "cargo をコンパイルに使わない検査（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / 文書のリンク / 画像の置き場所 / client）"
-depends = ["hk-check", "fnox-check", "pitchfork-check", "deny-check", "actions-lock-check", "shellcheck", "doc-links-check", "media-dirs-check", "client:verify"]
+description = "cargo をコンパイルに使わない検査（hk / typos / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / 文書のリンク / 画像の置き場所 / client）"
+depends = ["hk-check", "typos-check", "fnox-check", "pitchfork-check", "deny-check", "actions-lock-check", "shellcheck", "doc-links-check", "media-dirs-check", "client:verify"]
 
 [tasks."verify:all"]
 description = "開発環境の全体確認（差分に関係なく全グループを実行する。mise run verify -- --all の別名）"

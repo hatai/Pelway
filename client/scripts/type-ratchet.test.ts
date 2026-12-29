@@ -25,6 +25,7 @@ import {
   type CheckResult,
   type RatchetIo,
 } from "./type-ratchet";
+import { fifoTest, flockSymlinkTest, flockTest, posixTest, symlinkTest } from "../test/platform";
 
 const TS4111 =
   "apps/desktop/src/main/index.ts(17,63): error TS4111: Property 'ELECTRON_RENDERER_URL' comes from an index signature, so it must be accessed with ['ELECTRON_RENDERER_URL'].";
@@ -247,7 +248,7 @@ describe("baseline file IO", () => {
     await waitForClose(child);
   }
 
-  test("通常ファイルを読み、同じディレクトリの一時ファイルから置き換える", () => {
+  flockTest("通常ファイルを読み、同じディレクトリの一時ファイルから置き換える", () => {
     const paths = tempProject();
     try {
       writeFileSync(paths.baseline, '{\n  "old": {}\n}\n');
@@ -264,7 +265,7 @@ describe("baseline file IO", () => {
     }
   });
 
-  test("読み取りはシンボリックリンクを拒否し、リンク先を読まない", () => {
+  symlinkTest("読み取りはシンボリックリンクを拒否し、リンク先を読まない", () => {
     const paths = tempProject();
     try {
       const original = '{\n  "outside": {}\n}\n';
@@ -277,29 +278,38 @@ describe("baseline file IO", () => {
     }
   });
 
-  test("O_NOFOLLOW がない環境では読み取りを中止する", () => {
+  symlinkTest("O_NOFOLLOW がない環境（Windows）では lstat で確かめてから読み、シンボリックリンクは拒否する", () => {
     const paths = tempProject();
     try {
+      writeFileSync(paths.outside, '{\n  "outside": {}\n}\n');
       writeFileSync(paths.baseline, '{\n  "old": {}\n}\n');
       const script = `
         import { constants } from "node:fs";
         import { readBaselineFile } from "./type-ratchet.ts";
         constants.O_NOFOLLOW = undefined;
+        const regular = readBaselineFile(${JSON.stringify(paths.baseline)});
+        if (!regular.includes('"old"')) process.exit(1);
+        rmSync(${JSON.stringify(paths.baseline)});
+        symlinkSync(${JSON.stringify(paths.outside)}, ${JSON.stringify(paths.baseline)});
         try {
           readBaselineFile(${JSON.stringify(paths.baseline)});
-          process.exit(1);
+          process.exit(2);
         } catch (error) {
-          process.exit(String(error).includes("たどらずに開けない") ? 0 : 2);
+          process.exit(String(error).includes("通常ファイル") ? 0 : 3);
         }
       `;
-      const child = spawnSync("bun", ["-e", script], { cwd: import.meta.dirname, encoding: "utf8" });
+      const child = spawnSync("bun", ["-e", `import { rmSync, symlinkSync } from "node:fs";\n${script}`], {
+        cwd: import.meta.dirname,
+        encoding: "utf8",
+      });
+      expect(child.stderr).toBe("");
       expect(child.status).toBe(0);
     } finally {
       rmSync(paths.root, { recursive: true, force: true });
     }
   });
 
-  test("読み取りは名前付きパイプを拒否する", () => {
+  fifoTest("読み取りは名前付きパイプを拒否する", () => {
     const paths = tempProject();
     try {
       const mkfifo = spawnSync("mkfifo", [paths.baseline]);
@@ -324,7 +334,7 @@ describe("baseline file IO", () => {
     }
   });
 
-  test("通常ファイルの確認後に名前付きパイプへ変わっても待たずに拒否する", () => {
+  fifoTest("通常ファイルの確認後に名前付きパイプへ変わっても待たずに拒否する", () => {
     const paths = tempProject();
     try {
       writeFileSync(paths.baseline, '{\n  "old": {}\n}\n');
@@ -353,7 +363,7 @@ describe("baseline file IO", () => {
     }
   });
 
-  test("読み取り後に基準値が変わった書き込みは上書きせず、先の変更を残す", () => {
+  flockTest("読み取り後に基準値が変わった書き込みは上書きせず、先の変更を残す", () => {
     const paths = tempProject();
     try {
       const original = '{\n  "old": {}\n}\n';
@@ -372,7 +382,7 @@ describe("baseline file IO", () => {
     }
   });
 
-  test("書き込みは flock の解除を待ってから進む", async () => {
+  flockTest("書き込みは flock の解除を待ってから進む", async () => {
     const paths = tempProject();
     const original = '{\n  "old": {}\n}\n';
     const next = '{\n  "new": {}\n}\n';
@@ -415,7 +425,7 @@ describe("baseline file IO", () => {
     }
   });
 
-  test("照合から置き換えまで flock を保持し、先に確定した変更を残す", async () => {
+  flockTest("照合から置き換えまで flock を保持し、先に確定した変更を残す", async () => {
     const paths = tempProject();
     const original = '{\n  "old": {}\n}\n';
     const first = '{\n  "first": {}\n}\n';
@@ -467,7 +477,7 @@ describe("baseline file IO", () => {
     }
   });
 
-  test("ロックファイルが残っていても flock されていなければ書き込める", () => {
+  flockTest("ロックファイルが残っていても flock されていなければ書き込める", () => {
     const paths = tempProject();
     try {
       const original = '{\n  "old": {}\n}\n';
@@ -480,7 +490,36 @@ describe("baseline file IO", () => {
     }
   });
 
-  test("書き込みはシンボリックリンクを拒否し、リンク先と一時ファイルを残さない", () => {
+  test("Windows では symlink がなくても書き込みを拒否し、ロックファイルを作らない", () => {
+    const paths = tempProject();
+    try {
+      const original = '{\n  "old": {}\n}\n';
+      const replacement = '{\n  "new": {}\n}\n';
+      writeFileSync(paths.baseline, original);
+      const script = `
+        import { writeBaselineFile } from "./type-ratchet.ts";
+        Object.defineProperty(process, "platform", { value: "win32" });
+        try {
+          writeBaselineFile(${JSON.stringify(paths.baseline)}, ${JSON.stringify(replacement)}, ${JSON.stringify(original)});
+          process.exit(1);
+        } catch (error) {
+          process.exit(String(error).includes("Windows では基準値を書き込めません") ? 0 : 2);
+        }
+      `;
+      const child = spawnSync("bun", ["-e", script], {
+        cwd: import.meta.dirname,
+        encoding: "utf8",
+      });
+      expect(child.stderr).toBe("");
+      expect(child.status).toBe(0);
+      expect(readFileSync(paths.baseline, "utf8")).toBe(original);
+      expect(readdirSync(paths.project).sort()).toEqual(["type-ratchet-baseline.json"]);
+    } finally {
+      rmSync(paths.root, { recursive: true, force: true });
+    }
+  });
+
+  flockSymlinkTest("書き込みはシンボリックリンクを拒否し、リンク先と一時ファイルを残さない", () => {
     const paths = tempProject();
     try {
       const original = '{\n  "outside": {}\n}\n';
@@ -500,7 +539,7 @@ describe("baseline file IO", () => {
 });
 
 describe("bun check の出力形式", () => {
-  test("エージェント環境でも --no-pretty を付けて tsc 形式を使う", () => {
+  posixTest("エージェント環境でも --no-pretty を付けて tsc 形式を使う", () => {
     const paths = tempProject();
     try {
       const bin = join(paths.root, "bin");
