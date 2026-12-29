@@ -99,7 +99,7 @@ configs_using() {
       function close_table() { if (tval && !tprov) bare = 1; tval = tprov = 0 }
       /^[ \t]*\[/ { close_table(); raw = $0; sub(/^[ \t]*\[/, "", raw); sub(/\].*$/, "", raw); table = raw; sub(/^.*providers\./, "", table); next }
       table != "" && /^[ \t]*recipients[ \t]*=/ { defined[table] = 1 }
-      match($0, /(^|[^A-Za-z_])(default_)?provider[ \t]*=[ \t]*["\047][^"\047]*/) { s = substr($0, RSTART, RLENGTH); name = s; sub(/^.*["\047]/, "", name); used[name] = 1; if (index(s, "default_provider")) has_default = 1; if (raw ~ /(^|\.)secrets\./) tprov = 1; next }
+      match($0, /(^|[^A-Za-z_])(default_)?provider[ \t]*=[ \t]*["\047][^"\047]*/) { s = substr($0, RSTART, RLENGTH); name = s; sub(/^.*["\047]/, "", name); used[name] = 1; if (index(s, "default_provider") && raw == "") has_default = 1; if (raw ~ /(^|\.)secrets\./) tprov = 1; next }
       # 値は `名前 = { value = "…" }` の行でも `[secrets.名前]` の表でも書ける。どちらも provider が無ければ bare
       raw ~ /(^|\.)secrets$/ && /^[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*\{/ && /value[ \t]*=/ { bare = 1 }
       raw ~ /(^|\.)secrets\./ && /^[ \t]*value[ \t]*=/ { tval = 1 }
@@ -179,7 +179,7 @@ renew_age_key() {
 
 **「扱えない形」「受け継いでいる」「provider を書かない値」と出て止まったとき**は、何も変わっていない。出た設定を次のように直してから、同じコマンドを打ち直す。
 
-- 「扱えない形」: 設定の中の値を、`value="$(fnox -c <設定> get <値の名前> </dev/null)" && printf '%s' "$value" | fnox -c <設定> set --provider <名前> <値の名前>` で登録し直し（`set` に値を渡さないと入力を求められ、空のままだと元の値が消える）、`provider`・`value`・`description` のほかの属性を消す。属性が要る値は、その値だけ別の設定に分けて手で移す。公開鍵を一重引用符（`recipients = ['…']`）で書いていた設定も「扱えない形」で止まるので、二重引用符に書き直す。
+- 「扱えない形」: 設定の中の値を、`value="$(fnox -c <設定> get <値の名前> </dev/null)" && printf '%s' "$value" | fnox -c <設定> set --provider <名前> <値の名前>; unset value` で登録し直し（`set` に値を渡さないと入力を求められ、空のままだと元の値が消える）、`provider`・`value`・`description` のほかの属性を消す。属性が要る値は、その値だけ別の設定に分けて手で移す。公開鍵を一重引用符（`recipients = ['…']`）で書いていた設定も「扱えない形」で止まるので、二重引用符に書き直す。
 - 「受け継いでいる」:
   - 出た設定が checkout の `fnox.toml` のときは、その設定は共有しているので、値を `fnox.local.toml` に移す。`fnox.local.toml` は `.gitignore` 済みの個人用の上書きで、fnox は `fnox.toml` と一緒に読む（[dev-environment.md](../dev-environment.md)）。`fnox set` で `fnox.toml` に登録した値は、その行に `provider = "<名前>", value = "…"` が加わった形になっている。`<値の名前>` は、`grep -n 'provider = "<名前>"' fnox.toml` で探す。
 
@@ -200,7 +200,7 @@ renew_age_key() {
 
     `fnox set` は `fnox.toml` の宣言に書かれた `description` と `if_missing` を `fnox.local.toml` の行に写す。`if_missing` があると `renew_age_key` は「扱えない形」で止まるので、上の `sed` で消す。次に、`fnox.local.toml` に鍵の定義を写す（下の項目）。`description` は残してよい。
   - ほかの設定: 鍵を定義している設定（多くは `~/.config/fnox/config.toml`）から、`[providers.<名前>]` の表をその設定に写す。表に `recipients` が無ければ、公開鍵（`age-keygen -y <age 鍵のファイル>`）を `recipients = ["<公開鍵>"]` と書き足す。`merge = true` だけの `[providers.<名前>]` の表は、ほかの設定の定義を借りる形なので、同じように `recipients` を書き足す。
-- 「provider を書かない値」: その値がこの鍵で暗号化したものなら、`value="$(fnox -c <設定> get <値の名前> </dev/null)" && printf '%s' "$value" | fnox -c <設定> set --provider <名前> <値の名前>` で `provider` を書き込む（値を渡さない `set` は入力を求め、空のままだと元の値が消える）。この鍵では無いことが分かっているとき（別の鍵で暗号化した値や、ほかの provider を `default_provider` に持つ設定が親にあるなど）は、その設定を一覧から外して `cfgs=(<使う設定>...)` で一覧を作り直し、`renew_age_key` に渡さない。
+- 「provider を書かない値」: その値がこの鍵で暗号化したものなら、`value="$(fnox -c <設定> get <値の名前> </dev/null)" && printf '%s' "$value" | fnox -c <設定> set --provider <名前> <値の名前>; unset value` で `provider` を書き込む（値を渡さない `set` は入力を求め、空のままだと元の値が消える）。この鍵では無いことが分かっているとき（別の鍵で暗号化した値や、ほかの provider を `default_provider` に持つ設定が親にあるなど）は、その設定を一覧から外して `cfgs=(<使う設定>...)` で一覧を作り直し、`renew_age_key` に渡さない。
 
 **「退避がある」「退避が残っている」と出て止まったときと、age 鍵のファイルが無く、その `.bak` だけがあるとき**は、前の作り直しが途中で終わっている。先へ進まず、次の順で片付けてから最初の手順に戻る。
 
@@ -399,7 +399,7 @@ PC をなくしたときなど、退避する元が無い場合の進め方。�
 - 漏れた疑いのある age 鍵が残っているときは、使い回さず、先に鍵を作り直す。`configs_using <age 鍵のファイル>` で、その鍵を使う設定を探す。`~/.config` の外に置いた設定があれば、その場所も足す。
   - 通知用の設定が旧形式のとき: 先に「Grok Bot のルーティンの webhook」の最初にある移し替えを済ませ、その webhook も漏れたものとして作り直す。
   - 設定が見つかったとき: `renew_age_key` で作り直してから進む。見つかった設定の値はすべて漏れたものとして、それぞれの発行元で作り直す。終わったら、各設定の `.bak` と鍵の `.bak` を消す。
-  - 何も表示されず、1 つも無いとき（「受け継いでいる」と出て止まったときは、上の直し方に従う）: 鍵のファイルを消さず、`mv <age 鍵のファイル> <age 鍵のファイル>.old` で名前を変えてから進む。使っているほかの道具が無いと分かってから消す。
+  - 何も表示されず、1 つも無いとき（「受け継いでいる」「provider を書かない値」と出て止まったときは、上の直し方に従う。何も出ないときだけが 1 つも無いことである）: 鍵のファイルを消さず、`mv <age 鍵のファイル> <age 鍵のファイル>.old` で名前を変えてから進む。使っているほかの道具が無いと分かってから消す。
 - `new_config` が「すでにある」と出して止まったときは、設定はもうあるので作らなくてよい。その設定の age 鍵が、この PC で作った、漏れた疑いの無いものだと確かめ、`new_config` を飛ばして値の登録に進む。
 
 - **webhook**: 古いルーティンを持ち主の bot が消し、画面から無くなったことを確かめる。次のコマンドで設定を作り、「Grok Bot のルーティンの webhook」の手順 3 と 4 を行う。手順 4 の 2xx で終わりとする。同じ webhook をリポジトリの Secret にも登録しているときは、「リポジトリの Secret」の手順 2 と 3 も行う。
