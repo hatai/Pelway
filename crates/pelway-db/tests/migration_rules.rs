@@ -537,11 +537,16 @@ fn find_tenant_rls_violations(sql: &str) -> Vec<String> {
         let last = policies.iter().rfind(|s| {
             s.contains(&format!(" on {table} ")) || s.contains(&format!(" on public.{table} "))
         });
-        // USING と WITH CHECK の両方。
-        let policy_ok = last.is_some_and(|s| s.matches("= current_workspace_id()").count() == 2);
+        // USING の 2 つ目の比較は、行の無い表でも会社の未設定をエラーにするために要る（0009）。
+        let policy_ok = last.is_some_and(|s| {
+            s.contains(
+                "using (workspace_id = current_workspace_id() \
+                 and workspace_id = current_setting('app.workspace_id', true))",
+            ) && s.contains("with check (workspace_id = current_workspace_id())")
+        });
         if !policy_ok {
             violations.push(format!(
-                "{table}: missing CREATE POLICY using current_workspace_id() in USING and WITH CHECK"
+                "{table}: missing CREATE POLICY in the form of 0009_rls_require_workspace.sql"
             ));
         }
     }
@@ -846,25 +851,26 @@ fn tenant_rls_detector_catches_missing_force_or_policy_and_allows_compliant_sql(
     assert!(v.iter().any(|s| s.contains("FORCE ROW LEVEL SECURITY")));
     assert!(v.iter().any(|s| s.contains("CREATE POLICY")));
 
-    let good = "CREATE TABLE items (workspace_id TEXT NOT NULL);\nALTER TABLE items ENABLE ROW LEVEL SECURITY;\nALTER TABLE items FORCE ROW LEVEL SECURITY;\nCREATE POLICY tenant_isolation ON items FOR ALL TO pelway_app USING (workspace_id = current_workspace_id()) WITH CHECK (workspace_id = current_workspace_id());";
+    let good = "CREATE TABLE items (workspace_id TEXT NOT NULL);\nALTER TABLE items ENABLE ROW LEVEL SECURITY;\nALTER TABLE items FORCE ROW LEVEL SECURITY;\nCREATE POLICY tenant_isolation ON items FOR ALL TO pelway_app USING (workspace_id = current_workspace_id() AND workspace_id = current_setting('app.workspace_id', true)) WITH CHECK (workspace_id = current_workspace_id());";
     assert!(find_tenant_rls_violations(good).is_empty());
     assert!(
         find_tenant_rls_violations("CREATE TABLE admin_audit_events (workspace_id TEXT NOT NULL);")
             .is_empty()
     );
 
-    // 会社が未設定だと空の結果になる書き方（#495）は、片方に残っていても断る。
-    let quiet = "nullif(current_setting('app.workspace_id', true), '')";
-    let fixed = "current_workspace_id()";
+    // 会社が未設定だと空の結果になりうる書き方（#495）は、片方に残っていても断る。
+    let quiet = "workspace_id = nullif(current_setting('app.workspace_id', true), '')";
+    let check = "workspace_id = current_workspace_id()";
+    let using = format!("{check} AND workspace_id = current_setting('app.workspace_id', true)");
     for (using, check, violations) in [
         (quiet, quiet, 1),
-        (fixed, quiet, 1),
-        (quiet, fixed, 1),
-        (fixed, fixed, 0),
+        (using.as_str(), quiet, 1),
+        (quiet, check, 1),
+        (check, check, 1),
+        (using.as_str(), check, 0),
     ] {
         let altered = format!(
-            "{}\nALTER POLICY tenant_isolation ON items USING (workspace_id = {using}) WITH CHECK (workspace_id = {check});",
-            good.replace(fixed, quiet)
+            "{good}\nALTER POLICY tenant_isolation ON items USING ({using}) WITH CHECK ({check});"
         );
         let found = find_tenant_rls_violations(&altered);
         assert_eq!(found.len(), violations, "{using} / {check}: {found:?}");

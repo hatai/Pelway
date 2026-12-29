@@ -24,26 +24,31 @@ BEGIN
 END
 $$;
 
+-- USING で会社を 2 つの式と比べるのは、行の無い表でもエラーにするため。片方だけだと、行を
+-- 1 つずつ比べるときにしか関数が呼ばれず、使い回しの実行計画が空の結果を返す。両方あると、
+-- PostgreSQL は 2 つの式どうしの比較を導き、表を読む前に 1 回評価する（One-Time Filter）。
+-- 2 つの値は同じなので、見える行は変わらない。WITH CHECK は書く行があるときだけ動くので、
+-- 1 つでよい。
 ALTER POLICY tenant_isolation ON workspaces
-    USING (id = current_workspace_id())
+    USING (id = current_workspace_id() AND id = current_setting('app.workspace_id', true))
     WITH CHECK (id = current_workspace_id());
 
 ALTER POLICY tenant_isolation ON channels
-    USING (workspace_id = current_workspace_id())
+    USING (workspace_id = current_workspace_id() AND workspace_id = current_setting('app.workspace_id', true))
     WITH CHECK (workspace_id = current_workspace_id());
 
 ALTER POLICY tenant_isolation ON messages
-    USING (workspace_id = current_workspace_id())
+    USING (workspace_id = current_workspace_id() AND workspace_id = current_setting('app.workspace_id', true))
     WITH CHECK (workspace_id = current_workspace_id());
 
 ALTER POLICY tenant_isolation ON channel_members
-    USING (workspace_id = current_workspace_id())
+    USING (workspace_id = current_workspace_id() AND workspace_id = current_setting('app.workspace_id', true))
     WITH CHECK (workspace_id = current_workspace_id());
 
 ALTER POLICY tenant_isolation ON approval_cards
-    USING (workspace_id = current_workspace_id())
+    USING (workspace_id = current_workspace_id() AND workspace_id = current_setting('app.workspace_id', true))
     WITH CHECK (workspace_id = current_workspace_id());
 
 ALTER POLICY tenant_isolation ON message_attachments
-    USING (workspace_id = current_workspace_id())
+    USING (workspace_id = current_workspace_id() AND workspace_id = current_setting('app.workspace_id', true))
     WITH CHECK (workspace_id = current_workspace_id());

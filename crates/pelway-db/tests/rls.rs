@@ -362,6 +362,52 @@ async fn rls_unset_workspace_errors() {
     db.dispose().await;
 }
 
+/// #495: 行の無い表でも、同じ接続で前に使った実行計画を使い回しても、エラーになる。
+/// 行を 1 つずつ比べるときにしか会社を確かめないと、比べる行が無いので 0 件が返る。
+#[tokio::test]
+async fn rls_unset_or_blank_workspace_errors_on_empty_tables_with_reused_plans() {
+    let Some(db) = test_db().await else {
+        skip();
+        return;
+    };
+    let mut statements = Vec::new();
+    for table in rls_tables(&db.owner).await {
+        statements.push(format!("SELECT 1 FROM {table}"));
+        statements.push(format!("DELETE FROM {table}"));
+    }
+    // 索引で会社を探す計画は、行が無くても会社を求める。順に読む計画に固定する。
+    sqlx::raw_sql("SET enable_indexscan = off; SET enable_bitmapscan = off")
+        .execute(&db.app)
+        .await
+        .expect("計画の設定に失敗した");
+    for sql in &statements {
+        let mut tx = begin_workspace_tx(&db.app, &WorkspaceId::from(WS_A))
+            .await
+            .expect("workspace トランザクションの開始に失敗した");
+        let rows = sqlx::query(AssertSqlSafe(sql.as_str()))
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap_or_else(|e| panic!("会社を設定すれば使えること: {sql}: {e}"));
+        assert!(rows.is_empty(), "行を入れていないこと: {sql}");
+        tx.commit().await.expect("コミットに失敗した");
+
+        // sqlx は同じ接続の同じ文を準備済みの文として使い回す。
+        let unset = sqlx::query(AssertSqlSafe(sql.as_str()))
+            .fetch_all(&db.app)
+            .await;
+        assert_workspace_required(unset, &format!("未設定: {sql}"));
+
+        let mut tx = begin_workspace_tx(&db.app, &WorkspaceId::from(" \u{3000}"))
+            .await
+            .expect("workspace トランザクションの開始に失敗した");
+        let blank = sqlx::query(AssertSqlSafe(sql.as_str()))
+            .fetch_all(&mut *tx)
+            .await;
+        assert_workspace_required(blank, &format!("空白: {sql}"));
+    }
+    db.dispose().await;
+}
+
 /// #495: 空・空白だけの会社もエラーになる。空白の範囲は Rust の `str::trim` と同じ
 /// （Unicode の `White_Space`）。
 #[tokio::test]
