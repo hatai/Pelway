@@ -169,7 +169,7 @@ lock順序はworkspace順序行→subject（種類/ID順）→承認/operation�
 
 ファイルはtask専用の一時領域へ保存→size/MIME/内容hash検査→許可された国内volume上の不変keyへ原子的renameとファイル/親directoryの耐久化→DBのartifact参照/checkpointを確定する。DBとfilesystemの原子commitは主張しない。失敗で残る孤立ファイルは参照/保持を照合して後から回収し、参照確定前の一時ファイルを成功artifactとして出さない。
 
-復旧時にDB参照とhash/ファイルの存在を照合する。欠損があればrun再開を保留し、外部副作用済みのstepを自動再実行しない。DBとvolumeのbackupは同じ整合取得点/参照manifestを持つ手順が必要で、取得と復旧の要件は[バックアップと復旧の運用要件](../../../operations/backup-recovery.md)に従う。manifestの具体方式は未決。別時点のbackupを組み合わせて復旧成功としない。
+復旧時にDB参照とhash/ファイルの存在を照合する。欠損があればrun再開を保留し、外部副作用済みのstepを自動再実行しない。DBとvolumeのbackupは同じ整合取得点/参照manifestを持つ手順が必要で、取得と復旧の要件は[バックアップと復旧の運用要件](../../../operations/backup-recovery.md)に従う。manifestの具体方式は未決。別の回に取ったDBとvolumeのbackupを組み合わせて復旧成功としない。同じ回のbackupからDBだけをWALでvolumeの取得より後の時点へ進めたときは、欠けたファイルをすべて列挙して関係するrunの再開を保留するまで復旧成功とせず、欠けが残る間は完全な復旧と呼ばない。
 
 <a id="ch04-s08"></a>
 ## 外部イベントの帰属
