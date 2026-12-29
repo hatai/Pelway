@@ -90,6 +90,10 @@ test.each([
       name: ja("approval-title", { address: "B社 ご担当者", state: ja("approval-sent") }),
     });
     viewAs("田中");
+    // 断りは送ったときの記録で決まり、いまの設定では変わらない。
+    if (kind !== "simulated") {
+      server.sendRoute = { kind: kind === "live" ? "loopback" : "live", from: "hal@example.com" };
+    }
     await poll();
     goToday();
     const requests = section("today-section-requests");
