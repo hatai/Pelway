@@ -2484,6 +2484,7 @@ dependencies = [
 name = "pelway-db"
 version = "0.0.0"
 dependencies = [
+ "pelway-at-rest",
  "pelway-audit-checkpoint",
  "pelway-contract",
  "serde_json",

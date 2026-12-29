@@ -36,7 +36,7 @@ pub mod server_lock;
 
 use pelway_contract::ids::WorkspaceId;
 use sqlx::postgres::PgPoolOptions;
-use sqlx::{Acquire, PgPool, Postgres, Transaction};
+use sqlx::{Acquire, PgConnection, PgPool, Postgres, Transaction};
 
 /// RLS ポリシーが比較する現在の `workspace_id` を保持する GUC の名前。
 /// `set_config(name, value, true)` でトランザクションの中だけで設定する。
@@ -113,10 +113,27 @@ where
     A: Acquire<'c, Database = Postgres>,
 {
     let mut tx = acquire.begin().await?;
+    set_workspace(&mut tx, workspace_id).await?;
+    Ok(tx)
+}
+
+/// [`begin_workspace_tx`] と同じ範囲を、読むだけのトランザクションで開く。中の問い合わせは
+/// すべて同じ時点の行を返す。
+pub(crate) async fn begin_workspace_snapshot(
+    pool: &PgPool,
+    workspace_id: &WorkspaceId,
+) -> sqlx::Result<Transaction<'static, Postgres>> {
+    let begin = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
+    let mut tx = pool.begin_with(begin).await?;
+    set_workspace(&mut tx, workspace_id).await?;
+    Ok(tx)
+}
+
+async fn set_workspace(tx: &mut PgConnection, workspace_id: &WorkspaceId) -> sqlx::Result<()> {
     sqlx::query("SELECT set_config($1, $2, true)")
         .bind(WORKSPACE_SETTING)
         .bind(workspace_id.as_str())
-        .execute(&mut *tx)
+        .execute(tx)
         .await?;
-    Ok(tx)
+    Ok(())
 }

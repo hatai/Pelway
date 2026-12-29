@@ -692,7 +692,8 @@ pub fn serve_with_mailer(
 }
 
 /// [`serve_with_store_and_logger_urandom`] に、添付の受け取りとダウンロード（#460）を加えたもの。
-/// `store` には、`attachments` の保存層をここで付ける。
+/// `store` には、`attachments` の保存層をここで付ける。`store` の保存先が DB なら、同じ保存層を
+/// [`ChatDb::with_attachments`](pelway_db::chat::ChatDb::with_attachments) にも渡しておく。
 ///
 /// # Errors
 /// salt の取得に失敗、127.0.0.1 以外のアドレス、ソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。

@@ -139,6 +139,7 @@ async fn table_has_the_columns_of_the_specification() {
         ("origin_ref", "text", "YES"),
         ("inspect_result", "text", "NO"),
         ("created_at", "timestamp with time zone", "NO"),
+        ("position", "integer", "NO"),
     ]
     .map(|(name, ty, null)| (name.to_owned(), ty.to_owned(), null.to_owned()));
     assert_eq!(columns, expected);

@@ -36,6 +36,26 @@ pub enum Encryption {
     Encrypted,
 }
 
+impl Encryption {
+    /// DB の列の値。[`Self::parse`] と対になる。
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Plain => "plain",
+            Self::Encrypted => "encrypted",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "plain" => Some(Self::Plain),
+            "encrypted" => Some(Self::Encrypted),
+            _ => None,
+        }
+    }
+}
+
 /// 受け取りを断った理由。どれも一時ファイルを消す。消せなければ、容量の予約を持ち続ける。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StageError {
