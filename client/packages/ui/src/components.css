@@ -16,7 +16,8 @@
   .pw-conversation-card,
   .pw-approval-title,
   .pw-approval-sent > summary,
-  .pw-handover-title
+  .pw-handover-title,
+  .pw-decision-question
 ):focus-visible {
   outline: var(--pw-cue-focus-ring-width) solid var(--pw-focus-ring);
   outline-offset: var(--pw-cue-focus-ring-offset);
@@ -834,6 +835,13 @@
 
 .pw-message-card {
   margin-inline-start: var(--pw-space-msg-indent);
+}
+
+/* 見せないが、読み上げソフトには渡す。fixed なので、長い文でも画面のスクロールの幅を広げない。 */
+.pw-visually-hidden {
+  position: fixed;
+  inset-block-start: 0;
+  clip-path: inset(50%);
 }
 
 .pw-decision {
