@@ -50,6 +50,7 @@ fn full_card(workspace: &str) -> ApprovalCard {
         card_id: id.into(),
         card_version: card.card_version,
         snapshot_hash: card.snapshot_hash.clone(),
+        send_route: pelway_contract::approval::SendRouteKind::Simulated,
         idempotency_key: IdempotencyKey::new("db-card-key-000001").expect("key"),
     };
     let comment = SaveCommentRequest {

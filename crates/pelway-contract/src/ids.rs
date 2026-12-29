@@ -82,6 +82,10 @@ string_id!(
     MessageId
 );
 string_id!(
+    /// 発言の添付の ID（サーバー採番）。
+    AttachmentId
+);
+string_id!(
     /// チャンネルのメンバー ID（人または AI）。
     MemberId
 );

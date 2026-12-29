@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""コマンドを動かし、loopback 以外へつなごうとした回数を数える（Linux だけ）。
+
+使い方: scripts/egress-count [--trace-out <ファイル>] -- <コマンド> [引数...]
+
+子プロセスも含め、宛先付きのソケットの呼び出しを strace で記録する。つながったかどうかは問わず、
+試みた回数を数える。名前解決（ポート 53 と systemd-resolved のソケット）は、宛先が loopback でも外向きに数える。
+loopback の中継を通ると外向きに見えないので、プロキシの環境変数は外してからコマンドを動かす。
+
+終了コード: 0 = 外向きが 0 件で、コマンドも成功 / 1 = 外向きがある / 2 = 測れない、またはコマンドが失敗
+"""
+import collections
+import ipaddress
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+
+CALLS = "connect,sendto,sendmsg,sendmmsg"
+INET = re.compile(
+    r'sa_family=AF_INET6?, sin6?_port=htons\((\d+)\),.*?(?:inet_addr\("|inet_pton\(AF_INET6, ")([^"]+)"'
+)
+RESOLVER = "/systemd/resolve/io.systemd.Resolve"
+# UDP の connect は宛先を決めるだけで、パケットを送らない。宛先は文書用のアドレス（RFC 5737）。
+PROBE = "import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).connect(('192.0.2.1', 9))"
+
+
+class Failure(Exception):
+    pass
+
+
+def is_local(address):
+    ip = ipaddress.ip_address(address)
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    # 0.0.0.0 と :: への接続は、Linux では自分自身につながる。
+    return ip.is_loopback or ip.is_unspecified
+
+
+def count(lines):
+    """（loopback への回数, {外向きの宛先: 回数}）"""
+    local, external = 0, collections.Counter()
+    for line in lines:
+        if RESOLVER in line:
+            external["名前解決（systemd-resolved）"] += 1
+        for port, address in INET.findall(line):
+            if is_local(address) and port != "53":
+                local += 1
+            else:
+                external[f"[{address}]:{port}" if ":" in address else f"{address}:{port}"] += 1
+    return local, external
+
+
+def trace(command, out, env):
+    # -s 0 で送る中身を記録しない。ただし sendmmsg の宛先まで省かれるので、abbrev=none で出させる。
+    # --seccomp-bpf は、数えない呼び出しで止めずに済ませる。
+    strace = ["strace", "-f", "--seccomp-bpf", "-qq", "-s", "0", "-e", "abbrev=none"]
+    strace += ["-e", f"trace={CALLS}", "-e", "signal=none", "-o", out]
+    code = subprocess.run([*strace, "--", *command], env=env, check=False).returncode
+    with open(out, encoding="utf-8", errors="replace") as lines:
+        return code, *count(lines)
+
+
+def main(argv):
+    if argv[:1] in (["-h"], ["--help"]):
+        print(__doc__)
+        return 0
+    keep = None
+    if argv[:1] == ["--trace-out"] and len(argv) > 1:
+        keep, argv = argv[1], argv[2:]
+    if argv[:1] != ["--"] or len(argv) < 2:
+        raise Failure("使い方: scripts/egress-count [--trace-out <ファイル>] -- <コマンド> [引数...]")
+    if shutil.which("strace") is None:
+        raise Failure("strace がありません（sudo apt-get install -y strace で入れる）")
+    env = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
+    # Ctrl+C はコマンドにも届く。こちらは先に終わらず、結果を出す。SIG_IGN は子に引き継がれるので使わない。
+    signal.signal(signal.SIGINT, lambda *_: None)
+    with tempfile.TemporaryDirectory() as tmp:
+        code, _, external = trace([sys.executable, "-c", PROBE], os.path.join(tmp, "probe"), env)
+        if code != 0 or external != {"192.0.2.1:9": 1}:
+            raise Failure("strace で外向きの接続を数えられない環境です（ptrace が禁じられていないか確かめる）")
+        code, local, external = trace(argv[1:], keep or os.path.join(tmp, "trace"), env)
+    print(f"egress-count: 外向き {external.total()} 件、loopback {local} 件、コマンドの終了コード {code}")
+    for destination, times in sorted(external.items()):
+        print(f"  {times} 件 {destination}")
+    if external:
+        return 1
+    return 0 if code == 0 else 2
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (Failure, OSError) as error:
+        print(f"egress-count: {error}", file=sys.stderr)
+        sys.exit(2)

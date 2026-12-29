@@ -78,8 +78,22 @@ async function connect(endpoint: string): Promise<{ send: Send; attach(sessionId
     pending.delete(id);
   });
   await new Promise<void>((done, reject) => {
-    const fail = () => reject(new Error(`開発版のデバッグポートにつながりません。${HOW_TO_START}`));
-    socket.addEventListener("open", () => done());
+    const timer = setTimeout(() => {
+      reject(
+        new Error(
+          `開発版が応答していません（${TIMEOUT_MS / 1000} 秒以内に接続できません）。止まっていないか確かめてください`,
+        ),
+      );
+      socket.close();
+    }, TIMEOUT_MS);
+    const fail = () => {
+      clearTimeout(timer);
+      reject(new Error(`開発版のデバッグポートにつながりません。${HOW_TO_START}`));
+    };
+    socket.addEventListener("open", () => {
+      clearTimeout(timer);
+      done();
+    });
     socket.addEventListener("error", fail);
     socket.addEventListener("close", () => {
       fail();

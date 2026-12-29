@@ -1,0 +1,223 @@
+// 「今日」の画面と判断カードを、偽の Pelway サーバーにつないで、利用者の操作どおりに試す。
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { clearElectronBridge, installElectronBridge } from "@octanejs/electron";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@octanejs/testing-library";
+import { message, type Locale, type MessageKey } from "@pelway/i18n";
+import { createFakePelwayServer, type FakePelwayServer } from "../../../../test/fake-pelway-server";
+import { App } from "./App";
+import { POLL_INTERVAL_MS } from "./useLiveSession";
+
+const QUESTION = "@ハル 納期の案を2つ出して";
+const ja = (key: MessageKey, values = {}) => message("ja", key, values);
+const CHOOSE_B = ja("decision-choose-option", { label: "B" });
+
+let server: FakePelwayServer;
+let polls: (() => void)[];
+const realSetTimeout = globalThis.setTimeout;
+
+beforeEach(() => {
+  server = createFakePelwayServer();
+  polls = [];
+  installElectronBridge({
+    invoke: () => Promise.resolve({ serverUrl: "http://127.0.0.1:8787" }),
+    on: () => () => undefined,
+  } as unknown as Parameters<typeof installElectronBridge>[0]);
+  globalThis.setTimeout = ((run: () => void, delay?: number) => {
+    if (delay !== POLL_INTERVAL_MS) return realSetTimeout(run, delay);
+    polls.push(run);
+    return 0;
+  }) as typeof setTimeout;
+});
+afterEach(() => {
+  cleanup();
+  clearElectronBridge();
+  globalThis.setTimeout = realSetTimeout;
+});
+
+async function poll() {
+  polls.shift()?.();
+  await waitFor(() => expect(polls).toHaveLength(1));
+}
+const viewAs = (name: string) => fireEvent.click(screen.getByRole("option", { name }));
+/** 山本（決定者）として開く。 */
+async function open(locale: Locale = "ja") {
+  render(App, { props: { locale, fetch: server.fetch } });
+  await waitFor(() => expect(polls).toHaveLength(1));
+  viewAs("山本");
+  await poll();
+}
+const goToday = () => fireEvent.click(screen.getByRole("option", { name: /^今日/ }));
+const goChannel = () => fireEvent.click(screen.getByRole("option", { name: "案件B" }));
+const section = (key: MessageKey) => within(screen.getByRole("region", { name: ja(key) }));
+const decisionCard = () => screen.getByRole("region", { name: QUESTION });
+const chooseB = () => within(decisionCard()).getByRole("button", { name: CHOOSE_B }) as HTMLButtonElement;
+const decides = () => server.requests.filter((r) => r.path.endsWith("/decide"));
+
+test("「自分の判断待ち」と「自分の依頼」に、表示ユーザーの分だけを出す", async () => {
+  server.addDecision(QUESTION, "延ばす", "分けて納品する");
+  server.addCard("card-1", "本文");
+  await open();
+  expect(screen.getByRole("option", { name: "今日 2" })).toBeTruthy();
+  goToday();
+  const mail = ja("today-mail", { address: "B社 ご担当者" });
+  const mine = section("today-section-mine");
+  expect(mine.getByRole("region", { name: QUESTION }).textContent).toContain(
+    ja("decision-requested-by", { name: "田中" }),
+  );
+  expect(mine.getByText(mail).closest("li")?.textContent).toContain(ja("today-mail-awaiting", { name: "山本" }));
+  expect(section("today-section-requests").getByText(ja("today-section-empty"))).toBeTruthy();
+  viewAs("田中");
+  expect(screen.getByText(ja("today-loading"))).toBeTruthy();
+  await poll();
+  expect(section("today-section-requests").getByText(mail)).toBeTruthy();
+  expect(section("today-section-mine").getByText(ja("today-section-empty"))).toBeTruthy();
+  expect(screen.queryByRole("region", { name: QUESTION })).toBeNull();
+});
+
+test.each([
+  { kind: "simulated" as const, isSimulated: true },
+  { kind: "live" as const, isSimulated: false },
+])(
+  "承認したメールは、依頼した人の一覧で送信済みになり、疑似送信ならそう断る（$kind）",
+  async ({ kind, isSimulated }) => {
+    if (kind === "live") server.sendRoute = { kind, from: "hal@example.com" };
+    server.addCard("card-1", "本文");
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: ja("ext-send") }));
+    await screen.findByRole("region", {
+      name: ja("approval-title", { address: "B社 ご担当者", state: ja("approval-sent") }),
+    });
+    viewAs("田中");
+    await poll();
+    goToday();
+    const requests = section("today-section-requests");
+    expect(requests.getByText(ja("approval-sent"))).toBeTruthy();
+    expect(requests.queryByText(ja("approval-simulated")) !== null).toBe(isSimulated);
+  },
+);
+
+test("会話の中のカードで B 案に決めると、連打しても 1 回だけ送り、カードと一覧に決定者と時刻が出る", async () => {
+  server.addDecision(QUESTION, "延ばす", "分けて納品する");
+  await open();
+  expect(screen.getByRole("log").contains(decisionCard())).toBe(true);
+  const button = chooseB();
+  for (let i = 0; i < 5; i++) fireEvent.click(button);
+  await waitFor(() => expect(within(decisionCard()).queryAllByRole("button")).toHaveLength(0));
+  await poll();
+  expect(decides().map((r) => (r.body as { option_id: string }).option_id)).toEqual(["b"]);
+  const expectDecided = () => {
+    const card = decisionCard();
+    expect(card.querySelector("time")?.textContent).toMatch(/^◆ 決定 · 山本 \d{2}:\d{2}$/);
+    expect(card.textContent).toContain("分けて納品する");
+    expect(card.textContent).not.toContain("延ばす");
+  };
+  expectDecided();
+  goToday();
+  expect(section("today-section-mine").getByRole("region", { name: QUESTION })).toBeTruthy();
+  expectDecided();
+  expect(screen.getByText(ja("today-quiet"))).toBeTruthy();
+});
+
+test("「今日」の画面からも決められ、会話に戻ると決定済みになっている", async () => {
+  server.addDecision(QUESTION, "延ばす", "分けて納品する");
+  await open();
+  goToday();
+  fireEvent.click(chooseB());
+  await waitFor(() => expect(decisionCard().querySelector("time")).not.toBeNull());
+  goChannel();
+  expect(screen.getByRole("log").contains(decisionCard())).toBe(true);
+  expect(decisionCard().querySelector("time")).not.toBeNull();
+});
+
+test("「今日」の項目から、会話の中の同じカードへ移れる", async () => {
+  server.addDecision(QUESTION, "延ばす", "分けて納品する");
+  server.addCard("card-1", "本文");
+  await open();
+  const openFrom = (item: HTMLElement | null) =>
+    fireEvent.click(within(item as HTMLElement).getByRole("button", { name: ja("today-open") }));
+  const focused = () => within(document.activeElement as HTMLElement);
+
+  goToday();
+  openFrom(decisionCard().closest("li"));
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("案件B");
+  expect(screen.getByRole("log").contains(document.activeElement)).toBe(true);
+  expect(focused().getByRole("region", { name: QUESTION })).toBeTruthy();
+
+  goToday();
+  const mail = ja("today-mail", { address: "B社 ご担当者" });
+  openFrom(section("today-section-mine").getByText(mail).closest("li"));
+  expect(screen.getByRole("log").contains(document.activeElement)).toBe(true);
+  expect(focused().getByRole("button", { name: ja("ext-send") })).toBeTruthy();
+  expect(server.sends).toEqual([]);
+});
+
+test("ダブルクリックの 2 打目では、案を決めない", async () => {
+  server.addDecision(QUESTION, "延ばす", "分けて納品する");
+  await open();
+  fireEvent.click(chooseB(), { detail: 2 });
+  await poll();
+  expect(decides()).toEqual([]);
+  fireEvent.click(chooseB(), { detail: 1 });
+  await waitFor(() => expect(decides()).toHaveLength(1));
+});
+
+test("「今日」を見て戻っても、書きかけの文が残る", async () => {
+  await open();
+  const input = () => screen.getByLabelText(ja("channel.compose")) as HTMLTextAreaElement;
+  fireEvent.input(input(), { target: { value: "書きかけ" } });
+  goToday();
+  expect(input().closest("[hidden]")).not.toBeNull();
+  goChannel();
+  expect(input().value).toBe("書きかけ");
+  expect(input().closest("[hidden]")).toBeNull();
+});
+
+test("決定が届かなければ、保存されていないことを出して、もう一度選べる", async () => {
+  server.addDecision(QUESTION, "延ばす", "分けて納品する");
+  await open();
+  server.responder = async (request, serve) => {
+    if (request.path.endsWith("/decide")) throw new Error("refused");
+    return serve(request);
+  };
+  fireEvent.click(chooseB());
+  await waitFor(() => expect(screen.getByText(ja("decision-deciding"))).toBeTruthy());
+  expect(chooseB().disabled).toBe(true);
+  await poll();
+  expect(within(decisionCard()).getByText(ja("decision-failed"))).toBeTruthy();
+  expect(chooseB().disabled).toBe(false);
+});
+
+test("一覧を取れないまま切れたら、空ではなく読み込めなかったと出す", async () => {
+  await open();
+  goToday();
+  viewAs("田中");
+  server.responder = () => Promise.reject(new Error("refused"));
+  await poll();
+  expect(screen.getByText(ja("today-failed"))).toBeTruthy();
+  expect(screen.queryByText(ja("today-quiet"))).toBeNull();
+});
+
+test("英語でも、一覧と判断カードを出す", async () => {
+  server.addDecision(QUESTION, "extend", "split");
+  await open("en");
+  fireEvent.click(screen.getByRole("option", { name: "Today 1" }));
+  const card = within(screen.getByRole("region", { name: message("en", "today-section-mine") }));
+  expect(card.getByRole("button", { name: message("en", "decision-choose-option", { label: "A" }) })).toBeTruthy();
+});
+
+test("判断の本文と案を console に出さない", async () => {
+  const methods = ["log", "info", "warn", "error", "debug"] as const;
+  const spies = methods.map((method) => spyOn(console, method).mockImplementation(() => undefined));
+  try {
+    server.addDecision("canary-question", "canary-a", "canary-b");
+    await open();
+    server.responder = () => new Response("canary-response", { status: 500 });
+    fireEvent.click(screen.getByRole("button", { name: CHOOSE_B }));
+    await waitFor(() => expect(screen.getByText(ja("decision-deciding"))).toBeTruthy());
+    await poll();
+    const logged = spies.flatMap((spy) => spy.mock.calls).map((call) => Bun.inspect(call));
+    expect(logged.filter((line) => line.includes("canary"))).toEqual([]);
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
+});

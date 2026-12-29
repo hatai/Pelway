@@ -2,6 +2,8 @@
 
 Issue #227 / A1（Rust＋Slint のネイティブ GUI）の要件として、Slint を `LicenseRef-Slint-Royalty-free-2.0` で使う条件を一次資料で確認した。対象は `crates/pelway-client-ui` が固定している `slint = "=1.18.1"`（`Cargo.toml`）で、確認日は 2026-11-13。
 
+`crates/pelway-client-ui` と Slint の依存は main に無い（#826）。下の記述は、それらがあった時点の調査の記録。
+
 この文書では、ライセンス本文・FAQ・`LICENSE.md` の記述を「事実」とし、Pelway クライアントへの当てはめを「判断」として分ける。判断は出典元の主張ではない。
 
 ## 1. ライセンスの選択肢

@@ -31,7 +31,7 @@
 
 **Windows ネイティブ（PowerShell）で検査を動かす場合の前提**: 検査のタスクは Bun（`bun scripts/*.ts`）と mise が入れたツールから起動し、bash を介さない（PowerShell の `bash` は WSL の bash.exe に解決され、Windows 側の mise のツールが見えないため）。テキストは `.gitattributes` の `eol=lf` で LF に固定される（CRLF のままだと AEL と解析系のテストが読めない）。checkout が symlink を作れない設定のとき、`.devin/skills/` の symlink は中身がリンク先のパスだけの通常ファイルになる。Windows では `verify-test` の `script-test`（bash のテスト一式）を対象外とし、WSL か Linux で回す。`mise run script-test` は Windows では実行せず、その旨を表示して成功で終わる。`clippy` と `test` は Windows だけ `pelway-agent-watch`（Unix 専用の API を使う開発用の見張り役）を外す（`mise.toml` の `run_windows` と `scripts/verify-plan.ts`）。Rust の試験のうち Windows で動かないものは `cfg_attr(windows, ignore = …)` で飛ばし、理由をその属性に書く。`pelway-http` のログの仮名化と本物のメール送信は `/dev/urandom` を読むため、Windows では動かない。`mise.toml` の `mutants`・`mutants:diff`・`coverage` は cmd.exe 向けに書かれていないため、同じく WSL か Linux で実行する。
 
-**Windows の `client:verify`（bun test）**: 次の試験は、その環境で使える仕組みを使う前に確かめ、使えなければ飛ばす（判定は `client/test/platform.ts`）。飛ばすのは、symlink を作れない（開発者モードなし）・`flock`・`mkfifo`・POSIX の `sh`・プロセスの終了の扱いに頼る試験（どの試験かは `symlinkTest`・`flockTest`・`fifoTest`・`posixTest` の使用箇所で分かる）。製品の symlink の拒否（lstat）は Windows でも動くが、その試験は symlink を作れる環境でだけ動く。`client:type-ratchet --update` は Windows では `flock` が無く書き込みを排他できないため、理由を出して止まる。基準値は WSL か Linux で更新する。
+**Windows の `client:verify`（bun test）**: 次の試験は、その環境で使える仕組みを使う前に確かめ、使えなければ飛ばす（判定は `client/test/platform.ts`）。飛ばすのは、symlink を作れない（開発者モードなし）・`flock`・`mkfifo`・POSIX の `sh`・プロセスの終了の扱いに頼る試験（どの試験かは `symlinkTest`・`flockTest`・`flockSymlinkTest`・`fifoTest`・`posixTest` の使用箇所で分かる）。製品の symlink の拒否（lstat）は Windows でも動くが、その試験は symlink を作れる環境でだけ動く。`mise run client:type-ratchet-update` と `mise run client:type-ratchet-add` は Windows では `flock` が無く書き込みを排他できないため、理由を出して止まる。基準値の更新と追加は WSL か Linux で実行する。
 
 `mise bootstrap` の実行内容と順序（mise の run order 仕様）:
 
@@ -121,7 +121,7 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 
 ### 規約：CI とローカルで同じ検査を行う
 
-- CI とローカルで**一致させるのは検査の中身**であり、実行の単位ではない。検査は `mise.toml` のタスクに置き、CI でもローカルでも同じタスクを呼ぶ。ローカルでは `mise run verify` が既定で差分に関係する検査だけを実行し（`--all` / `mise run verify:all` で 3 グループ `verify-lint` / `verify-test` / `verify-static` と `ael-check` を並列実行）、CI では常に 3 グループと `ael-check` を 1 つずつ別のジョブで走らせる（`script-test` だけは 3 ジョブに分ける。下の「ジョブ構成」）。どちらも同じタスクなので、検査の追加・変更は `mise.toml` の 1 箇所だけを直せば済む。
+- CI とローカルで**一致させるのは検査の中身**であり、実行の単位ではない。検査は `mise.toml` のタスクに置き、CI でもローカルでも同じタスクを呼ぶ。ローカルでは `mise run verify` が既定で差分に関係する検査だけを実行し（`--all` / `mise run verify:all` で 3 グループ `verify-lint` / `verify-test` / `verify-static` と `ael-check` を並列実行）、CI では 3 グループと `ael-check` を別々のジョブに分けて走らせる（ジョブの分け方は下の「ジョブ構成」）。このうち `lint`・`test`・`script-test` のジョブは、Trunk Dynamic CI の判定で skip されることがある。どちらも同じタスクなので、検査の追加・変更は `mise.toml` の 1 箇所だけを直せば済む。
 - 品質ゲートのチェック名は `mise run verify` のままにする（PR の必須チェック名として使う。`docs/agents/grokbot-runbook.md` と `.agents/skills/review-pr/SKILL.md` が参照する）。集約ジョブは `static` / `lint` / `test` / `script-test-1` / `script-test-2` / `script-test-3` / `pr-size` / `ael` の 8 ジョブの成否を集約し、1 つでも失敗すれば失敗する。
 - 通常の Rust 検査で cargo でコンパイルするグループは `verify-lint` と `verify-test` の 2 つだけに絞る。同じジョブで clippy と test を走らせると、同じ依存クレートを 2 回コンパイルすることになるため（cargo は target を共有する）。これとは別に、`script-test` の一部では開発用バイナリをビルドする。`script-test` の 3 ジョブは cargo のキャッシュ（`actions/cache`）を持たない。cargo を使うテストは `scripts/tests/contract-typegen.test.sh`（`pelway-contract` をビルドする）で、これを含むシャードのジョブだけが対象クレートとその依存をコンパイルする。
 - `cargo check` は clippy が型検査も行うため、`verify` には含めない。`verify` から省いているのは単独の `build` タスクである。テスト実行が同じ成果物を作るためで、`script-test` の一部で行う開発用バイナリのビルドは、単独の `build` タスクではなくテスト内の個別コマンドとして残る。`check` / `build` のタスク自体は残してあり、単独で実行できる。
@@ -131,7 +131,7 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 | ジョブ | チェック名 | 実行する mise タスク | cargo |
 |---|---|---|---|
 | `static` | `static (hk / fnox / pitchfork)` | `verify-static`（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / 文書のリンク / 画像の置き場所 / client）＋ `mise exec -- arbitre` | 使わない（cargo-deny は cargo metadata を読むだけでコンパイルしない） |
-| `ael` | `ael (crate boundaries)` | `ael-check` | 使わない |
+| `ael` | `ael (crate boundaries)` | `ael-check` | `cargo metadata` を使う（コンパイルはしない） |
 | `lint` | `lint (fmt / clippy)` | `verify-lint` | clippy / 契約型の書き出し |
 | `test` | `test (cargo test)`（表示名。実際の通常テストは cargo-nextest） | `test`（cargo のテスト。`script-test` は下の 3 ジョブが担当） | test |
 | `script-test-1` / `script-test-2` / `script-test-3` | `script-test (1/3)` / `script-test (2/3)` / `script-test (3/3)` | `script-test` に `-- --shard <m>/3 --jobs 4` を渡す | `scripts/tests/contract-typegen.test.sh` の `pelway-contract` とその依存だけ（キャッシュは使わない） |
@@ -156,10 +156,10 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
   | push（trunk-merge/**） | sha（コミットごと） | 同じ sha の push・手動実行が重なれば打ち切られる | 重ならない限りすべての push が完走 |
   | workflow_dispatch | sha | 同じ sha の古い run を打ち切る | 同じ sha の実行が重ならない限り完走 |
 - `.github/workflows/codeql.yml` が、Code Scanning（CodeQL）を advanced setup で実行する（Issue #1034。以前は GitHub のデフォルトセットアップが PR ごとに走っていた）。トリガーは main への push・週 1 回の schedule・`workflow_dispatch` で、Pull Request では走らない。言語マトリクスは `rust` / `actions` / `javascript-typescript` / `python` の 4 言語で、rust は `build-mode: none`（rust-analyzer による抽出。フルビルドは要らないがランナーに rustup / cargo が必要で、ubuntu-latest のプリインストールを使う）。デフォルトセットアップとの二重構成を避けるため、リポジトリ設定のデフォルトセットアップ側は無効化してある前提で、無効化はコードでは行えずリポジトリ設定画面での操作になる。concurrency は sha ごとのグループで、同じ sha の重複だけが打ち切られ、異なる push のスキャンはすべて完走する。
-- `.github/workflows/client-e2e.yml` が、クライアントの E2E（`mise run client:e2e`）を実行する。必須チェックではない。手動実行（`workflow_dispatch`）でいつでも走らせられる。試験の書き方は `docs/client-ui-testing.md` の 5 節。
+- `.github/workflows/client-e2e.yml` が、クライアントの E2E（`mise run client:e2e`）と、部品の画像の比較（`mise run client:vrt`）を実行する。必須チェックではない。手動実行（`workflow_dispatch`）でいつでも走らせられる。試験の書き方は `docs/client-ui-testing.md` の 5 節。
 - `.github/workflows/impacted-targets.yml` が、`main` 向け Pull Request の head commit ごとに Trunk Merge Queue へ impacted targets を送る。Pelway には依存関係から build target を計算する Bazel / Nx のような仕組みが無いため、初期導入では `trunk mergequeue upload-impacted-targets --all` ですべての PR を全 target に影響するものとして送る。この申告は過小申告にならない代わりに、Parallel mode の検査対象を絞る効果は無い。top-level folder で推定すると folder をまたぐ相互作用を独立に扱ってしまうため使わない。認証には Trunk API token を使わず、`trunk-io/login` が GitHub Actions の OIDC token を短期の Trunk ログインに交換する。workflow レベルの権限は空にし、`upload` ジョブにだけ `id-token: write` を付与する。
-- クライアント（`yeslogic-fontconfig-sys` など）のビルドに必要な Linux システムパッケージは、cargo をビルドする `lint` / `test` / `coverage` の各ジョブで `apt-get` により `libfontconfig1-dev` を入れる（Ubuntu 24.04 では `libfontconfig-dev` を引く移行パッケージ。`fontconfig.pc` を提供する）。`static` ジョブは cargo を伴わないため要らない。`mise bootstrap`（apt:podman・sudo）は使わない。ツールのバージョンは `mise.toml` / `mise.lock` に従う。
-- mise の導入は公式 Action（`jdx/mise-action`）で行う。`version: v2026.12.19`・`install_args: --locked`・`cache: false` を指定し、導入後に `scripts/assert-mise-version.sh` でバージョンを検証している（例外: `security-scan` は `install: false` で mise 本体だけを入れ、Assert の後に各 CLI を `mise install --locked` で導入する）。mise 本体は v2026.12.0 以降に固定する。上流では v2026.11.5 が HTTP 618（release の download URL のキャッシュ済み 302 の JWT 失効）を成功扱いし、エラーページをダウンロードとして保存する不具合があり、v2026.12.0 がこれをリトライする（jdx/mise #16284・#16283）。Pelway で観測されたのは、`mise install --locked` が `Checksum mismatch` や packslip の JSON エラーで落ちる形で、応答の中身は復元できなかったため同じ不具合に当たったとの推定（Issue #904 の切り分けコメント）。版は workflow 間で 1 つに揃え、`scripts/tests/mise-pin.test.sh` が `version:` と `Assert mise version` の一致を検査する。上げるときは同リリースの Breaking Changes が `mise.toml` に無いことと、上げる先の版で `mise install --locked` と `mise run verify` が通ることを確かめる。mise-action のツールキャッシュは復元内容を `mise.lock` と突き合わせない（公式の注意）ため無効化し、ダウンロード用のキャッシュも足さない。Action 参照の sha 固定には GitHub 公式 lockfile（`.github/workflows/actions.lock`、担当が `gh actions-lock` で生成）を使う。版とコミットは workflow の `uses:` と同 lockfile が正本で、この文書には書かない。
+- `mise bootstrap`（apt:podman・sudo）は使わない。ツールのバージョンは `mise.toml` / `mise.lock` に従う。
+- mise の導入は公式 Action（`jdx/mise-action`）で行う。`version: v2026.12.21`・`install_args: --locked`・`cache: false` を指定し、導入後に `scripts/assert-mise-version.sh` でバージョンを検証している（例外: `security-scan` は `install: false` で mise 本体だけを入れ、Assert の後に各 CLI を `mise install --locked` で導入する）。mise 本体は v2026.12.0 以降に固定する。上流では v2026.11.5 が HTTP 618（release の download URL のキャッシュ済み 302 の JWT 失効）を成功扱いし、エラーページをダウンロードとして保存する不具合があり、v2026.12.0 がこれをリトライする（jdx/mise #16284・#16283）。Pelway で観測されたのは、`mise install --locked` が `Checksum mismatch` や packslip の JSON エラーで落ちる形で、応答の中身は復元できなかったため同じ不具合に当たったとの推定（Issue #904 の切り分けコメント）。版は workflow 間で 1 つに揃え、`scripts/tests/mise-pin.test.sh` が `version:` と `Assert mise version` の一致を検査する。上げるときは同リリースの Breaking Changes が `mise.toml` に無いことと、上げる先の版で `mise install --locked` と `mise run verify` が通ることを確かめる。mise-action のツールキャッシュは復元内容を `mise.lock` と突き合わせない（公式の注意）ため無効化し、ダウンロード用のキャッシュも足さない。Action 参照の sha 固定には GitHub 公式 lockfile（`.github/workflows/actions.lock`、担当が `gh actions-lock` で生成）を使う。版とコミットは workflow の `uses:` と同 lockfile が正本で、この文書には書かない。
 - この workflow の検査自体に秘密は不要だが、Trunk Flaky Tests への JUnit XML の upload が `secrets.TRUNK_ORG_URL_SLUG` と `secrets.TRUNK_API_TOKEN` を使う。workflow 全体の既定の権限は `contents: read` のみで、`coverage` ジョブだけがジョブ単位で `actions: write`（octocov の過去レポート artifact の取得と、保存のたびの前レポート削除）を追加する。PR で coverage を実行しなくなったため `pull-requests: write`（PR コメント投稿用だった）は外してある。`fnox-check` は `fnox list`（定義一覧の確認）のみで、秘密値の取得・表示はしない。
 
 
@@ -239,7 +239,7 @@ CI で mbx を外すための環境変数（`MISE_RUST_MR_BOXINGTON`）は置か
 | ジョブ | 実行するもの | PR の verify との違い |
 |---|---|---|
 | `test` | `mise run verify-test`（cargo-nextest の通常テスト＋doctest＋script-test）を PostgreSQL ありで実行 | PR では `PELWAY_DATABASE_URL` 未設定のため飛ぶ DB 結合テスト（pelway-db の RLS、dev-queue-compare のキュー比較）が実際に走る |
-| `hk-all` | `mise exec -- hk check --all`（cargo を伴うステップを含む全ステップ） | PR の hk-check タスクは cargo を伴わない 3 ステップ（typos / trailing_whitespace / newlines）だけ |
+| `hk-all` | `mise exec -- hk check --all`（cargo を伴うステップを含む全ステップ） | PR の hk-check タスクは cargo を伴わない 2 ステップ（trailing_whitespace / newlines）だけ。typos は PR でも `typos-check` タスクで直接実行する |
 | `deps` | `mise run deny-check`（cargo-deny） | コードが変わらなくても新規 advisory で落ちうるため、main に対して毎晩確かめ直す |
 | `docs-v07` | `python3 docs/technical/v0.7/verification/verify.py` | PR では実行していない文書検証 |
 
@@ -278,8 +278,7 @@ CI で mbx を外すための環境変数（`MISE_RUST_MR_BOXINGTON`）は置か
 - OSV-Scanner と cargo-deny（`deny-check`）は、どちらも `Cargo.lock` を RustSec の勧告と照合する点で重なる。違いは次のとおり。
   - OSV-Scanner は、OSV データベースの他の出所（GHSA など）も見る（今は `Cargo.lock` だけを照合する）。
   - cargo-deny は `deny.toml` の ignore と警告の扱いを持ち、必須チェックの一部である。
-  - `Cargo.lock` に載ってビルドに入らない依存は、cargo-deny には現れず osv-scanner にだけ現れる。今は bincode（RUSTSEC-2025-0141、unmaintained）が該当する: typed-index-collections（slint-build → i-slint-compiler 経由）の任意の feature `bincode` だけが依存し、その feature を有効にする依存が無いため、cargo-deny の評価グラフに入らず `deny.toml` の ignore（台帳）には載せない。ビルドに入っていないことは `cargo tree -i bincode --target all` が `warning: nothing to print` を出すことで確かめる。この表示が依存の経路に変わったら、`deny.toml` の ignore に理由とフォロー Issue の番号を添えて登録するか依存を更新する。
-  - OSV-Scanner には `deny.toml` の ignore が効かない。cargo-deny で ignore した勧告のうち告知でないもの（今は rsa の RUSTSEC-2023-0071）は、`osv-scanner.toml` にも同じ理由で書く。
+  - OSV-Scanner には `deny.toml` の ignore が効かない。cargo-deny で ignore した勧告のうち告知でないものは、`osv-scanner.toml` にも同じ理由で書く。
 - Semgrep の `yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag` は `--exclude-rule` で使わない。この規則は `uses:` がコミット SHA でないことを検出するが、このリポジトリは外部 action の mutable ref（タグ・ブランチ）を `.github/workflows/actions.lock`（`gh actions-lock` が生成）で固定する。
 - `mise run actions-lock-check`（`scripts/actions-lock-check.ts`。`verify-static` の一部で、CI の `static` ジョブで走る）は、arbitre の `actions-lock`・`unpinned-uses`・`yaml-syntax` を offline かつ `--no-ignores` で実行し、`--config-file` で lint 設定を読ませず（Linux は `/dev/null`、Windows は `NUL`）、`--strict-exit` で警告も失敗にする。workflow の mutable ref が actions.lock に載っていること、同じ参照が `dependencies` に有効な固定コミットを持つこと、actions.lock に入っている workflow と workflow ファイルの対応が取れていること、workflow と actions.lock の YAML が読めることを確かめる。owner/repo の大文字・小文字は区別せず、ref とサブパスは区別する。inline ignore や lint 設定でこの検査は外せない。足りないとき・古いときの標準の修正は、`gh actions-lock` で lock を作り直して push する。`.github/workflows/` の変更を push するには、`gh` のトークンに `workflow` の権限が要る（無ければ `gh auth refresh -s workflow` で足す）。Pelway の運用では新しい workflow は依存の有無にかかわらず onboard する。依存の無い workflow の未登録だけではこの検査は失敗しないため、全 workflow onboard は検査ではなく運用で守る。
 - `uses:` の形ごとの扱い: `owner/repo@<40 桁コミット SHA>` は immutable なので lock 無しで使える。`./path` の local action と local reusable workflow は同じリポジトリの同じコミットの中身なので対象外。外部 reusable workflow と `docker://` イメージは actions.lock に表現できないため、reusable workflow は完全なコミット SHA、docker イメージは `sha256` digest で直接固定する。
@@ -302,7 +301,6 @@ Semgrep（規則は `check_id` の最後の部分）:
 | `args` | `crates/pelway-contract/src/bin/export-contract-types.rs` | `argv[0]` は `skip(1)` で捨てている。受け取るのは開発者が指定する型の書き出し先だけ |
 | `current-exe` | `crates/dev-llm-transcript/tests/record.rs` | テストが自分自身を子プロセスとして起動し直すためだけに使う。パスを信頼の判断に使わない |
 | `current-exe` | `crates/dev-llm-transcript/tests/replay.rs` | テストが自分自身を子プロセスとして起動し直すためだけに使う。パスを信頼の判断に使わない |
-| `current-exe` | `crates/pelway-client-ui/tests/no_body_persist.rs` | テストが自分自身を子プロセスとして起動し直すためだけに使う。パスを信頼の判断に使わない |
 | `current-exe` | `crates/pelway-http/src/trace.rs` | テストが自分自身を子プロセスとして起動し直すためだけに使う。パスを信頼の判断に使わない |
 | `current-exe` | `crates/pelway-llm/tests/gateway.rs` | テストが自分自身を子プロセスとして起動し直すためだけに使う。パスを信頼の判断に使わない |
 | `current-exe` | `crates/pelway-llm/tests/pure.rs` | テストが自分自身を子プロセスとして起動し直すためだけに使う。パスを信頼の判断に使わない |
@@ -324,12 +322,6 @@ OSV-Scanner の unmaintained（依存の経路は `deny.toml` の `ignore`）:
 
 | 勧告 | パッケージ | 解消を追う Issue |
 |---|---|---|
-| RUSTSEC-2025-0141 | bincode | #648（ビルドに入らないため置き換えない。確かめ方は上の「OSV-Scanner と cargo-deny」の項） |
-| RUSTSEC-2026-0192 | ttf-parser | #229 |
-| RUSTSEC-2026-0370 | zvariant | #229 |
-| RUSTSEC-2026-0371 | zbus_names | #229 |
-| RUSTSEC-2026-0372 | zvariant_derive | #229 |
-| RUSTSEC-2026-0441 | pin-utils | #229 |
 | RUSTSEC-2026-0542 | humantime | #1617（#648 から引き継ぎ。`Cargo.lock` に無い間は検出されない） |
 | RUSTSEC-2026-0543 | chrono | #1617（#648 から引き継ぎ） |
 | RUSTSEC-2026-0555 | chrono-tz | #1617（#648 から引き継ぎ） |
@@ -529,7 +521,7 @@ GitHub App（`pelway-dev`・`pelway-review`・`pelway-qa`）のアンインス�
   - `PELWAY_MAIL_API_TOKEN` — メールの提供元の API トークン。使い方は「[本物のメール送信](#本物のメール送信)」。
   - `PELWAY_LLM_API_KEY` — LLMゲートウェイの API キー（#330）。未登録・送信に使えない形のときは runner が台本モードで起動するため個別 ignore。値は環境変数1本で渡し、リポジトリ・CI には置かない。
 - 秘密にならない既定値（例: `PELWAY_BIND_ADDR=127.0.0.1:0`）は mise の `[env]` 側に置く。
-- `PELWAY_DEMO_DATABASE_URL` は `fnox.toml` に宣言しない。`pelway-demo-server` は、この変数を渡したときだけ PostgreSQL に保存する。保存するものは、チャンネル、発言、承認カード（送信の記録と人の確定を含む）。A/B の判断待ち、runner のタスク、引き継ぎの記録は保存せず、再起動すると消える（#542）。データベースを安全に使えないときは安全モードで動き、待ち受けの行が `ready` ではなく `safe-mode` になる（[ADR 0024](adr/0024-server-safe-mode.md)）。接続ユーザーに要る権限は `crates/pelway-db/src/chat.rs` の `ChatDb::connect` にある。`PELWAY_DATABASE_URL` は読まないので、fnox の既定値があってもメモリだけで動く。
+- `PELWAY_DEMO_DATABASE_URL` は `fnox.toml` に宣言しない。`pelway-demo-server` は、この変数を渡したときだけ PostgreSQL に保存する。保存するものは、チャンネル、発言、承認カード（送信の記録と人の確定を含む）。A/B の判断待ち、runner のタスク、引き継ぎの記録は保存せず、再起動すると消える（#542）。出口検査（reply-guard）の、チャンネルごとの緩和の設定と、通知・監査の記録も保存しない。再起動すると緩和は外れ、厳しい既定に戻る。データベースを安全に使えないときは安全モードで動き、待ち受けの行が `ready` ではなく `safe-mode` になる（[ADR 0024](adr/0024-server-safe-mode.md)）。接続ユーザーに要る権限は `crates/pelway-db/src/chat.rs` の `ChatDb::connect` にある。`PELWAY_DATABASE_URL` は読まないので、fnox の既定値があってもメモリだけで動く。
 - 実行時の注入: `mise exec -- fnox exec -- <コマンド>` で環境変数として渡る。
 - 本物の値を登録するときは、各自が暗号化プロバイダ（age 等）を設定した上で `fnox set <名前>` を使う。暗号文は `fnox set` が `fnox.toml` へ書き込む設計のため、**運用方針としてチームの合意を先に得ること**。
 - 個人用の上書きは `fnox.local.toml`（`.gitignore` 済み）。秘密値を含みうるためコミットしない。
@@ -579,6 +571,7 @@ fi
   - `PELWAY_LLM_PROVIDER` / `PELWAY_LLM_BASE_URL` / `PELWAY_LLM_CHAT_MODEL` / `PELWAY_LLM_EMBED_MODEL` / `PELWAY_LLM_RESPONSE_FORMAT` — 提供元の接続設定。既定は Z.ai 汎用エンドポイント + `glm-5.3-flash`（GLM-5.3 Flash。Z.ai 公式のモデルコード）。Coding Plan 向け endpoint（`/api/coding/paas/v4`）は自前アプリからの呼び出しが認められないため使わない。
   - `PELWAY_LLM_BASE_URL` が受ける接続先は Z.ai・OpenAI の 2 つの endpoint に限る（https 必須に加えて既知の提供元に限る。QA 点検 2026-11-17）。それ以外の接続先（ローカルのモック等）は `PELWAY_LLM_CUSTOM_BASE_URL` で明示したときだけ使い、その値が `PELWAY_LLM_BASE_URL` より優先して接続先になる。gateway 組み立て時に接続先（提供元名と base URL。キーは出さない。URL の userinfo とクエリの key/token などの値は `redact_url_for_log` で伏せる）を stderr に出す。
   - `PELWAY_LLM_TIMEOUT_SECS` — 1呼び出しのタイムアウト秒（既定 30）。
+  - `PELWAY_LLM_MODE=script` — キーがあっても台本モード（固定の合成応答）で起動する。LLM につなぐときは設定しない。ほかの値では起動に失敗する。モードは起動時に決まるので、変えるには起動し直す。台本モードの間は、画面の「デモ・模擬応答」の隣に「台本モード」と出る。
   - `PELWAY_LLM_BASIS` — LLM を呼ぶ根拠の目的 ID（P01〜P08。既定 `P06`。BYOK のため。hatai 決定 2026-11-16）。`DataStore::new_demo_seeded_with_basis` と `RunnerConfig.llm_basis` が受け取れる（コードには固定しない）。現状この値を起動側へ渡すのは tests/real_llm.rs のみで、`serve*` のデモは `new_demo_seeded`（P06 固定）を使う。
 - 実キーでの実行: `mise exec -- fnox exec -- <デモ起動コマンド>`。キーが未設定・空白のみ・ヘッダーに載せられない文字を含むときは、落ちずに台本モード（固定の合成応答）で起動する。実提供元の呼び出しが失敗（タイムアウト・検証失敗の再試行尽き・拒否など）した呼び出しも「台本の応答で進めます」の進捗行を出して台本へ落ちる。
 - 予備の提供元（GPT Luna。自動切替ではなく設定の差し替え。ADR 0008）: `PELWAY_LLM_PROVIDER=openai PELWAY_LLM_BASE_URL=https://api.openai.com/v1 PELWAY_LLM_CHAT_MODEL=gpt-6-luna PELWAY_LLM_RESPONSE_FORMAT=json_schema`（キーは同じ `PELWAY_LLM_API_KEY`）。
@@ -588,15 +581,17 @@ fi
 
 `pelway-demo-server` は、既定では承認しても疑似送信にする。設定を揃えて有効にしたときだけ、承認した顧客宛てのメールを提供元（Cloudflare Email Service）へ送る。範囲と順序の決まりは [ADR 0016](adr/0016-external-email-sending.md)、変数の名前と受け付ける値は `crates/pelway-http/src/mail.rs` の先頭にある。
 
-**本物の宛先へ送り始めるには、hatai の別の許可が要る**（#1440）。許可が出るまでは、模擬サーバーにだけつなぐ。
+**本物の宛先へ送るには、hatai の別の許可が要る。** #1440 の許可はテスト宛先への 1 通だけで、使い終わっている。許可が出るまでは、模擬サーバーにだけつなぐ。
 
 1. 変数を `fnox.local.toml` かシェルで渡す。宛先のアドレスは、公開しているこのリポジトリに書かない。`PELWAY_DEMO_DATABASE_URL` も要る。開始の記録が再起動で消えると、同じメールを 2 回送りうるため。同じデータベースを使うサーバーは 1 つだけ動かせて、2 つ目は起動に失敗する。互いの変更が見えず、カードの本文やコメントを上書きし合うため。前のサーバーが強制終了した後は、そのまま起動し直せる。動いている間にデータベースとの接続が切れると、サーバーは終了する。疑似送信で作ったカードは、同じデータベースで本物の送信を有効にしても `sender_mismatch` で断られるので、下書きから作り直す。
 2. **許可が出るまでは、`PELWAY_MAIL_LOOPBACK_ADDR` に模擬サーバーを必ず設定する。** 無いと、本物の提供元につながる。このときトークンは要らない。試したカードは送信済みとして残るので、データベースは本物の送信と分ける。
-3. `mise exec -- fnox exec -- cargo run -p pelway-http --bin pelway-demo-server` で起動し、**承認する前に**、出力が `mail=loopback` であることを確かめる。`mail=live` なら、承認すると本物のメールが出る。台本モードの下書きは宛先が表示名なので、承認しても `recipient_not_an_address` で断られ、送れない。
+3. `mise exec -- fnox exec -- cargo run -p pelway-http --bin pelway-demo-server` で起動し、**承認する前に**、出力が `mail=loopback` であることを確かめる。`mail=live` なら、承認すると本物のメールが出る。クライアントの承認カードにも、模擬サーバー行きか本物かが出る。
 
-許可が出たら、`mise exec -- fnox set PELWAY_MAIL_API_TOKEN` でトークンを登録し、`PELWAY_MAIL_LOOPBACK_ADDR` を外す。暗号文を `fnox.toml` に書く前に、「シークレットの扱い（fnox）」のとおりチームの合意を得る。
+AI の下書きの宛先は、台本モードでは表示名、LLM では応答しだいなので、そのままでは送れないことがある。`PELWAY_MAIL_DRAFT_RECIPIENT` に許可リストのアドレスを 1 つ渡すと、どちらのモードでも下書きの宛先がそのアドレスになる。LLM には渡らないが、承認カードのほか、会話に出る下書きの投稿にも載り、データベースに残る。
 
-止めるには、`PELWAY_MAIL_SEND_ENABLED` を外して起動し直す。
+許可が出たら、`mise exec -- fnox set PELWAY_MAIL_API_TOKEN` でトークンを登録し、`PELWAY_MAIL_LOOPBACK_ADDR` を外す。暗号文を `fnox.toml` に書く前に、「シークレットの扱い（fnox）」のとおりチームの合意を得る。試しに送るだけなら、トークンも起動するシェルの環境変数で渡せる。
+
+止めるには、`PELWAY_MAIL_SEND_ENABLED` と `PELWAY_MAIL_DRAFT_RECIPIENT` を外して起動し直す。宛先だけが残っていると、送れるつもりで疑似送信になるのを防ぐため、起動に失敗する。
 
 ## 依存クレートの検査（cargo-deny）
 
@@ -604,7 +599,7 @@ fi
 - 設定はリポジトリ直下の `deny.toml`（ゲート）と `deny-warn.toml`（unmaintained / unsound の警告表示）。実行は `mise run deny-check` で、`verify-static`（CI の `static` ジョブ）に含まれる。cargo をコンパイルに使わない（`cargo metadata` と `Cargo.lock` を読むだけ）。警告行への組み立て（advisory の ID の抜き出しを含む）は `scripts/deny-warn-extract.ts` が担い、`scripts/tests/deny-warn-extract.test.sh`（`script-test` 経由）が cargo-deny の実際の出力を写した固定サンプルで確かめる。
 - 検査内容とポリシー（詳細は `deny.toml` のコメント）:
   - **advisories**: RustSec の脆弱性（vulnerability）が 1 件でもあれば失敗。yanked 版も失敗。unmaintained / unsound は検査を失敗させず、`deny-check` タスクの第2段（`deny-warn.toml` で all として検出し、結果を警告として表示して終了コード 0 で終える）で毎回警告に出す（0.22.3 の設定スキーマに警告レベルが無いための代替。既知の勧告は `ignore` の台帳 + フォロー Issue で管理）。
-  - **licenses**: allow リストは現在の依存ツリーで実際に使われているライセンスだけ（棚卸し表: `docs/worklogs/issue-168.md`）。MPL-2.0 と slint の `LicenseRef-Slint-Royalty-free-2.0` は hatai の判断で許可（#168。GPL 系は許可しない）。slint は廃止予定の過渡的な依存で、台帳と例外は #826 で外す。ワークスペース内クレート（license 宣言なし・`publish = false`）は `[licenses.private]` で対象外。
+  - **licenses**: allow リストは現在の依存ツリーで実際に使われているライセンスだけ（棚卸し表: `docs/worklogs/issue-168.md`）。MPL-2.0 は hatai の判断で許可（#168。GPL 系は許可しない）。ワークスペース内クレート（license 宣言なし・`publish = false`）は `[licenses.private]` で対象外。
   - **bans**: 同一クレートの複数版は警告（解消は上流の更新待ち）。ワイルドカード指定（`version = "*"`、version なしの path 依存）は失敗。ワークスペース内の path 依存には `version = "0.0.0"` を付ける。
   - **sources**: 取得元は crates.io のみ。git 依存・別のレジストリは失敗。
 - **例外の足し方**: `deny.toml` の `ignore`（advisories）・allow リスト（licenses）に足すときは、理由と解消用のフォロー Issue の番号を必ず添える。`unused-ignored-advisory = "allow"` は `unmaintained = "none"` と組み合わせた台帳運用のため、エントリが未使用になっても警告が出ない。フォロー Issue を閉じたらエントリを削除する。ライセンスを追加するときは worklog の棚卸し表も更新する。
@@ -612,11 +607,10 @@ fi
 
 ## 境界の検査（AEL）
 
-`mise run ael-check` は 2 つを検査する。AEL が `.ael/system.k` に書いた境界に反する import を落とし、`scripts/crate-deps-check.ts` が、開発用に留める crate を `[dependencies]` へ移す変更を落とす。AEL はソースだけを見て `Cargo.toml` の依存の区分を見ないので、両方が要る。境界ごとの理由は `.ael/system.k` の `reason` に、違反を落とすことの確認は `scripts/tests/ael-boundaries.test.sh` にある。
+`mise run ael-check` は 2 つを検査する。AEL が `.ael/system.k` に書いた境界に反する import を落とし、`scripts/crate-deps-check.ts` が、開発用に留める crate を `[dependencies]` へ移す変更と、`extern crate` で別名を付ける変更を落とす。AEL は `Cargo.toml` の依存の区分と `extern crate` の別名を見ないので、両方が要る。境界ごとの理由は `.ael/system.k` の `reason` に、違反を落とすことの確認は `scripts/tests/ael-boundaries.test.sh` にある。
 
 - crate を足す・消すとき、`pelway-http` の `src/bin/` か `pelway-runner` の `src/` にファイルを足すときは、`.ael/system.k` の所有の宣言も直す。直さないと検査が落ちる。
-- `pelway-runner` の本体から `pelway_runner::demo` への参照は禁じていない。本体が台本を直接参照しているためである。
-- AEL が検査するのは Rust のソースに書かれた import とパスだけで、マクロが作る参照や、実行時に渡される依存は見えない。
+- AEL が検査するのは Rust のソースに書かれた import とパスだけで、マクロが作る参照、glob の import（`use pelway_runner::*`）越しの参照、実行時に渡される依存は見えない。
 
 **仕様の変更の承認**: `.ael/` の変更は architect の承認を得てから行う。architect は `AGENTS.md` の「Daily decisions」の日常の判断者で、禁止を外す・弱める変更や検査の対象から外す変更がセキュリティの境界に当たるときは、`AGENTS.md` の「Reserved for hatai」のとおり hatai である。承認は、仕様をどう変えるかを書いた Issue に architect が付けた `ready-for-agent` か、architect が書いた未編集のコメントで示す。実装担当はその URL を PR 本文に書き、レビュー担当は `.ael/` の差分が承認の範囲に収まることを確かめる。`ael check` は、コミットしていない `.ael/` の変更を終了コード 3 で落とす。承認を得た変更に限り、`PELWAY_AEL_SPEC_APPROVED=1 mise run verify` で通す。承認が無いのに違反を消すために `.ael/` を直したり、この変数を付けたりしない。コミットした後の変更は CI の `ael` ジョブでは落ちないので、承認の有無はレビューで確かめる。
 

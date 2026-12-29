@@ -352,6 +352,7 @@ fn approve_missing_headers_or_bad_json_is_400() {
         "card_id": "card-edge",
         "card_version": 1,
         "snapshot_hash": "h",
+        "send_route": "simulated",
         "idempotency_key": "k-0000000000000001",
     })
     .to_string();
@@ -395,6 +396,7 @@ fn approve_error_codes_for_missing_and_not_awaiting_cards() {
             "card_id": card,
             "card_version": 1,
             "snapshot_hash": "h",
+            "send_route": "simulated",
             "idempotency_key": "k-0000000000000001",
         })
         .to_string();
@@ -426,6 +428,7 @@ fn approve_finished_card_is_rejected_with_code() {
             card_id: "card-done".into(),
             card_version: version,
             snapshot_hash: hash,
+            send_route: pelway_contract::approval::SendRouteKind::Simulated,
             idempotency_key: pelway_contract::ids::IdempotencyKey::new("k-0000000000000001")
                 .expect("valid key"),
         };
@@ -444,6 +447,7 @@ fn approve_finished_card_is_rejected_with_code() {
         "card_id": "card-done",
         "card_version": version,
         "snapshot_hash": hash,
+        "send_route": "simulated",
         "idempotency_key": "k-0000000000000002",
     })
     .to_string();

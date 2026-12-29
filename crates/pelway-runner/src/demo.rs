@@ -6,20 +6,23 @@
 //!   （docs/dev-environment.md「デモの LLM 接続」）。
 //! - キーの環境変数が無い、または値が送信に使える形でないときは、落ちずに
 //!   台本モード（[`ScriptGateway`]。フォールバック応答セット）で起動する。
+//!   キーがあっても、[`MODE_ENV`] で台本モードに切り替えられる（#336）。
 //! - LLM を呼ぶ根拠の目的 ID も設定で受ける（デモの既定は P06。BYOK。
 //!   hatai 決定 2026-11-16）。コード・ゲートには固定しない。
 //! - キーはこのモジュールに保持しない（要求ごとに
 //!   [`pelway_llm::FnoxEnvTokenSource`] が環境変数から取り出す）。キーと
 //!   依頼本文・LLM 応答本文はログ・エラーに出さない。
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
 use pelway_contract::store::PurposeId;
 use pelway_llm::config::{OPENAI_BASE_URL, ResponseFormatCapability, ZAI_BASE_URL};
 use pelway_llm::{
-    ChatReply, ChatRequest, EmbedReply, FnoxEnvTokenSource, GatewayOptions, LlmError, LlmGateway,
-    OpenAiGateway, ProviderConfig, Usage,
+    ChatReply, ChatRequest, FnoxEnvTokenSource, GatewayOptions, LlmError, OpenAiGateway,
+    ProviderConfig, Usage,
 };
 
 use crate::DynChatGateway;
@@ -64,6 +67,10 @@ pub const DEFAULT_TIMEOUT_SECS: u64 = 30;
 /// デモの LLM 根拠の既定（BYOK のため P06。hatai 決定 2026-11-16）。
 pub const DEFAULT_BASIS: PurposeId = PurposeId::P06;
 
+/// キーがあっても台本モードで起動するための環境変数。受ける値は `script` だけで、ほかの値は
+/// 起動に失敗させる（書き損じたまま提供元につながるのを防ぐ）。
+pub const MODE_ENV: &str = "PELWAY_LLM_MODE";
+
 /// デモの LLM 接続設定。`from_env` / `from_vars` で組み立てる。
 #[derive(Clone, Debug, PartialEq)]
 pub struct DemoLlmConfig {
@@ -75,6 +82,8 @@ pub struct DemoLlmConfig {
     pub llm_basis: PurposeId,
     /// 要求全体（応答まで）のタイムアウト。
     pub timeout: Duration,
+    /// キーの有無にかかわらず台本モードにするか（[`MODE_ENV`]）。
+    pub force_script: bool,
 }
 
 impl DemoLlmConfig {
@@ -87,6 +96,15 @@ impl DemoLlmConfig {
     /// （秒数・目的 ID・`response_format`）は `Err`。キーの有無はエラーにしない。
     pub fn from_vars(get: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let var = |name: &str| get(name).filter(|v| !v.trim().is_empty());
+        let force_script = match var(MODE_ENV).as_deref() {
+            None => false,
+            Some("script") => true,
+            Some(other) => {
+                return Err(format!(
+                    "{MODE_ENV} には script だけを指定できます（LLM につなぐなら外してください）: {other}"
+                ));
+            }
+        };
         let response_format = match var(RESPONSE_FORMAT_ENV).as_deref().unwrap_or("json_object") {
             "json_object" => ResponseFormatCapability::JsonObject,
             "json_schema" => ResponseFormatCapability::JsonSchema,
@@ -151,11 +169,12 @@ impl DemoLlmConfig {
             api_key_env: var(API_KEY_ENV_NAME).unwrap_or_else(|| API_KEY_ENV.to_owned()),
             llm_basis,
             timeout,
+            force_script,
         })
     }
 
-    /// キーが使えるときは実提供元のゲートウェイ、無い・使えない形のときは
-    /// 台本モード（[`ScriptGateway`]）を返す。落ちない（起動はどちらでも進む）。
+    /// キーが使えるときは実提供元のゲートウェイ、無い・使えない形のときと
+    /// [`MODE_ENV`] で選んだときは台本モード（[`ScriptGateway`]）を返す。落ちない（起動はどちらでも進む）。
     pub fn build_gateway(&self) -> Arc<dyn DynChatGateway> {
         self.build_gateway_with(|name| std::env::var(name).ok())
     }
@@ -167,7 +186,7 @@ impl DemoLlmConfig {
     ) -> Arc<dyn DynChatGateway> {
         // 起動時に接続先をログに出す（QA 点検 2026-11-17。キーや要求本文は出さない）。
         eprintln!("{}", self.endpoint_log_line());
-        if !key_is_usable(get(&self.api_key_env).as_deref()) {
+        if self.force_script || !key_is_usable(get(&self.api_key_env).as_deref()) {
             return Arc::new(ScriptGateway);
         }
         // var は &'static str。プロセスに1度だけ組み立てる設定のためリークで
@@ -214,18 +233,16 @@ fn key_is_usable(value: Option<&str>) -> bool {
     }
 }
 
-/// 台本モードの gateway（フォールバック応答セット。#336 が切り替え操作と
-/// 表示を担う）。実提供元には接続せず、runner が要求するスキーマに合う
+/// 台本モードの gateway（フォールバック応答セット）。実提供元には接続せず、runner が要求するスキーマに合う
 /// 固定の応答を返す。
 #[derive(Debug, Default)]
 pub struct ScriptGateway;
 
-/// 台本の A/B 案（合成）。実 LLM 失敗時のフォールバックにも使う（runner が
-/// 「台本の応答で進めます」の進捗行とともに投稿する）。
-pub(crate) const SCRIPT_AB: &str =
-    r#"{"option_a": "納期を2週間延ばす案", "option_b": "範囲を絞って納期を守る案"}"#;
-impl LlmGateway for ScriptGateway {
-    async fn chat(&self, req: ChatRequest) -> Result<ChatReply, LlmError> {
+impl DynChatGateway for ScriptGateway {
+    fn chat<'a>(
+        &'a self,
+        req: ChatRequest,
+    ) -> Pin<Box<dyn Future<Output = Result<ChatReply, LlmError>> + Send + 'a>> {
         // 要求スキーマで応答を選ぶ（下書き要求には下書きの台本を返す）。
         // 下書きは決定された案を差し込んだ台本で、要求と同じ形の JSON にする。
         let text = if req.schema.as_ref() == Some(&crate::draft_schema()) {
@@ -233,17 +250,15 @@ impl LlmGateway for ScriptGateway {
             serde_json::json!({"to": draft.to, "subject": draft.subject, "body": draft.body})
                 .to_string()
         } else {
-            SCRIPT_AB.to_owned()
+            crate::SCRIPT_AB.to_owned()
         };
-        Ok(ChatReply {
+        Box::pin(std::future::ready(Ok(ChatReply {
             text,
             usage: Usage::default(),
-        })
+        })))
     }
 
-    async fn embed(&self, _texts: Vec<String>) -> Result<EmbedReply, LlmError> {
-        Err(LlmError::NotSent(
-            "台本モードでは埋め込みを呼びません".to_owned(),
-        ))
+    fn is_script(&self) -> bool {
+        true
     }
 }

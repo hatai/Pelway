@@ -52,8 +52,6 @@ forbidden_terms = ["AI社員", "AI 社員", "AIボット", "AI ボット", "AIbo
 glossary_targets = [root / r for r in ("AGENTS.md", "README.md", "client/README.md", "docs/client-ui-testing.md") if (root / r).is_file()]
 if adr_dir.is_dir():
     glossary_targets.extend(sorted(adr_dir.glob("*.md")))
-if (root / "crates" / "pelway-client-ui" / "i18n").is_dir():
-    glossary_targets.extend(sorted((root / "crates" / "pelway-client-ui" / "i18n").rglob("*.ftl")))
 if (root / "client" / "packages" / "i18n" / "src" / "messages.ts").is_file():
     glossary_targets.append(root / "client" / "packages" / "i18n" / "src" / "messages.ts")
 for p in glossary_targets:

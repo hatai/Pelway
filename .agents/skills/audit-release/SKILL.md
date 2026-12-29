@@ -98,7 +98,7 @@ wc -l < "$OUT/residue"
 
 ### B. 契約と保存した値
 
-- パス: `crates/pelway-contract` `crates/pelway-client-core` `crates/pelway-at-rest` `crates/pelway-http` `client/packages/contracts`
+- パス: `crates/pelway-contract` `crates/pelway-at-rest` `crates/pelway-http` `client/packages/contracts` `client/packages/core`
 - 問い: 前のリリースのクライアントと新しいサーバー、その逆の組で、要求と応答を読めるか。前のリリースが保存した値を読めるか。
 - 確かめ方:
   - `mise run contract:typegen-check` が通る。これはサーバーとクライアントの型が同じことだけを示し、前のリリースとの互換は示さない。
@@ -132,7 +132,7 @@ wc -l < "$OUT/residue"
 
 ### F. デスクトップ
 
-- パス: `client` `crates/pelway-client-ui` `docs/design-system/tokens` `docs/adr/0014-desktop-client-electron.md`
+- パス: `client` `docs/design-system/tokens` `docs/adr/0014-desktop-client-electron.md`
 - 問い: 画面と本体の境界が弱まっていないか。前の版が端末に残したものを、新しい版が読めるか。更新で前の版から移れるか。
 - 確かめ方:
   - `mise run client:verify` が通る。

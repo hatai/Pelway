@@ -1,3 +1,4 @@
+/** @jsxImportSource octane */
 export interface TextInputProps {
   id: string;
   label: string;
@@ -6,7 +7,11 @@ export interface TextInputProps {
   multiline?: boolean;
   placeholder?: string;
   disabled?: boolean;
+  /** 書けなくするが、フォーカスは残す。 */
+  readOnly?: boolean;
   invalid?: boolean;
+  /** `multiline` で要素の種類が変わるので、どちらも受け取れる関数で渡す。 */
+  ref?: (element: HTMLInputElement | HTMLTextAreaElement | null) => void;
 }
 
 export function TextInput({
@@ -17,7 +22,9 @@ export function TextInput({
   multiline = false,
   placeholder,
   disabled = false,
+  readOnly = false,
   invalid = false,
+  ref,
 }: TextInputProps) {
   const shared = {
     id,
@@ -25,6 +32,8 @@ export function TextInput({
     value,
     placeholder,
     disabled,
+    readOnly,
+    ref,
     "aria-invalid": invalid ? true : undefined,
     onInput: (event: InputEvent) =>
       onValueChange((event.currentTarget as HTMLInputElement | HTMLTextAreaElement).value),

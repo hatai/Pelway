@@ -1,6 +1,7 @@
+/** @jsxImportSource octane */
 import { message, type Locale } from "@pelway/i18n";
 import { Banner, Button } from "@pelway/ui";
-import { useLayoutEffect, useRef, useState } from "octane";
+import { useId, useLayoutEffect, useRef, useState } from "octane";
 import type { KeyboardEvent } from "octane";
 import { AiBadge, Avatar } from "./identity";
 import { filterMembers, findMentionToken, insertMention, type MentionMember, type MentionToken } from "./mention";
@@ -24,16 +25,27 @@ export interface ComposerProps {
   decideKey: (input: ComposerKeyInput) => ComposerAction;
   /** 投稿がサーバーに保存されたら true。false なら入力を残す。 */
   onPost: (body: string) => Promise<boolean>;
+  /** 投稿できなかった文が残っているかを、変わったときに伝える。 */
+  onFailedChange?: (failed: boolean) => void;
+  /** 会話への発言か、スレッドへの返信か。 */
+  purpose?: "channel" | "thread";
+  /** 押すと入力欄に入る、依頼文の候補。 */
+  suggestions?: readonly string[];
 }
 
-const INPUT_ID = "channel-compose";
-const LIST_ID = "channel-compose-mentions";
-const optionId = (member: MentionMember) => `${LIST_ID}-${member.id}`;
-
-export function Composer({ locale, channelName, members, decideKey, onPost }: ComposerProps) {
+export function Composer(props: ComposerProps) {
+  const { locale, channelName, members, decideKey, onPost, onFailedChange, purpose = "channel" } = props;
+  const { suggestions = [] } = props;
+  const inputId = useId();
+  const listId = `${inputId}-mentions`;
+  const optionId = (member: MentionMember) => `${listId}-${member.id}`;
   const [draft, setDraft] = useState("");
   const [posting, setPosting] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailedState] = useState(false);
+  const setFailed = (next: boolean) => {
+    setFailedState(next);
+    onFailedChange?.(next);
+  };
   const [token, setToken] = useState<MentionToken | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -87,6 +99,17 @@ export function Composer({ locale, channelName, members, decideKey, onPost }: Co
     input.focus();
   };
 
+  const canSuggest = !posting && draft.trim() === "";
+  /** 候補を入力欄に入れる。直してから投稿できるように、ここでは投稿しない。 */
+  const fill = (text: string) => {
+    if (canSuggest) {
+      nextCaret.current = text.length;
+      setDraft(text);
+    }
+    // ダブルクリックの 2 打目でも、続けて Enter で投稿できるように、フォーカスを入力欄に戻す。
+    inputRef.current?.focus();
+  };
+
   const submit = async () => {
     if (isPosting.current || draft.trim() === "") return;
     isPosting.current = true;
@@ -122,7 +145,8 @@ export function Composer({ locale, channelName, members, decideKey, onPost }: Co
     });
     if (action === null) return;
     event.preventDefault();
-    if (action === "send") void submit();
+    // ほかのボタンを押したままの Enter がフォーカスと一緒に移ってきても、書きかけの文を送らない。
+    if (action === "send" && !event.repeat) void submit();
     if (action === "accept-mention" && active !== undefined) accept(active);
     if (action === "dismiss-mention-list") {
       dismissedStart.current = token?.start ?? null;
@@ -144,7 +168,7 @@ export function Composer({ locale, channelName, members, decideKey, onPost }: Co
           <div class="pw-mentions-label" aria-hidden="true">
             {message(locale, "mention-candidates-label")}
           </div>
-          <ul id={LIST_ID} class="pw-list" role="listbox" aria-label={message(locale, "mention-candidates-label")}>
+          <ul id={listId} class="pw-list" role="listbox" aria-label={message(locale, "mention-candidates-label")}>
             {candidates.map((member) => (
               <li
                 key={member.id}
@@ -166,18 +190,25 @@ export function Composer({ locale, channelName, members, decideKey, onPost }: Co
       <div class="pw-composer-row">
         <textarea
           ref={inputRef}
-          id={INPUT_ID}
+          id={inputId}
           class="pw-input pw-composer-input"
           rows={1}
-          aria-label={message(locale, "channel.compose")}
-          placeholder={message(locale, "composer-placeholder", { channel: channelName })}
+          aria-label={message(locale, purpose === "thread" ? "thread-input-placeholder" : "channel.compose")}
+          placeholder={
+            purpose === "thread"
+              ? message(locale, "thread-input-placeholder")
+              : message(locale, "composer-placeholder", { channel: channelName })
+          }
           aria-autocomplete="list"
-          aria-controls={active === undefined ? undefined : LIST_ID}
+          aria-controls={active === undefined ? undefined : listId}
           aria-activedescendant={active === undefined ? undefined : optionId(active)}
           value={draft}
           readOnly={posting}
           onInput={(event: InputEvent) => {
-            setDraft((event.currentTarget as HTMLTextAreaElement).value);
+            const { value } = event.currentTarget as HTMLTextAreaElement;
+            setDraft(value);
+            // 投稿できなかった文を消したら、送るのをやめたとみなす。
+            if (failed && value.trim() === "") setFailed(false);
             syncMention();
           }}
           onKeyDown={onKeyDown}
@@ -196,6 +227,16 @@ export function Composer({ locale, channelName, members, decideKey, onPost }: Co
           {message(locale, posting ? "channel.posting" : "channel.post")}
         </Button>
       </div>
+      {suggestions.length === 0 ? null : (
+        // 書き始めても消さずに、使えない見た目にする。消すと上のカードが動き、ダブルクリックの 2 打目がカードのボタンに当たりうる。
+        <div class="pw-suggestions" role="group" aria-label={message(locale, "request-suggestions-label")}>
+          {suggestions.map((text) => (
+            <Button key={text} variant="secondary" ariaDisabled={!canSuggest} onClick={() => fill(text)}>
+              {text}
+            </Button>
+          ))}
+        </div>
+      )}
     </form>
   );
 }

@@ -49,6 +49,14 @@ regexes = [
   '''^b4f0fcab9a1219d7cf8349facbb42b40a953a06b521b37ed607ccb111202c078$''',
 ]
 
+# 出口検査（reply_guard）のテストが実行スクリプトとして止める curl の例のヘッダー値（固定の語）。秘密ではない。
+[[allowlists]]
+description = "出口検査のテストの curl の例の X-API-Key の値"
+targetRules = ["curl-auth-header"]
+condition = "AND"
+paths = ['''^crates/pelway-contract/src/reply_guard\.rs$''']
+regexes = ['''^synthetic$''']
+
 # 削除済みの文書にある、example.com へのハンドシェイクの例の Sec-WebSocket-Key（固定値）。
 # このヘッダーは接続ごとの使い捨ての乱数で、認証情報ではない（RFC 6455 の 4.1 節）。秘密ではない。
 # ファイルは削除済みだが、main の検査は git 履歴全体を見るため、この除外は残す。

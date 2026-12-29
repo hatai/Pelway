@@ -8,7 +8,7 @@
 //!
 //! - サーバーは **承認 API（approve）が呼ばれない限り何も送らない**。
 //!   コメント保存は送信状態へ一切遷移しない。
-//! - 承認には `card_id`・`card_version`・`snapshot_hash`・`idempotency_key` が必須。
+//! - 承認には `card_id`・`card_version`・`snapshot_hash`・`send_route`・`idempotency_key` が必須。
 //! - `snapshot_hash` は正規化した操作の中身（[`snapshot::ActionPayload`]：操作の種類・
 //!   宛先・件名・本文・添付・使うアカウント・範囲・参照版・integration 版）からだけ計算する。
 //!   コメントは対象外で、コメント保存で `snapshot_hash` は変わらない（#87）。変わるのは
@@ -25,6 +25,7 @@
 #![forbid(unsafe_code)]
 
 pub mod approval;
+pub mod assignee;
 pub mod decision;
 pub mod handoff;
 pub mod ids;
@@ -35,6 +36,7 @@ pub mod message;
 pub mod pseudonym;
 pub mod reply_guard;
 pub mod reply_guard_attachment;
+pub mod reply_guard_pipeline;
 pub mod server_status;
 pub mod snapshot;
 pub mod store;

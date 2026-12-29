@@ -2,7 +2,7 @@
 // Windows の実行ファイルには .exe が付くので、ホストの target triple から拡張子を決める。
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { exitStatus } from "./lib/tool-cmd";
+import { exitStatus, toolCmd } from "./lib/tool-cmd";
 
 const run = (cmd: string[]): string => {
   const r = Bun.spawnSync(cmd, { stdout: "pipe", stderr: "inherit" });
@@ -17,13 +17,13 @@ const show = (cmd: string[]) => {
   if (r.exitCode !== 0) process.exit(exitStatus(r.exitCode));
 };
 
-show(["rustc", "--version"]);
-show(["cargo", "--version"]);
-show(["rustfmt", "--version"]);
-show(["cargo", "clippy", "--version"]);
+show([toolCmd("rustc"), "--version"]);
+show([toolCmd("cargo"), "--version"]);
+show([toolCmd("rustfmt"), "--version"]);
+show([toolCmd("cargo"), "clippy", "--version"]);
 
-const sysroot = run(["rustc", "--print", "sysroot"]).trim();
-const host = run(["rustc", "-vV"]).split(/\r?\n/).find((l) => l.startsWith("host:"))?.slice("host:".length).trim() ?? "";
+const sysroot = run([toolCmd("rustc"), "--print", "sysroot"]).trim();
+const host = run([toolCmd("rustc"), "-vV"]).split(/\r?\n/).find((l) => l.startsWith("host:"))?.slice("host:".length).trim() ?? "";
 const exe = host.includes("-windows-") ? ".exe" : "";
 const profdata = join(sysroot, "lib", "rustlib", host, "bin", `llvm-profdata${exe}`);
 const cov = join(sysroot, "lib", "rustlib", host, "bin", `llvm-cov${exe}`);
@@ -41,7 +41,7 @@ show([cov, "--version"]);
 // rust を入れ直す（#596）。成分の実体は上の検査で揃っていても、名前のずれはここで落とす。
 const version = run(["mise", "config", "get", "-f", "mise.toml", "tools.rust.version"]).trim();
 const installed = new Set(
-  run(["rustup", "component", "list", "--installed", "--toolchain", version])
+  run([toolCmd("rustup"), "component", "list", "--installed", "--toolchain", version])
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean)

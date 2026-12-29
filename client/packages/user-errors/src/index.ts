@@ -82,7 +82,7 @@ function classify(error: object): Classified | null {
   }
   if (name === "TimeoutError") return { kind: "timeout" };
   // @pelway/core の LiveError。response は、契約の形でない応答。
-  if (name === "LiveError" && kind === "network") return { kind: "network" };
+  if (name === "LiveError" && (kind === "network" || kind === "timeout")) return { kind };
   if (name === "LiveError" && kind === "response") return { kind: "server" };
   return null;
 }

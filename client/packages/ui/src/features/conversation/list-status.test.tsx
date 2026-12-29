@@ -5,7 +5,15 @@ import { ChannelView, type ChannelViewProps } from "@pelway/ui";
 
 afterEach(cleanup);
 
-const hello = { id: "1", authorId: "m-tanaka", author: "田中", isAi: false, body: "おはよう", createdAt: 0 };
+const hello = {
+  id: "1",
+  authorId: "m-tanaka",
+  author: "田中",
+  isAi: false,
+  body: "おはよう",
+  createdAt: 0,
+  threadRootId: null,
+};
 
 function open(props: Partial<ChannelViewProps>, locale: Locale = "ja") {
   const base: ChannelViewProps = {
@@ -21,9 +29,19 @@ function open(props: Partial<ChannelViewProps>, locale: Locale = "ja") {
     onSelectViewer: () => {},
     onPost: async () => true,
     approvals: [],
+    handovers: [],
+    onChangeAssignee: () => undefined,
+    decisions: [],
+    onDecide: () => {},
+    view: "channel",
+    onSelectView: () => {},
+    today: { status: "ready", decisions: [], mails: [], requests: [] },
+    aiWaiting: 0,
+    isScriptMode: false,
     onApprove: () => {},
     onRevise: async () => true,
     onShowLatest: () => {},
+    onConfirmOutcome: async () => "confirmed" as const,
   };
   render(ChannelView, { props: { ...base, ...props } });
 }
