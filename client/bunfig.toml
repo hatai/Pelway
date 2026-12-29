@@ -60,7 +60,7 @@ excludeFiles = ["**/*.test.ts", "**/*.test.tsx"]
 [lint.overrides.rules]
 "no-restricted-syntax" = [
   "error",
-  { selector = ":matches(ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']):not(:has(> Literal[value=/^(\\.\\/(?!.*\\.\\.)|@pelway\\/contracts$)/]))", message = "packages/core が import できるのは @pelway/contracts と、./ で読む src の中だけ（ADR 0014）" },
+  { selector = ":matches(ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']):not(:has(> Literal[value=/^(\\.\\/(?!.*\\.\\.)|@pelway\\/contracts$|mdast(-util-from-markdown|-util-gfm-strikethrough)?$|micromark-extension-cjk-friendly(-gfm-strikethrough)?$)/]))", message = "packages/core が import できるのは @pelway/contracts と、発言の本文を読む部品（ADR 0020）と、./ で読む src の中だけ（ADR 0014）" },
 ]
 
 # packages/user-errors の依存の向き（ADR 0014）。main も読むので、画面の部品は入れない。

@@ -46,7 +46,7 @@ const DISABLED = [
 ];
 
 // 技術 06 の「表示名の文字規則」（#ch06-display-name）が禁じる文字。
-const HIDDEN_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u{FE00}-\u{FE0F}\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/u;
+const HIDDEN_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Variation_Selector}\u{E0000}-\u{E007F}]/u;
 
 const URL_CHARACTER = /[\w\-.~:/?#[\]@!$&'()*+,;=%]/;
 
