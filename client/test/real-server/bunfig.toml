@@ -1,0 +1,5 @@
+# 本物のデモサーバーにつなぐ試験（mise run client:real-server）の設定。
+# client/bunfig.toml の happy-dom は fetch を偽物に替えるので、読み込まない。
+# preload は、起動した場所（client/）から見たパス。
+[test]
+preload = ["./test/hermetic.ts"]

@@ -58,6 +58,7 @@ mise run client:storybook   # UI 部品のカタログ（Storybook）を開く
 mise run client:verify      # 整形・lint・文言検査・未使用コードの検査・型検査・試験・Storybook のビルド（mise run verify からも回る）
 mise run client:vrt         # カタログの全ストーリーを撮り、基準の画像と比べる
 mise run client:e2e         # ビルドしたアプリを Electron とブラウザで開いて試験する（docs/client-ui-testing.md の 5 節）
+mise run client:real-server # 通信層を、ビルドした本物のデモサーバーにつないで試験する
 ```
 
 デモ機の Windows で、まっさらな状態から起動する手順と実機での確認項目は [docs/testing/windows-client-dev.md](../docs/testing/windows-client-dev.md) にある。

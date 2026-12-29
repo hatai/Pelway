@@ -69,4 +69,4 @@ mise run client:e2e -- --headed --step     # 1 手ずつ進める（画面のあ
 - `mise run client:dev` での起動と見た目は、試験では確かめられないので、動かして見る。サーバーにつながればチャンネルの会話が出て、つながらなければ「つながっていません」と出る。手順は verify-pelway の `features/client-ui.md`、全言語での見え方の手順は `client/README.md`。
 - 実際の Chromium の描画・OS 連携・ウィンドウの挙動を `bun test` で合格にしない。E2E に無い流れは `mise run client:dev` で確かめる。
 - 実機の IME・文字選択・NVDA・VoiceOver・Orca は 3 OS で確かめる。happy-dom の試験はその代わりにならない。
-- 通信層と画面の試験と E2E は、偽の Pelway サーバー（`client/test/fake-pelway-server.ts`）の上で動く。CORS と実サーバーとの食い違いは検出できない（CSP は E2E だけが検出する）ので、通信を変えたときは `mise run client:dev` で実サーバーと Electron の開発版を起動して確かめる。
+- 通信層と画面の試験と E2E は、偽の Pelway サーバー（`client/test/fake-pelway-server.ts`）の上で動く。本物のデモサーバーにつなぐのは `mise run client:real-server` だけで、通信層による会話の取得と投稿までを見る（CI では `client-e2e.yml` が回す）。CORS と、カードなどほかの経路の実サーバーとの食い違いは検出できない（CSP は E2E だけが検出する）ので、通信を変えたときは `mise run client:dev` で実サーバーと Electron の開発版を起動して確かめる。
