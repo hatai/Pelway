@@ -5,7 +5,8 @@
 //! 呼び、不変 key へ移してから発言を確定する。
 //!
 //! 内部の行（[`AttachmentRow`]）はメモリに持つ。応答やログに出ないよう、`Serialize` も
-//! `Debug` も実装しない。
+//! `Debug` も実装しない。DB にも残すのは `pelway-db` の `ChatDb` で、起動したときは
+//! [`AttachmentVault::restore`] で戻す。
 
 use std::collections::{HashMap, HashSet};
 
@@ -27,10 +28,50 @@ pub enum OriginKind {
     BotNew,
 }
 
+impl OriginKind {
+    /// DB の列の値。[`Self::parse`] と対になる。
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::HumanUpload => "human_upload",
+            Self::BotForward => "bot_forward",
+            Self::BotNew => "bot_new",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "human_upload" => Some(Self::HumanUpload),
+            "bot_forward" => Some(Self::BotForward),
+            "bot_new" => Some(Self::BotNew),
+            _ => None,
+        }
+    }
+}
+
 /// 出口検査の結果。検査器をつなぐ #461 が、検査した後の値を足す。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InspectResult {
     NotInspected,
+}
+
+impl InspectResult {
+    /// DB の列の値。[`Self::parse`] と対になる。
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NotInspected => "not_inspected",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "not_inspected" => Some(Self::NotInspected),
+            _ => None,
+        }
+    }
 }
 
 /// 添付の内部の行。
@@ -52,7 +93,9 @@ pub struct AttachmentRow {
 }
 
 impl AttachmentRow {
-    fn to_ref(&self) -> AttachmentRef {
+    /// 発言に載せる、利用者向けの参照。
+    #[must_use]
+    pub fn to_ref(&self) -> AttachmentRef {
         AttachmentRef {
             attachment_id: self.attachment_id.clone(),
             name: self.name.clone(),
@@ -99,6 +142,15 @@ impl AttachmentVault {
     #[must_use]
     pub fn row(&self, workspace_id: &WorkspaceId, id: &AttachmentId) -> Option<AttachmentRow> {
         self.state().row(workspace_id, id).cloned()
+    }
+
+    /// 保存先から読んだ、確定済みの行を加える。
+    pub fn restore(&self, rows: impl IntoIterator<Item = AttachmentRow>) {
+        let mut state = self.state();
+        for row in rows {
+            let saved = state.rows.entry(row.workspace_id.clone()).or_default();
+            saved.insert(row.attachment_id.clone(), row);
+        }
     }
 
     /// `workspace_id` の確定した添付の中身が、いまもあるか。中身は読まない。
