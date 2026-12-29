@@ -97,7 +97,7 @@ Issue・PR のコメントは、書き込み権限のある人と bot の分だ�
 
 ### マージキュー待ちの PR
 
-投入は `/trunk merge` のコメントで行う。投入した後の確かめ方、断られたとき、キューから外れたときの扱いは、skill `command-team` の `references/merge.md` の「投入したあと」に従う。
+投入は `/trunk merge` のコメントで行う。投入した後の確かめ方、断られたとき、キューから外れたときの扱いは、skill `command-team` の `references/merge.md` の「投入したあと」に従う。キューから外れた PR を見つけたときに、指揮役が投入し直すか作成者に知らせるかも、同じファイルで決まる。
 
 - 補助記録の `waiting_on` は、見張りが GitHub の `reviewDecision` から決める。レビューは PR のコメントで残すので、レビューが済んだ PR やキューに入った PR でも `review` のままのことがある。実際の待ち先は、レビューのコメント・必須チェック・`trunk-io[bot]` のコメントで確かめる
 - Trunk の main への追いつき方・`/trunk cancel` の効果はこのリポジトリでは未確認である。競合で止まった PR の見分け方は skill `implement-issue` の `references/results.md` の「マージする」に従う。未確認の動作を実測済みのように扱わない。Trunk の動作の公式文書: https://docs.trunk.io/merge-queue/using-the-queue/reference.md 、https://docs.trunk.io/merge-queue/getting-started.md 、https://docs.trunk.io/merge-queue/administration/advanced-settings.md

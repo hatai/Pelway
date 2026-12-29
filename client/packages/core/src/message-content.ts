@@ -55,7 +55,7 @@ const URL_CHARACTER = /[\w\-.~:/?#[\]@!$&'()*+,;=%]/;
 
 // 宛先の切り出しは、サーバーの規則（`crates/pelway-contract/src/store.rs` の `mention_tokens`）に合わせる。
 const MENTION = /(?<![A-Za-z0-9._%+-])[@＠]([\p{Alphabetic}\p{N}_-]+)/uy;
-const HOST_END = /[A-Za-z0-9]\.[A-Za-z]{2,}(?::\d*)?$/;
+const HOST_END = /[\p{Alphabetic}\p{N}]\.[A-Za-z]{2,}(?::\d*)?$/u;
 const MAX_HOST_END = 80;
 const AFTER_HOST = /[\w\-.~:/?#@＠!$&'*+,;=%]/;
 const AFTER_URL = /[\w\-.~:/?#@＠!$&'*+,;=%\p{Alphabetic}\p{N}]/u;
@@ -316,7 +316,7 @@ function mentionRanges(body: string, names: ReadonlySet<string>): Range[] {
   // URL の続きに使える文字。続きでなければ null。範囲の決め方はサーバーの `UrlPath` に合わせる。
   let path: RegExp | null = null;
   while (at < body.length) {
-    if (/^https?:\/\//.test(body.slice(at, at + 8))) {
+    if (/^https?:\/\//i.test(body.slice(at, at + 8))) {
       const url = body.slice(at, urlEnd(body, at));
       // `**https://…**@名前` のように、`@` の直前にある強調の閉じで終える。
       const close = url.search(/[*~]@/);

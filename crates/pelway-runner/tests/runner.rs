@@ -177,7 +177,9 @@ impl LlmGateway for SeqGateway {
 struct SchemaGateway {
     calls: AtomicUsize,
     draft_calls: AtomicUsize,
+    ab_text: Option<String>,
     draft_text: Option<String>,
+    draft_error: Option<LlmError>,
     requests: Mutex<Vec<String>>,
 }
 
@@ -189,9 +191,18 @@ impl LlmGateway for SchemaGateway {
             .expect("requests")
             .push(format!("{req:?}"));
         if !is_draft_request(&req) {
-            return Ok(ab_reply());
+            return Ok(match &self.ab_text {
+                Some(text) => ChatReply {
+                    text: text.clone(),
+                    usage: Usage::default(),
+                },
+                None => ab_reply(),
+            });
         }
         self.draft_calls.fetch_add(1, Ordering::SeqCst);
+        if let Some(error) = &self.draft_error {
+            return Err(error.clone());
+        }
         Ok(match &self.draft_text {
             Some(text) => ChatReply {
                 text: text.clone(),
@@ -761,6 +772,44 @@ fn draft_fallback_follows_chosen_option() {
     assert!(draft.body.contains(&outcome.selected.body), "{draft:?}");
     assert!(!draft.body.contains("2週間"), "{draft:?}");
     assert!(draft.template, "フォールバックの下書きは定型の印付き");
+}
+
+/// 句点で終わる複数の文の案でも、定型の下書きは案の全文を保ち、
+/// 案の直後に固定文を続けない。
+#[test]
+fn draft_fallback_keeps_multiline_option_intact() {
+    let option_a = "納期の延長を実現する方法。\n段階的に納品し、残りを2週間後に納める。";
+    let ab_text = r#"{"option_a": "納期の延長を実現する方法。\n段階的に納品し、残りを2週間後に納める。", "option_b": "範囲を絞って納期を守る案"}"#;
+    let gateway = Arc::new(SchemaGateway {
+        ab_text: Some(ab_text.to_owned()),
+        draft_error: Some(LlmError::NotSent("接続できない".to_owned())),
+        ..SchemaGateway::default()
+    });
+    let (store, ledger, runner) = fixture(DataStore::new_demo_seeded(now()), gateway);
+    let (_, task_id) = mention_to_decision(&store, &runner);
+    let (outcome, draft) = decide_to_draft(&ledger, &runner, &task_id, "a");
+    assert_eq!(outcome.selected.body, option_a);
+    assert!(draft.body.contains(option_a), "{draft:?}");
+    assert!(
+        draft.body.contains(&format!("{option_a}\n")),
+        "案の直後は改行: {draft:?}"
+    );
+    assert!(draft.template, "フォールバックの下書きは定型の印付き");
+}
+
+/// 台本モードの短い案でも、定型の下書きでは案の直後に改行が来る。
+#[test]
+fn script_mode_places_newline_after_chosen_option() {
+    let (store, ledger, runner) =
+        fixture(DataStore::new_demo_seeded(now()), Arc::new(ScriptGateway));
+    let (_, task_id) = mention_to_decision(&store, &runner);
+    let (outcome, draft) = decide_to_draft(&ledger, &runner, &task_id, "a");
+    let option = "納期を2週間延ばす案";
+    assert_eq!(outcome.selected.body, option);
+    assert!(
+        draft.body.contains(&format!("{option}\n")),
+        "案の直後は改行: {draft:?}"
+    );
 }
 
 /// `tests/fixtures/draft_replies.txt` の `=== <名前>` で区切った応答本文（合成）。
