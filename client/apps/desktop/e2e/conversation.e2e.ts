@@ -254,6 +254,20 @@ test("「今日」の画面で判断待ちを決めると、会話のカード�
   await expect(screen.getByText(/◆ 決定 · 山本/)).toBeVisible();
 });
 
+test("「今日」の文をクリックした後も、PageDown で下へ読み進められる", async ({ keyboard, resize, screen, server }) => {
+  await resize(960, 640);
+  for (let count = 1; count <= 8; count += 1) server.addDecision(`${count} 件目の判断`, "延ばす", "分けて納品する");
+  await screen.getByRole("button", "サイドバー").tap();
+  await screen.getByRole("option", "山本").tap();
+  await screen.getByRole("button", "サイドバー").tap();
+  await screen.getByRole("option", "今日 8").tap();
+  const heading = screen.getByRole("heading", /^自分の判断待ち/);
+  await expect(heading).toBeInViewport();
+  await heading.tap();
+  await keyboard.press("PageDown");
+  await expect(heading).not.toBeInViewport();
+});
+
 test("「今日」の項目から開くと、会話を読み返す位置にあるカードでも、見える所に出たままになる", async ({
   screen,
   server,

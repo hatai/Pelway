@@ -295,8 +295,10 @@
   overflow-y: auto;
 }
 
-/* 端の項目のフォーカスの枠が、列の端で切れないようにする。 */
+/* 端の項目のフォーカスの枠が、列の端で切れないようにする。
+   Firefox は、一部でも見えている項目へフォーカスが移ってもスクロールしないので、項目の高さの分だけ内側を見える範囲とする。 */
 .pw-rail {
+  scroll-padding-block: var(--pw-size-row-min);
   inline-size: var(--pw-size-sidebar);
   padding: var(--pw-space-4);
 }
