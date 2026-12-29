@@ -1,7 +1,8 @@
 /** @jsxImportSource octane */
 import { message, type Locale } from "@pelway/i18n";
 import { Banner, Button } from "@pelway/ui";
-import { useId } from "octane";
+import { useId, useLayoutEffect, useRef } from "octane";
+import type { KeyboardEvent } from "octane";
 
 export interface DecisionCardItem {
   id: string;
@@ -32,7 +33,7 @@ export interface DecisionCardProps {
 }
 
 /** 案の呼び名（A、B、…）。ハルの投稿の「案A」「案B」と同じ順にする。 */
-const labelOf = (index: number) => String.fromCharCode("A".charCodeAt(0) + index);
+export const labelOf = (index: number) => String.fromCharCode("A".charCodeAt(0) + index);
 
 /** 待ち時間を、大きいほうから 2 つの単位で出す。1 分に満たなければ 1 分とする。 */
 function waitText(locale: Locale, waitMs: number): string {
@@ -52,6 +53,10 @@ function waitText(locale: Locale, waitMs: number): string {
     .join(" ");
 }
 
+/** 決めた時刻の短い形。 */
+export const clockText = (locale: Locale, at: number): string =>
+  new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
+
 /** 判断カード。案を 1 つ選んで決める。決めた後は、選んだ案と決めた人と時刻だけを出す。 */
 export function DecisionCard({ locale, item, onDecide }: DecisionCardProps) {
   const { id, question, options, requester, waitMs, deciding, outcome, closed, failed } = item;
@@ -60,9 +65,26 @@ export function DecisionCard({ locale, item, onDecide }: DecisionCardProps) {
   const shown = options
     .map((option, index) => ({ ...option, label: labelOf(index) }))
     .filter((option) => outcome === null || option.id === outcome.optionId);
+  const cardRef = useRef<HTMLElement | null>(null);
+  const titleRef = useRef<HTMLHeadingElement | null>(null);
+  const hasFocus = () => cardRef.current?.contains(document.activeElement) === true;
+  // 描画の後では、消えたボタンにあったフォーカスがカードの中だったのか分からないので、先に見ておく。
+  const hadFocus = hasFocus();
+  useLayoutEffect(() => {
+    // 見出しが画面の外にあるとき、そこまで動かすと、会話が下端への追従をやめる。
+    if (hadFocus && !hasFocus()) titleRef.current?.focus({ preventScroll: true });
+  });
 
   return (
-    <section class="pw-decision" aria-labelledby={headingId}>
+    <section
+      ref={cardRef}
+      class="pw-decision"
+      aria-labelledby={headingId}
+      onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
+        // 押し続けた Enter で、保存されなかった決定を送り直さない。
+        if (event.repeat && event.key === "Enter") event.preventDefault();
+      }}
+    >
       <div class="pw-decision-meta">
         <span>{message(locale, "decision-requested-by", { name: requester })}</span>
         {isWaiting ? (
@@ -71,7 +93,7 @@ export function DecisionCard({ locale, item, onDecide }: DecisionCardProps) {
           </span>
         ) : null}
       </div>
-      <h2 class="pw-decision-question" id={headingId}>
+      <h2 ref={titleRef} class="pw-decision-question" id={headingId} tabIndex={-1}>
         {question}
       </h2>
       <ul class="pw-decision-options">
@@ -82,10 +104,10 @@ export function DecisionCard({ locale, item, onDecide }: DecisionCardProps) {
             </div>
             {isWaiting ? (
               <Button
-                disabled={deciding}
+                ariaDisabled={deciding}
                 onClick={(event) => {
                   // 「今日」の「会話で開く」をダブルクリックすると、2 打目が入れ替わりに出たここに当たることがある。
-                  if (event.detail <= 1) onDecide(id, option.id);
+                  if (event.detail <= 1 && !deciding) onDecide(id, option.id);
                 }}
               >
                 {message(locale, "decision-choose-option", { label: option.label })}
@@ -94,7 +116,12 @@ export function DecisionCard({ locale, item, onDecide }: DecisionCardProps) {
           </li>
         ))}
       </ul>
-      {outcome === null ? null : <DecisionMark locale={locale} outcome={outcome} />}
+      {outcome === null ? null : (
+        // 結果は `useDecisionAnnouncement` が読み上げる。会話の `role="log"` にもう一度読ませない。
+        <div class="pw-decision-mark" aria-live="off">
+          <DecisionMark locale={locale} outcome={outcome} />
+        </div>
+      )}
       {deciding ? <Banner tone="info">{message(locale, "decision-deciding")}</Banner> : null}
       {closed ? <Banner tone="info">{message(locale, "decision-closed")}</Banner> : null}
       {failed ? (
@@ -114,11 +141,10 @@ export interface DecisionMarkProps {
 /** 決めた人と時刻。 */
 export function DecisionMark({ locale, outcome }: DecisionMarkProps) {
   const { decider, decidedAt } = outcome;
-  const clock = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const full = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short" });
   return (
     <time class="pw-decision-mark" dateTime={new Date(decidedAt).toISOString()} title={full.format(decidedAt)}>
-      {message(locale, "decision-mark", { name: decider, time: clock.format(decidedAt) })}
+      {message(locale, "decision-mark", { name: decider, time: clockText(locale, decidedAt) })}
     </time>
   );
 }

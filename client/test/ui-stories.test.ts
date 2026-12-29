@@ -1,12 +1,15 @@
 // packages/ui の部品には必ずストーリーを付ける決まりの検査。どのストーリーも、エラーなく描けることまで確かめる。
 // 部品を動的に集めて読むため、import の向きを文字列で検査する packages/ui の中ではなく、ここに置く。
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Glob } from "bun";
 import { act as actOctane } from "octane";
 import { act, createElement, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
+import axe from "axe-core";
+import { axeExceptions } from "./axe-exceptions";
 
 type Args = Record<string, unknown>;
 type Story = { args?: Args; render?: (args: Args, context: never) => ReactNode };
@@ -125,4 +128,121 @@ test("render の中で直接 React の Hook を呼ぶストーリーも描ける
   await drawStory({ component: () => null, args: { first: "最初" } }, story);
   expect(consoleError).not.toHaveBeenCalled();
   expect(document.body.textContent).toBe("effect の後");
+});
+
+type ToolbarItem = string | { value?: unknown };
+type PreviewWithGlobals = {
+  globalTypes?: Record<string, { toolbar?: { items?: ToolbarItem[] } }>;
+};
+const previewModule = (await import("../packages/ui/.storybook/preview")) as { default?: unknown };
+const preview = previewModule.default;
+
+function toolbarValues(previewConfig: unknown, name: string): unknown[] {
+  const globalTypes = (previewConfig as PreviewWithGlobals | undefined)?.globalTypes;
+  return (globalTypes?.[name]?.toolbar?.items ?? []).map((item) => (typeof item === "string" ? item : item.value));
+}
+
+function requirePreview() {
+  if (preview === undefined) throw new Error("packages/ui/.storybook/preview.ts に default export がありません");
+  return preview as Parameters<typeof setProjectAnnotations>[0];
+}
+
+const project = requirePreview();
+const projectAnnotations = setProjectAnnotations(project);
+beforeAll(projectAnnotations.beforeAll);
+
+test("カタログの言語と配色をツールバーで切り替えられる", async () => {
+  expect(toolbarValues(preview, "locale")).toEqual(["ja", "en"]);
+  expect(toolbarValues(preview, "theme")).toEqual(["light", "dark", "light-high-contrast", "dark-high-contrast"]);
+
+  const { default: meta, Japanese } = await import("../packages/ui/src/DemoBanner.stories");
+  const composed = composeStory(Japanese, meta);
+  await actOctane(() => composed.run({ globals: { ...composed.globals, locale: "en", theme: "dark" } }));
+  expect(document.documentElement.lang).toBe("en");
+  expect(document.documentElement.dataset["pwTheme"]).toBe("dark");
+  expect(document.body.textContent).toContain("Demo · simulated responses");
+  expect(document.body.textContent).not.toContain("デモ・模擬応答");
+});
+
+test("カタログの言語と配色は、未設定なら日本語と Light にする", async () => {
+  const { default: meta, Japanese } = await import("../packages/ui/src/DemoBanner.stories");
+  const composed = composeStory(Japanese, meta);
+  await actOctane(() => composed.run({ globals: { ...composed.globals, locale: undefined, theme: undefined } }));
+  expect(document.documentElement.lang).toBe("ja");
+  expect(document.documentElement.dataset["pwTheme"]).toBe("light");
+});
+
+test("カタログの言語と配色は、不正な値なら日本語と Light に戻す", async () => {
+  const { default: meta, Japanese } = await import("../packages/ui/src/DemoBanner.stories");
+  const composed = composeStory(Japanese, meta);
+  await actOctane(() => composed.run({ globals: { ...composed.globals, locale: "xx", theme: "unknown" } }));
+  expect(document.documentElement.lang).toBe("ja");
+  expect(document.documentElement.dataset["pwTheme"]).toBe("light");
+});
+
+/** Storybook では Octane 部品を display: contents の host に入れる。host は React との橋だけなので、axe には本番の DOM に近い複製を見せる。 */
+function productionLikeDom() {
+  const originals = [...document.body.children];
+  const detach = document.createDocumentFragment();
+  for (const child of originals) detach.appendChild(child);
+  const copy = document.createElement("div");
+  for (const child of originals) copy.appendChild(child.cloneNode(true));
+  for (;;) {
+    const host = copy.querySelector("[data-octane-compat]");
+    if (host === null) break;
+    host.replaceWith(...host.childNodes);
+  }
+  document.body.appendChild(copy);
+  return { copy, restore: () => document.body.appendChild(detach) };
+}
+
+async function runAxeOnProductionLikeDom() {
+  const { copy, restore } = productionLikeDom();
+  try {
+    return await axe.run(copy);
+  } finally {
+    copy.remove();
+    restore();
+  }
+}
+
+const catalogStories = storyFiles.flatMap(({ path, meta, stories }) =>
+  Object.entries(stories).map(([exportName, story]) => ({
+    name: `${path} の ${exportName}`,
+    meta,
+    story,
+  })),
+);
+
+test.each(catalogStories)("ストーリーを English でも進められる: $name", async ({ meta, story }) => {
+  const composed = composeStory(story as never, meta as never);
+  await actOctane(() => composed.run({ globals: { ...composed.globals, locale: "en" } }));
+  expect(document.documentElement.lang).toBe("en");
+});
+
+test.each(catalogStories)("ストーリーの axe 違反がない: $name", async ({ name, meta, story }) => {
+  const composed = composeStory(story as never, meta as never);
+  await actOctane(() => composed.run());
+  const results = await runAxeOnProductionLikeDom();
+  const allowed = new Set(
+    axeExceptions.filter((exception) => exception.story === name).map((exception) => exception.rule),
+  );
+  const violations = results.violations.filter(({ id }) => !allowed.has(id));
+  expect(
+    violations.map(
+      ({ id, impact, nodes }) =>
+        `${id}${impact === undefined ? "" : ` (${impact})`}: ${nodes.map((node) => node.target.join(" ")).join(", ")}`,
+    ),
+  ).toEqual([]);
+});
+
+test("axe の例外は 1 か所の一覧で理由付きにする", () => {
+  const incomplete = axeExceptions.filter(
+    (exception) => exception.story.trim() === "" || exception.rule.trim() === "" || exception.reason.trim() === "",
+  );
+  expect(incomplete).toEqual([]);
+});
+
+test("axe の例外は今は 0 件", () => {
+  expect(axeExceptions).toEqual([]);
 });

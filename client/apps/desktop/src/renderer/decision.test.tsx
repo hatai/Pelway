@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { clearElectronBridge, installElectronBridge } from "@octanejs/electron";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@octanejs/testing-library";
+import type { Inbox, InboxItem } from "@pelway/contracts";
 import { message, type Locale, type MessageKey } from "@pelway/i18n";
 import { createFakePelwayServer, type FakePelwayServer } from "../../../../test/fake-pelway-server";
 import { App } from "./App";
@@ -75,12 +76,13 @@ test("「自分の判断待ち」と「自分の依頼」に、表示ユーザ�
 });
 
 test.each([
-  { kind: "simulated" as const, isSimulated: true },
-  { kind: "live" as const, isSimulated: false },
+  { kind: "simulated" as const, notice: "approval-simulated" as const },
+  { kind: "loopback" as const, notice: "approval-sent-loopback" as const },
+  { kind: "live" as const, notice: null },
 ])(
-  "承認したメールは、依頼した人の一覧で送信済みになり、疑似送信ならそう断る（$kind）",
-  async ({ kind, isSimulated }) => {
-    if (kind === "live") server.sendRoute = { kind, from: "hal@example.com" };
+  "承認したメールは、依頼した人の一覧で送信済みになり、疑似送信か模擬サーバー行きならそう断る（$kind）",
+  async ({ kind, notice }) => {
+    if (kind !== "simulated") server.sendRoute = { kind, from: "hal@example.com" };
     server.addCard("card-1", "本文");
     await open();
     fireEvent.click(await screen.findByRole("button", { name: ja("ext-send") }));
@@ -88,11 +90,17 @@ test.each([
       name: ja("approval-title", { address: "B社 ご担当者", state: ja("approval-sent") }),
     });
     viewAs("田中");
+    // 断りは送ったときの記録で決まり、いまの設定では変わらない。
+    if (kind !== "simulated") {
+      server.sendRoute = { kind: kind === "live" ? "loopback" : "live", from: "hal@example.com" };
+    }
     await poll();
     goToday();
     const requests = section("today-section-requests");
     expect(requests.getByText(ja("approval-sent"))).toBeTruthy();
-    expect(requests.queryByText(ja("approval-simulated")) !== null).toBe(isSimulated);
+    for (const key of ["approval-simulated", "approval-sent-loopback"] as const) {
+      expect(requests.queryByText(ja(key)) !== null).toBe(key === notice);
+    }
   },
 );
 
@@ -181,10 +189,155 @@ test("決定が届かなければ、保存されていないことを出して�
   };
   fireEvent.click(chooseB());
   await waitFor(() => expect(screen.getByText(ja("decision-deciding"))).toBeTruthy());
-  expect(chooseB().disabled).toBe(true);
+  expect(chooseB().getAttribute("aria-disabled")).toBe("true");
   await poll();
   expect(within(decisionCard()).getByText(ja("decision-failed"))).toBeTruthy();
-  expect(chooseB().disabled).toBe(false);
+  expect(chooseB().getAttribute("aria-disabled")).toBe("false");
+  expect(savedNotices()).toEqual([]);
+});
+
+const savedNotices = () =>
+  screen
+    .getAllByRole("status")
+    .flatMap(({ textContent }) => (textContent?.includes("に決まりました") ? [textContent] : []));
+
+test.each([{ where: "会話" }, { where: "今日" }])(
+  "$whereで決めると、案・決定者・時刻を読み上げの領域に 1 回だけ入れ、フォーカスを同じカードに残す",
+  async ({ where }) => {
+    server.addDecision(QUESTION, "延ばす", "分けて納品する");
+    await open();
+    if (where === "今日") goToday();
+    expect(savedNotices()).toEqual([]);
+    // 結果が入る前からある領域でないと、読み上げソフトが変化に気づかない。
+    const [region] = screen.getAllByRole("status").filter(({ textContent }) => textContent === "");
+    if (region === undefined) throw new Error("読み上げの領域がありません");
+    expect(region.closest("[hidden]")).toBeNull();
+    let added = 0;
+    const observer = new MutationObserver((records) => {
+      added += records.flatMap((record) => [...record.addedNodes]).filter((node) => node.textContent !== "").length;
+    });
+    observer.observe(region as Element, { childList: true, characterData: true, subtree: true });
+    chooseB().focus();
+    fireEvent.click(chooseB());
+    await waitFor(() => expect(savedNotices()).toHaveLength(1));
+    expect(savedNotices()[0]).toMatch(/^案Bに決まりました。分けて納品する 決定者は山本さん、時刻は\d{2}:\d{2}です。$/);
+    expect(document.activeElement).toBe(within(decisionCard()).getByRole("heading"));
+    // 会話の `role="log"` からは、同じ結果を読ませない。
+    expect(decisionCard().querySelector("time")?.closest('[aria-live="off"]')).not.toBeNull();
+    goChannel();
+    goToday();
+    await poll();
+    goChannel();
+    await waitFor(() => expect(added).toBe(1));
+    observer.disconnect();
+  },
+);
+
+test("前に決まった判断は、画面や表示ユーザーを替えても、もう一度読み上げの領域に入れない", async () => {
+  server.addDecision("先の判断", "延ばす", "分けて納品する");
+  server.addDecision(QUESTION, "値引きする", "据え置く");
+  await open();
+  fireEvent.click(chooseB());
+  await waitFor(() => expect(savedNotices()).toHaveLength(1));
+  fireEvent.click(within(screen.getByRole("region", { name: "先の判断" })).getByRole("button", { name: CHOOSE_B }));
+  await waitFor(() => expect(savedNotices()[0]).toContain("分けて納品する"));
+  goToday();
+  goChannel();
+  viewAs("田中");
+  await poll();
+  viewAs("山本");
+  await poll();
+  expect(savedNotices()).toHaveLength(1);
+  expect(savedNotices()[0]).toContain("分けて納品する");
+});
+
+test("決定を待つ間も、保存されなかった後も、フォーカスは押したボタンにあり、待つ間の Enter では送らない", async () => {
+  server.addDecision(QUESTION, "延ばす", "分けて納品する");
+  await open();
+  server.responder = async (request, serve) => {
+    if (request.path.endsWith("/decide")) throw new Error("refused");
+    return serve(request);
+  };
+  chooseB().focus();
+  fireEvent.click(chooseB());
+  await waitFor(() => expect(screen.getByText(ja("decision-deciding"))).toBeTruthy());
+  expect(document.activeElement).toBe(chooseB());
+  fireEvent.click(chooseB());
+  await poll();
+  expect(within(decisionCard()).getByText(ja("decision-failed"))).toBeTruthy();
+  expect(document.activeElement).toBe(chooseB());
+  // 押し続けた Enter では、選び直したことにしない。
+  expect(fireEvent.keyDown(chooseB(), { key: "Enter", repeat: true })).toBe(false);
+  expect(fireEvent.keyDown(chooseB(), { key: "Enter" })).toBe(true);
+  server.responder = null;
+  const before = decides().length;
+  fireEvent.click(chooseB());
+  await waitFor(() => expect(savedNotices()).toHaveLength(1));
+  expect(decides()).toHaveLength(before + 1);
+});
+
+test("ほかの画面で決まったことが取り直しで届いても、カードの外のフォーカスは動かず、読み上げもしない", async () => {
+  const { decision_id } = server.addDecision(QUESTION, "延ばす", "分けて納品する");
+  await open();
+  const input = screen.getByLabelText(ja("channel.compose"));
+  input.focus();
+  await server.fetch(`http://127.0.0.1:8787/v1/decisions/${decision_id}/decide`, {
+    method: "POST",
+    headers: { "x-pelway-member-id": "m-yamamoto", "x-pelway-member-kind": "human" },
+    body: JSON.stringify({ decision_id, version: 1, option_id: "a" }),
+  });
+  await poll();
+  expect(within(decisionCard()).getByText(ja("decision-closed"))).toBeTruthy();
+  expect(document.activeElement).toBe(input);
+  expect(savedNotices()).toEqual([]);
+});
+
+/** 一覧の応答の中身だけを差し替える。 */
+const editInbox = (edit: (inbox: Inbox) => Inbox) => {
+  server.responder = async (request, serve) => {
+    const response = await serve(request);
+    if (!request.path.endsWith("/inbox")) return response;
+    return new Response(JSON.stringify(edit((await response.json()) as Inbox)), { status: 200 });
+  };
+};
+
+test("引き継ぎの項目は、「今日」にメールとして出さず、件数にも入れない", async () => {
+  server.addCard("card-1", "本文");
+  const asHandoff = (items: InboxItem[]) =>
+    items.flatMap((item) => [item, { ...item, card_id: "card-handoff", action_kind: "agent_handoff" as const }]);
+  editInbox((inbox) => ({
+    needs_my_decision: asHandoff(inbox.needs_my_decision),
+    my_requests: asHandoff(inbox.my_requests),
+  }));
+  await open();
+  expect(screen.getByRole("option", { name: "今日 1" })).toBeTruthy();
+  goToday();
+  const mail = ja("today-mail", { address: "B社 ご担当者" });
+  expect(section("today-section-mine").getAllByText(mail)).toHaveLength(1);
+  viewAs("田中");
+  await poll();
+  expect(section("today-section-requests").getAllByText(mail)).toHaveLength(1);
+});
+
+test("表示中でないチャンネルの送信済みのメールは、承認待ちではないとも、社外へ送ったとも出さない", async () => {
+  server.addCard("card-1", "本文");
+  editInbox((inbox) => ({
+    ...inbox,
+    my_requests: inbox.my_requests.map((item) => ({
+      ...item,
+      card_id: "card-other",
+      channel_id: "ch-other",
+      state: "sent_awaiting_reply" as const,
+    })),
+  }));
+  await open();
+  viewAs("田中");
+  await poll();
+  goToday();
+  const requests = section("today-section-requests");
+  expect(requests.getByText(ja("today-mail-sent-unchecked"))).toBeTruthy();
+  expect(requests.queryByText(ja("approval-closed"))).toBeNull();
+  expect(requests.queryByText(ja("approval-sent"))).toBeNull();
 });
 
 test("一覧を取れないまま切れたら、空ではなく読み込めなかったと出す", async () => {

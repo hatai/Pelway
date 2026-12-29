@@ -51,9 +51,9 @@ function Harness({ tone = "success" }: { tone?: Tone }) {
 const click = (name: string) => fireEvent.click(screen.getByText(name, { selector: "button" }));
 const shown = () => screen.queryAllByText(TEXT).length;
 const advance = (ms: number) => act(() => void jest.advanceTimersByTime(ms));
-const item = () => document.querySelector(".pw-toast-item") as HTMLElement;
+const item = () => screen.getByRole("status").parentElement as HTMLElement;
 const dismissButton = () => screen.getByRole("button", { name: "閉じる" });
-const surface = () => document.querySelector(".pw-toasts");
+const surface = () => (screen.queryByText(TEXT)?.closest("[popover]") as HTMLElement | null) ?? null;
 
 test("残すトーストは時間では消えず、閉じると消える", async () => {
   render(Harness);
@@ -165,9 +165,10 @@ test.each(["neutral", "info", "success", "warning", "danger"] as const)(
     try {
       render(Harness, { props: { tone } });
       click("知らせる");
-      const colors = getComputedStyle(document.querySelector(".pw-toast") as HTMLElement);
+      const toast = screen.getByRole(tone === "danger" ? "alert" : "status");
+      const colors = getComputedStyle(toast);
       expect([colors.backgroundColor, colors.color]).toEqual(["rgb(1, 1, 1)", "rgb(2, 2, 2)"]);
-      const shape = document.querySelector(".pw-toast .pw-shape");
+      const shape = toast.querySelector('[aria-hidden="true"]');
       expect(shape !== null).toBe(tone === "danger" || tone === "warning");
       if (shape !== null) expect(getComputedStyle(shape).backgroundColor).toBe("rgb(2, 2, 2)");
     } finally {

@@ -1,0 +1,7 @@
+import { expect, test } from "bun:test";
+
+test("HTML の文字列で確かめる", () => {
+  const host = document.createElement("div");
+  expect(host.innerHTML).toContain("Ship it"); // flag
+  expect(host.outerHTML).toContain("Ship it"); // flag
+});

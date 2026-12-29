@@ -1,0 +1,7 @@
+import { expect, test } from "bun:test";
+
+test("操作できないことを確かめる", () => {
+  const button = screen.getByRole("button", { name: "送信" });
+  expect(button).toBeTruthy();
+  expect(button).toBeDisabled();
+});

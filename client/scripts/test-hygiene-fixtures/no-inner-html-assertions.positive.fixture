@@ -1,0 +1,8 @@
+import { expect, test } from "bun:test";
+
+test("見える文字と要素で確かめる", () => {
+  const host = document.createElement("div");
+  host.innerHTML = "<p>Ship it</p>";
+  expect(screen.getByText("Ship it")).toBeTruthy();
+  expect(host.querySelector("script")).toBeNull();
+});

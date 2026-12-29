@@ -1,7 +1,7 @@
 import type { InboxItem } from "@pelway/contracts";
 import type { ApprovalView, DecisionView } from "@pelway/core";
 import type { DecisionCardItem, TodayMail } from "@pelway/ui";
-import { mailStatus } from "./approval-item";
+import { currentAttempt, mailStatus } from "./approval-item";
 
 type NameOf = (memberId: string) => string;
 
@@ -26,15 +26,24 @@ export function decisionItem(view: DecisionView, nameOf: NameOf): DecisionCardIt
   };
 }
 
-/** 一覧の項目には疑似送信かどうかが無いので、承認カードで補う。送信済みのカードが手元に無ければ、送信済みと言い切らない。 */
-export function todayMail(item: InboxItem, approvals: readonly ApprovalView[], nameOf: NameOf): TodayMail {
+/** 社外へのメールの項目だけを、一覧の形にする。引き継ぎなどはメールではない。 */
+export const todayMails = (
+  items: readonly InboxItem[],
+  approvals: readonly ApprovalView[],
+  nameOf: NameOf,
+): TodayMail[] =>
+  items.filter(({ action_kind }) => action_kind === "customer_send").map((item) => todayMail(item, approvals, nameOf));
+
+/** 一覧の項目には疑似送信かどうかが無いので、承認カードで補う。送信済みのカードが手元に無ければ、疑似送信かどうかが分からないと出す。 */
+function todayMail(item: InboxItem, approvals: readonly ApprovalView[], nameOf: NameOf): TodayMail {
   const status = mailStatus(item.state);
-  const sent = approvals.find(({ card }) => card.card_id === item.card_id && card.state === item.state)?.card;
+  const known = approvals.find(({ card }) => card.card_id === item.card_id && card.state === item.state)?.card;
   return {
     id: item.card_id,
     recipient: item.recipient,
     decider: nameOf(item.decider),
-    status: status === "sent" && sent === undefined ? "other" : status,
-    simulated: status === "sent" && sent !== undefined && sent.simulated_send_id !== null,
+    status: status === "sent" && known === undefined ? "sent-unchecked" : status,
+    simulated: status === "sent" && known !== undefined && known.simulated_send_id !== null,
+    loopback: known !== undefined && currentAttempt(known)?.route === "loopback",
   };
 }

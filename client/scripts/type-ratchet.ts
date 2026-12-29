@@ -484,6 +484,13 @@ function createIo(clientDir: string): RatchetIo {
   };
 }
 
+// import.meta.main の無い処理系では下の判定が偽になり、検査をせずに exit 0 で終わる。黙って通さずに失敗させる。
+if (import.meta.main === undefined) {
+  throw new Error(
+    `type-ratchet: この処理系（${process.version}）には import.meta.main が無い。mise.toml で固定した Node で動かす。`,
+  );
+}
+
 if (import.meta.main) {
   process.exitCode = runTypeRatchet(process.argv.slice(2), createIo(join(import.meta.dirname, "..")));
 }

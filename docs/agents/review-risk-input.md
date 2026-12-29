@@ -56,7 +56,7 @@ Pelway は、人と AI Bot が同じチャンネルで仕事を進め、外部�
 ## 参照
 
 - 製品構成: `docs/technical/v0.7/body/01-architecture.md`、`docs/technical/v0.7/body/03-ai-bot-runtime.md`
-- 承認と操作段階: `docs/adr/0002-designated-approver-and-expiry.md`、`docs/adr/0004-declared-action-tiers.md`、`docs/adr/0009-hybrid-approval-with-preapproved-types.md`
+- 承認と操作段階: `docs/adr/0002-designated-approver-and-expiry.md`、`docs/adr/0004-declared-action-tiers.md`、`docs/adr/0009-hybrid-approval-with-preapproved-types.md`、`docs/adr/0021-non-delegable-ai-admin-ops.md`
 - 監査チェックポイント: `docs/adr/0007-signed-audit-checkpoints.md`
 - 開発チームの運用: `docs/superpowers/specs/agent-team.md`、`docs/agents/invariants.md`
 - 既存のセキュリティレビュー観点: `.agents/skills/security-review/SKILL.md`（レビュー担当の検査手順であり、人間レビュー要否の分類規則ではない）

@@ -1,0 +1,9 @@
+import { expect, test } from "bun:test";
+
+test("写しで確かめる", () => {
+  expect(encode(frame)).toMatchSnapshot(); // flag
+  expect(encode(frame)).toMatchInlineSnapshot(); // flag
+  expect(encode(frame)).toMatchFileSnapshot("./frame.json"); // flag
+  expect(() => encode(frame)).toThrowErrorMatchingSnapshot(); // flag
+  expect(() => encode(frame)).toThrowErrorMatchingInlineSnapshot(); // flag
+});

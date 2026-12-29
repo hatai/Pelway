@@ -254,6 +254,29 @@ test("「今日」の画面で判断待ちを決めると、会話のカード�
   await expect(screen.getByText(/◆ 決定 · 山本/)).toBeVisible();
 });
 
+test("キーボードで決めると、フォーカスは同じカードに残る。保存されなければ、そのまま選び直せる", async ({
+  keyboard,
+  screen,
+  server,
+}) => {
+  const question = "納期の案を2つ出して";
+  server.addDecision(question, "延ばす", "分けて納品する");
+  await screen.getByRole("option", "山本").tap();
+  const choose = screen.getByRole("button", "案Bに決める");
+  await expect(choose).toBeVisible();
+  server.responder = async (request, serve) => {
+    if (request.path.endsWith("/decide")) return new Response(null, { status: 503 });
+    return serve(request);
+  };
+  await choose.focus();
+  await keyboard.press("Enter");
+  await expect(screen.getByText("決定は保存されていません。もう一度選んでください。")).toBeVisible();
+  await expect(choose).toBeFocused();
+  server.responder = null;
+  await keyboard.press("Enter");
+  await expect(screen.getByRole("heading", question)).toBeFocused();
+});
+
 test("「今日」の文をクリックした後も、PageDown で下へ読み進められる", async ({ keyboard, resize, screen, server }) => {
   await resize(960, 640);
   for (let count = 1; count <= 8; count += 1) server.addDecision(`${count} 件目の判断`, "延ばす", "分けて納品する");

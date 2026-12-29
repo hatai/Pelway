@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# 通信層を本物のデモサーバーにつなぐ試験（mise run client:real-server の本体）。サーバーをビルドし、試験がそれを起動して止める。
+# 引数は bun test にそのまま渡す。
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+# 出力先は CARGO_TARGET_DIR などで変わるので、cargo に聞く。
+binary="$(cargo build --locked -p pelway-http --bin pelway-demo-server --message-format=json-render-diagnostics |
+  jq -r 'select(.reason == "compiler-artifact" and .target.name == "pelway-demo-server") | .executable // empty')"
+if [[ ! -x "$binary" ]]; then
+  echo "client-real-server: ビルドした pelway-demo-server が見つかりません" >&2
+  exit 1
+fi
+
+cd client
+DEMO_SERVER_BINARY="$binary" exec bun test --config=test/real-server/bunfig.toml --retry=0 ./test/real-server/live-session.real.ts "$@"

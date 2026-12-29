@@ -13,15 +13,20 @@
   "ignoreIssues": {
     // 除外の理由: Rust の契約型（pelway-contract）の写しで、画面がまだ使わない型もそろえて出す（scripts/tests/contract-typegen.test.sh が確かめる）。
     "packages/contracts/src/{index,generated/*}.ts": ["types"],
+    // 除外の理由: bunfig.toml の lint plugin は、knip がたどれない設定ファイルの参照から default export を読む。
+    "scripts/test-hygiene.ts": ["exports"],
   },
   "workspaces": {
     ".": {
       // mise のタスクや人が直接起動するもの、bun test が先に読むもの、試験が子プロセスで動かすもの。
       // knip が package.json や道具の設定から自分で見つける入口は、ここに書かないと使わない export を見逃す。
       "entry": [
+        // bunfig.toml の lint plugin。
+        "scripts/test-hygiene.ts",
         "scripts/{canary-bun,dev,dev-drive,dev-stop,i18n-check,perf,type-ratchet,ui-foundation-check,ui-text-check}.ts",
         "**/*.test.ts",
         "test/{happy-dom,hermetic,hermetic.probe,octane-plugin}.ts",
+        "test/real-server/*.real.ts",
       ],
       "project": ["scripts/**/*.ts", "test/**/*.ts"],
     },

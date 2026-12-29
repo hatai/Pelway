@@ -2,6 +2,7 @@
 import type { ActionPayload } from "./ActionPayload";
 import type { OutcomeConfirmation } from "./OutcomeConfirmation";
 import type { SendResult } from "./SendResult";
+import type { SendRouteKind } from "./SendRouteKind";
 import type { OperationId } from "./ids";
 
 /**
@@ -16,6 +17,10 @@ export type SendAttempt = {
    */
   payload: ActionPayload;
   started_at: number;
+  /**
+   * どこへ送ったか。この欄ができる前の記録では `None` で、分からない。
+   */
+  route: SendRouteKind | null;
   /**
    * まだ結果を記録していなければ `None`。
    */

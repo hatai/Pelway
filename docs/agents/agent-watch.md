@@ -85,7 +85,7 @@ T3 が出す OpenTelemetry（OTel）の記録を、スレッドが変わった�
 ### 送信・タイムアウト・失敗時
 
 - 送信文は固定で、`t3 thread send <スレッド> -`（本文は標準入力。知らせの中身は含めない）。
-- `t3` 実行ファイルの解決順: `T3_BIN` → 稼働中 T3 サーバーの `/proc/<pid>/exe`（`$HOME/.t3/wsl-runtime/` 配下の自分所有の通常ファイルに限る）→ PATH の `t3`。
+- `t3` 実行ファイルの解決順: `T3_BIN` → 稼働中 T3 サーバーの `/proc/<pid>/exe`（受け入れる条件は `crates/pelway-agent-watch/src/io.rs` の `find_server_t3`）→ PATH の `t3`。
 - `run`・`wake` を通る外部コマンド（`t3`・`gh`・`git`・`hostname`）は `timeout -k 5 30` で包む。webhook 送信の `fnox`・curl は残り期限（`fnox` は 30 秒との短い方）で `timeout -s KILL` にする。
 - 送信失敗時は `WAKE failed <理由>`（`exit=<コード>`・`exit=signal`・`spawn:`・`stdin:`・`wait:`）を 1 行残して送り直さず、`wake_pending` を消す（知らせは受信箱に残る）。
 - sandbox 内から `patrol-state.json` の `inbox_offset` が書き換えられても、送られるのは登録済みスレッドへの固定文（1 件あたり最大 1 回）に限られる。

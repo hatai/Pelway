@@ -1,0 +1,22 @@
+import { test } from "bun:test";
+
+test("固定時間で待つ", async () => {
+  await new Promise((resolve) => setTimeout(resolve, 150)); // flag
+  await new Promise<void>((resolve) => setTimeout(resolve, 150)); // flag
+  await new Promise((resolve) => window.setTimeout(resolve, 50)); // flag
+  await Bun.sleep(20); // flag
+  const delay = 10;
+  await new Promise((resolve) => setTimeout(resolve, delay)); // flag
+  await new Promise<void>((resolve) => { // flag
+    const done = resolve;
+    setTimeout(done, 20);
+  });
+  await new Promise<void>((resolve) => { // flag
+    const finish = () => resolve();
+    setTimeout(finish, 20);
+  });
+});
+
+test.each([10])("%s ms では待たない", async (ms) => {
+  await new Promise((resolve) => setTimeout(resolve, ms)); // flag
+});

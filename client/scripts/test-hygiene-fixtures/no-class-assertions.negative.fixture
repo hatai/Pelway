@@ -1,0 +1,7 @@
+import { expect, test } from "bun:test";
+
+test("クラスで確かめる", () => {
+  const button = screen.getByRole("button", { name: "送信" });
+  expect(button).toHaveClass("pw-button-disabled"); // flag
+  expect(button).toHaveClass("pw-button", "pw-button-disabled"); // flag
+});

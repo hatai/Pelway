@@ -3,6 +3,7 @@
 use pelway_contract::approval::{
     ApprovalCard, ApproveError, ApproveRequest, ConfirmOutcomeError, ConfirmOutcomeRequest,
     ConfirmOutcomeResponse, ConfirmedResult, Decider, OUTCOME_BASIS_MAX_CHARS, SendResult,
+    SendRouteKind,
 };
 use pelway_contract::assignee::{Handover, WaitingOn};
 use pelway_contract::handoff::{HandoffContext, HandoffRequest};
@@ -68,7 +69,12 @@ fn send(ledger: &mut ApprovalLedger, key: &str, result: SendResult) -> ApproveRe
     let req = approval(ledger, key);
     let ticket = reserve(ledger, &req);
     let started = ledger
-        .start_send(ticket, format!("op-{key}").as_str().into(), 100)
+        .start_send(
+            ticket,
+            format!("op-{key}").as_str().into(),
+            SendRouteKind::Live,
+            100,
+        )
         .expect("started");
     let outcome = ledger.finish_send(started, result).expect("finished");
     assert_eq!(outcome.state, card(ledger).state);
@@ -110,7 +116,7 @@ fn start_is_recorded_before_the_result_and_lost_result_becomes_unknown() {
     );
 
     let started = ledger
-        .start_send(ticket, "op-a".into(), 100)
+        .start_send(ticket, "op-a".into(), SendRouteKind::Live, 100)
         .expect("started");
     let [attempt] = &card(&ledger).send_attempts[..] else {
         panic!("開始の記録は 1 件");

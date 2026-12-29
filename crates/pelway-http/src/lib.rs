@@ -2848,6 +2848,15 @@ fn handle_post_message(
         else {
             return Response::error(404, &HttpError::NotFound, log::Code::NotFound);
         };
+        // PostgreSQL の TEXT は NUL を保存できない。保存先の有無で結果が変わらないように、ここで断る。
+        let texts = [
+            Some(post_req.body.as_str()),
+            Some(post_req.client_msg_id.as_str()),
+            post_req.thread_root.as_ref().map(|id| id.as_str()),
+        ];
+        if texts.into_iter().flatten().any(|text| text.contains('\0')) {
+            return bad_request();
+        }
         let input = NewMessage {
             workspace_id,
             channel_id,
