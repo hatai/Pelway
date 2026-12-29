@@ -6,7 +6,7 @@
 
 - 入口は `mise run client:verify`。依存で `client:type-ratchet` が先に回り、`client:type-ratchet` は `client:bootstrap`（`bun install --frozen-lockfile`）に依存する。`client:verify` 本体の実行内容は `bun fmt --check`、`node scripts/canary-bun.ts lint`、`bun scripts/i18n-check.ts`、`bun scripts/ui-text-check.ts`、`bun scripts/ui-foundation-check.ts`、`node node_modules/knip/bin/knip.js`、`bun check`、`bun test --reporter=junit --reporter-outfile junit.xml --retry=0`、Storybook のビルド（`mise.toml` の `client:verify`）。`mise run verify` からも同じ検査が回る。
 - `bun test` は `client/bunfig.toml` の `[test].preload` で `client/test/` の前処理を先に読む。個別のテストファイルで同じ初期化を繰り返さない。
-- 前処理の `client/test/hermetic.ts` が、試験を開発者の環境変数とホームから切り離す。消す変数の名前の決まりと理由はこのファイルだけに書く。試験に要る環境変数は、開発者の環境に頼らず試験の中で設定する。Worker には前処理が効かないので、Worker を使う試験は `env` を明示する。
+- 前処理の `client/test/hermetic.ts` が、試験を開発者の環境変数とホームから切り離す。消す変数の名前の決まりと理由はこのファイルだけに書く。試験に要る環境変数は、開発者の環境に頼らず試験の中で設定する。`env` を省いた Worker にも、切り離した後の環境変数が渡る。ただし前処理は Worker の中では動かないので、Worker の中の `os.homedir()` と、`env` を省いた `Bun.spawn`・`Bun.spawnSync` は、起動時のホームと環境変数を使う。Worker の中では、ホームを `process.env` の `HOME` から読み、子プロセスには `env` を明示する。
 - `client:verify` と `bun test` は Electron の実行ファイルを起動しない。ローカルの Pelway サーバーにも接続しない。起動の確認は `mise run client:dev` を動かす手順、端から端までの E2E は 5 節の `mise run client:e2e` で扱う。
 - 試験ファイルは対象のファイルの隣に置く（例外は、`packages/ui` の全部品をまとめて見る `client/test/ui-stories.test.ts`）。TypeScript は `*.test.ts`、Octane の部品は `*.test.tsx` を使う。
 
