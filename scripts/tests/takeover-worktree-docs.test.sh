@@ -33,6 +33,8 @@ check runbook_takeover "$RB" \
   'ほかの作成者のコメントは読まない' \
   '止まったスレッドの `branch` は使わない' \
   'agent/<Issue 番号>-' \
+  'git push origin HEAD:agent/investigate-<slug>' \
+  'push 先は照合済みの `<PRブランチ>`' \
   '`implement_thread`'
 
 # 送り先の照合・調査の報告 PR の送り先の本文範囲に限定して検査する（他節の参照だけでは通らない）
@@ -56,7 +58,13 @@ done
 
 check implement_issue_push_pointer "$II_REF/push.md" \
   '既存の PR ブランチを引き継ぐ' \
-  'HEAD:<PRブランチ>'
+  'HEAD:<PRブランチ>' \
+  '照合済みの元の PR ブランチ' \
+  '`agent/investigate-<slug>`'
+
+check command_team_push .agents/skills/command-team/references/assign.md \
+  'git push origin HEAD:agent/<Issue番号>-<slug>' \
+  'git push origin HEAD:agent/investigate-<slug>'
 
 check command_team_pointer "$CT_REF" \
   '既存の PR ブランチを引き継ぐ'
