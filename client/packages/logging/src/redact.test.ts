@@ -101,3 +101,10 @@ test("UTF-16 のヘッダーの中に登録した値があっても、残りの�
   const output = redactor.redactBytes(Buffer.from("Authorization: 前半 登録した値 opaque-value", "utf16le"));
   expect(output.toString("utf16le")).toMatch(/^Authorization: \u2a2a+$/);
 });
+
+test("V8 が 1 文字 1 バイトで持つ、アクセント付きの登録値も伏せる", () => {
+  const redactor = createRedactor();
+  redactor.register("pässwörd");
+  const output = redactor.redactBytes(Buffer.from("値 pässwörd 終", "latin1"));
+  expect(output.includes(Buffer.from("pässwörd", "latin1"))).toBe(false);
+});

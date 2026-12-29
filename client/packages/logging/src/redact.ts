@@ -78,9 +78,10 @@ export function createRedactor(): Redactor {
         for (const [start, end] of secretRanges(text, known))
           output.fill("*", offset + start * width, offset + end * width);
       };
-      // latin1 はバイトと文字が 1 対 1 なので、文字の位置がそのままバイトの位置になる。
+      // latin1 はバイトと文字が 1 対 1 なので、文字の位置がそのままバイトの位置になる。V8 は latin1 で表せる
+      // 文字列を 1 文字 1 バイトで持つので、登録した値は、そのままの形と UTF-8 の形の両方で探す。
       const utf8Secrets = [...secrets].map((secret) => Buffer.from(secret).toString("latin1"));
-      hide(input.toString("latin1"), utf8Secrets, 0, 1);
+      hide(input.toString("latin1"), new Set([...secrets, ...utf8Secrets]), 0, 1);
       // UTF-16 の文字列は偶数と奇数のどちらの位置からも始まりうるので、両方で読む。
       for (const offset of [0, 1]) hide(input.toString("utf16le", offset), secrets, offset, 2);
       return output;
