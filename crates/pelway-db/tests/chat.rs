@@ -165,10 +165,13 @@ fn rls_blocks_other_workspaces_rows() {
                     .expect("トランザクションを開ける");
                 assert_eq!(count().fetch_one(&mut *tx).await.unwrap(), 0, "{table}");
                 drop(tx);
-                assert_eq!(
-                    count().fetch_one(&db.app).await.unwrap(),
-                    0,
-                    "workspace を設定しないと {table} は読めない"
+                let err = count()
+                    .fetch_one(&db.app)
+                    .await
+                    .expect_err("workspace を設定しないと読めない");
+                assert!(
+                    err.to_string().contains("app.workspace_id"),
+                    "{table}: {err}"
                 );
                 assert!(count().fetch_one(&db.owner).await.unwrap() > 0, "{table}");
             }

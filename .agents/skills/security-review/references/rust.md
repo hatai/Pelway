@@ -64,7 +64,7 @@ migration（`crates/*/migrations/`）が変わるときは、`review-pr` の「�
 - SQL を `format!` や文字列の連結で組んでいないか。値はバインド変数で渡す。識別子を組むなら、定数か許可リストからだけにする。
 - テナントの指定（`set_config('app.workspace_id', ...)` など）が、トランザクションの中でだけ効く形（`is_local = true`）か。接続プールで次の要求に持ち越されないか。
 - テナントの ID を、要求の値ではなく認証済みの文脈から取っているか。
-- RLS の表に `ENABLE` と `FORCE ROW LEVEL SECURITY`、ポリシーに `USING` と `WITH CHECK` の両方があるか。設定が無い・空のときに、どの行にも一致しない（fail-closed）か。
+- RLS の表に `ENABLE` と `FORCE ROW LEVEL SECURITY`、ポリシーに `USING` と `WITH CHECK` の両方があるか。設定が無い・空白だけのときに、空の結果ではなくエラーになる（ADR 0005）か。
 - アプリのロールが `BYPASSRLS` や所有者の権限を持たないか。管理用の経路（RLS を通らない接続）が、監査の付いた専用の入口に閉じているか。
 
 ## 非同期と並行
