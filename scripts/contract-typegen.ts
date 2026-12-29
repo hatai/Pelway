@@ -6,8 +6,7 @@ const root = join(import.meta.dir, "..");
 
 // コンパイルする cargo は mise の wrapper（mbx）を通して起動する。`mise which` は wrapper を外して
 // 実体を返すためここでは使わない。mbx は復元した成果物を読み取り専用のハードリンクで置き、mbx を
-// 通さない cargo がそれを建て直すと「output file ... is not writeable」で失敗する（CI の lint で
-// target/ をキャッシュから復元したときに起きた）。
+// 通さない cargo は、それを上書きできずに失敗する（CI の lint は target/ をキャッシュから復元する）。
 const cargoCmd = (): string[] => (Bun.which("mise") ? ["mise", "exec", "--", "cargo"] : ["cargo"]);
 
 export function generate(out: string): number {
