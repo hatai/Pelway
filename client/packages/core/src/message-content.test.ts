@@ -69,6 +69,10 @@ test.each([
   "www.example.com a@example.com",
   "[x](https://user:pass@example.com)",
   "https://user:pass@example.com",
+  "[x](https://good.example@evil.example/)",
+  "[x](https://:pass@example.com/)",
+  "| a | b |\n|---|---|\n| c | d |",
+  "本文[^1]",
   "[見え\u200Bない](https://example.com)",
   "[x](https://example.com/\u202Ea)",
 ])("%j は要素にせず、書いた文字のまま出す", (body) => {
@@ -78,6 +82,13 @@ test.each([
       .map((inline) => ("text" in inline ? inline.text : ""))
       .join(""),
   ).toBe(body);
+});
+
+test("字下げはコードにせず、タスクリストの記号は文字で残す", () => {
+  expect(inlines("    字下げ")).toEqual([text("字下げ")]);
+  expect(convert("- [ ] 確認")).toEqual([
+    { kind: "list", start: null, items: [[{ kind: "paragraph", children: [text("[ ] 確認")] }]] },
+  ]);
 });
 
 test("画像は読み込まず、「!」とリンクにする。参照の定義は行を消さない", () => {
@@ -114,7 +125,9 @@ test.each([
 });
 
 test("URL の途中が書式に読まれたら、切れた URL をリンクにしない", () => {
-  expect(inlines("https://example.com/_a_").map(({ kind }) => kind)).toEqual(["text", "emphasis"]);
+  for (const start of ["https://example.com/", "https://example.com/?", "https://example.com/a."]) {
+    expect(inlines(`${start}_a_`)).toEqual([text(start), { kind: "emphasis", children: [text("a")] }]);
+  }
 });
 
 test("参加者の ID か表示名と一致するメンションにだけ印を付ける", () => {
@@ -127,6 +140,7 @@ test("参加者の ID か表示名と一致するメンションにだけ印を�
   ]);
   expect(mentions(convert("- **@ハル**\n\n> 引用\n> \\*です\\* @ハル"))).toEqual(["@ハル", "@ハル"]);
   expect(mentions(convert("taro@ハル `@ハル` [@ハル](https://example.com) https://example.com/@ハル"))).toEqual([]);
+  expect(mentions(convert("@だれかhttp://example.com/@alice"))).toEqual([]);
   expect(mentions(convert("```\n@ハル\n```"))).toEqual([]);
   // サーバーは `\` の手前までを名前として読む。見える文字は `@alice_bot` でも、alice_bot には印を付けない。
   expect(mentions(convert("@alice\\_bot"))).toEqual(["@alice"]);

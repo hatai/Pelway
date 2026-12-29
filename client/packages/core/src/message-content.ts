@@ -32,7 +32,8 @@ const MAX_LENGTH = 20_000;
 const MAX_EMPHASIS_MARKS = 1_000;
 const MAX_DEPTH = 32;
 // 行頭に 9 個以上続く引用とリストの記号。リストの記号は、後ろに空白か行末が要る（`---------` は数えない）。
-const DEEP_NESTING = /^[^\S\r\n\u3000]*(?:(?:>|(?:[-*+]|\d{1,9}[.)])(?=[^\S\u3000]|$))[^\S\r\n\u3000]*){9}/mu;
+const DEEP_NESTING =
+  /^[^\S\r\n\u2028\u2029\u3000]*(?:(?:>|(?:[-*+]|\d{1,9}[.)])(?=[^\S\u3000]|$))[^\S\r\n\u2028\u2029\u3000]*){9}/mu;
 
 const DISABLED = [
   "htmlFlow",
@@ -159,15 +160,16 @@ class Converter {
   #text(node: Text, next: Nodes | undefined): MessageInline[] {
     const { value } = node;
     const marks: { range: Range; inline: MessageInline }[] = [];
-    for (const [start, end] of urlRanges(value)) {
+    for (const { range, end } of urlRanges(value)) {
       // `https://example.com/_a_` のように URL の途中が書式に読まれたら、切れた URL をリンクにしない。
       if (end === value.length && next !== undefined && URL_CHARACTER.test(visibleText(next)[0] ?? "")) continue;
-      const url = value.slice(start, end);
+      const url = value.slice(...range);
       const inline = link(url, [{ kind: "text", text: url }]);
-      if (inline !== null) marks.push({ range: [start, end], inline });
+      if (inline !== null) marks.push({ range, inline });
     }
+    const links = marks.map((mark) => mark.range);
     for (const range of this.#visibleMentions(node)) {
-      if (marks.some((mark) => range[0] < mark.range[1] && mark.range[0] < range[1])) continue;
+      if (links.some((url) => range[0] < url[1] && url[0] < range[1])) continue;
       marks.push({ range, inline: { kind: "mention", text: value.slice(...range) } });
     }
     const inlines: MessageInline[] = [];
@@ -271,12 +273,14 @@ function urlEnd(text: string, start: number): number {
   return at;
 }
 
-function urlRanges(text: string): Range[] {
-  const ranges: Range[] = [];
+/** べた書きの URL の範囲（末尾の句読点を除く）と、句読点を除く前の終わり。 */
+function urlRanges(text: string): { range: Range; end: number }[] {
+  const ranges: { range: Range; end: number }[] = [];
   for (let start = text.indexOf("https://"); start >= 0;) {
     const end = urlEnd(text, start);
-    const url = text.slice(start, end).replace(/[.,:;!?'*_~]+$/, "");
-    ranges.push([start, start + url.length]);
+    let last = end;
+    while (/[.,:;!?'*_~]/.test(text[last - 1] ?? "")) last -= 1;
+    ranges.push({ range: [start, last], end });
     start = text.indexOf("https://", end);
   }
   return ranges;
@@ -293,12 +297,9 @@ function mentionRanges(body: string, names: ReadonlySet<string>): Range[] {
     }
     MENTION.lastIndex = at;
     const match = MENTION.exec(body);
-    if (match === null) {
-      at += 1;
-      continue;
-    }
-    if (names.has(match[1] ?? "")) ranges.push([at, at + match[0].length]);
-    at += match[0].length;
+    if (match !== null && names.has(match[1] ?? "")) ranges.push([at, at + match[0].length]);
+    // 名前の直後の URL も飛ばせるように、サーバーと同じく 1 文字ずつ進む。
+    at += 1;
   }
   return ranges;
 }
