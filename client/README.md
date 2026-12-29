@@ -218,6 +218,7 @@ PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost
 main のログは `packages/logging` を通して、ユーザーデータのフォルダの `logs/` に書く。クラッシュダンプも同じフォルダの中に残り、どちらも外へは送らない（ADR 0014 の「クラッシュとログ」）。
 
 - トークンなどの秘密を読み込む処理を足すときは、使う前に main の `redactor.register` に渡す。形で見分けられない値は、登録しないと伏せられない。
+- 利用者は、メニューの「診断情報」か復旧の窓から、ログとクラッシュダンプを zip に書き出せる（`apps/desktop/src/main/diagnostics.ts`）。書き出すときにもう一度伏せるが、ダンプはメモリの写しなので、登録も既知の形も無い秘密は残ることがある。
 - 起動と終了の記録は `apps/desktop/src/main/start-attempts.ts` が書く。前回きれいに終わらなければ画面で知らせ、画面を出す前の失敗が続くと復旧の窓を出す。開発版を強制終了した次の起動でも、同じ知らせが出る。
 
 ## 言語ごとの表示確認

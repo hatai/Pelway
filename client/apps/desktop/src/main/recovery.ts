@@ -6,6 +6,7 @@ export interface RecoveryOptions {
   dialog: Pick<Dialog, "showMessageBox">;
   locale: Locale;
   userDataDir: string;
+  saveDiagnostics: () => Promise<void>;
   showInFolder: (path: string) => void;
 }
 
@@ -19,14 +20,16 @@ export async function showRecovery(options: RecoveryOptions): Promise<boolean> {
       detail: message(locale, "recovery-steps", { path: userDataDir }),
       buttons: [
         message(locale, "recovery-retry"),
+        message(locale, "diagnostics-export"),
         message(locale, "recovery-show-data"),
         message(locale, "recovery-quit"),
       ],
       defaultId: 0,
-      cancelId: 2,
+      cancelId: 3,
       noLink: true,
     });
-    if (response === 1) options.showInFolder(userDataDir);
+    if (response === 1) await options.saveDiagnostics();
+    else if (response === 2) options.showInFolder(userDataDir);
     else return response === 0;
   }
 }

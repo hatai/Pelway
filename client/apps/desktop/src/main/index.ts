@@ -1,13 +1,14 @@
 // main の入口。窓を 1 つ開き、同梱の画面を独自のスキームで読む（ADR 0014）。
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { initialLocale } from "@pelway/i18n";
+import { initialLocale, message } from "@pelway/i18n";
 import { createFileLog, createRedactor } from "@pelway/logging";
-import { app, BrowserWindow, crashReporter, dialog, ipcMain, net, protocol, session, shell } from "electron";
+import { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, net, protocol, session, shell } from "electron";
 import { resolveAppAsset } from "./app-protocol";
 import { applyDevServerCsp, serverConnectPolicy, withCsp } from "./csp";
 import { applyDebugPort } from "./debug-port";
 import { devLocaleOverride } from "./dev-locale";
+import { saveDiagnostics } from "./diagnostics";
 import { registerOpenLinkIpc } from "./open-link";
 import { registerPreviousExitIpc } from "./previous-exit";
 import { showRecovery } from "./recovery";
@@ -35,9 +36,10 @@ applyDebugPort(app.commandLine, process.env, app.isPackaged);
 // クラッシュダンプは手元に残すだけで、外へ送らない。
 crashReporter.start({ uploadToServer: false });
 const userDataDir = app.getPath("userData");
+const logDir = join(userDataDir, "logs");
 // 秘密（トークンなど）を読み込む処理を足すときは、使う前に redactor.register に渡す。
 const redactor = createRedactor();
-const log = createFileLog({ dir: join(userDataDir, "logs"), redactor });
+const log = createFileLog({ dir: logDir, redactor });
 // 同じユーザーデータで 2 つ目を開いたときは記録しない。1 つ目が動いている途中の記録を、失敗と読み違えるため。
 const start = app.requestSingleInstanceLock() ? beginStart(userDataDir) : null;
 const about = {
@@ -95,6 +97,16 @@ function createWindow(): void {
 }
 
 const locale = () => initialLocale(app.getLocale());
+const exportDiagnostics = () =>
+  saveDiagnostics({ dialog, locale: locale(), log, logDir, dumpDir: app.getPath("crashDumps"), redactor, about });
+
+function addDiagnosticsMenu(): void {
+  const submenu = [{ label: message(locale(), "diagnostics-export"), click: () => void exportDiagnostics() }];
+  const items = Menu.getApplicationMenu()?.items ?? [];
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([...items, { label: message(locale(), "diagnostics-menu"), submenu }]),
+  );
+}
 
 async function main(): Promise<void> {
   await app.whenReady();
@@ -112,10 +124,11 @@ async function main(): Promise<void> {
   registerServerConfigIpc(ipcMain, trustedOrigin, process.env);
   registerOpenLinkIpc(ipcMain, trustedOrigin, (url) => shell.openExternal(url));
   registerPreviousExitIpc(ipcMain, trustedOrigin, { isUnclean: start?.previousUnclean ?? false });
+  addDiagnosticsMenu();
   if (start?.needsRecovery) {
     log("warn", "起動の失敗が続いたので、復旧の窓を出す");
     const showInFolder = (path: string) => shell.showItemInFolder(path);
-    const options = { dialog, locale: locale(), userDataDir, showInFolder };
+    const options = { dialog, locale: locale(), userDataDir, saveDiagnostics: exportDiagnostics, showInFolder };
     if (!(await showRecovery(options))) return app.quit();
   }
   createWindow();

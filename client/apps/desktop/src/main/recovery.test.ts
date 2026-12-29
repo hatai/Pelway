@@ -16,6 +16,7 @@ async function recover(...answers: Parameters<typeof message>[1][]) {
     },
     locale: "ja",
     userDataDir: "/home/tanaka/pelway",
+    saveDiagnostics: async () => void done.push("診断情報"),
     showInFolder: (path) => void done.push(path),
   });
   return { shown, done, isRetry };
@@ -30,8 +31,8 @@ test("ユーザーデータを退避する手順と場所を出し、もう一�
   expect(shown[0]?.buttons?.[shown[0].cancelId!]).toBe(message("ja", "recovery-quit"));
 });
 
-test("フォルダを表示した後は、手順の窓に戻る", async () => {
-  const { shown, done } = await recover("recovery-show-data", "recovery-quit");
-  expect(done).toEqual(["/home/tanaka/pelway"]);
-  expect(shown).toHaveLength(2);
+test("診断情報の書き出しとフォルダの表示の後は、手順の窓に戻る", async () => {
+  const { shown, done } = await recover("diagnostics-export", "recovery-show-data", "recovery-quit");
+  expect(done).toEqual(["診断情報", "/home/tanaka/pelway"]);
+  expect(shown).toHaveLength(3);
 });

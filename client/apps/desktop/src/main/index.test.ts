@@ -20,6 +20,7 @@ const registered: {
   isPermitted: ((contents: null, permission: string, origin: string) => boolean) | null;
   crashReporter: unknown[];
   events: Map<string, () => void>;
+  menu: { label: string }[];
   dialogs: string[];
   exits: string[];
 } = {
@@ -32,6 +33,7 @@ const registered: {
   isPermitted: null,
   crashReporter: [],
   events: new Map(),
+  menu: [],
   dialogs: [],
   exits: [],
 };
@@ -77,6 +79,11 @@ void mock.module("electron", () => ({
       registered.dialogs.push(box.message);
       return { response: box.buttons.indexOf(message("ja", recoveryAnswer)) };
     },
+  },
+  Menu: {
+    getApplicationMenu: () => ({ items: [{ label: "既定のメニュー" }] }),
+    buildFromTemplate: (items: { label: string }[]) => items,
+    setApplicationMenu: (items: { label: string }[]) => (registered.menu = items),
   },
   ipcMain: { handle: (channel: string, handler: Handler) => registered.ipc.set(channel, handler) },
   net: {
@@ -186,10 +193,11 @@ test("デバッグポートは開発版でだけ開き、配布版では起動�
 const PAGE = "pelway://app/index.html";
 const previousExit = () => registered.ipc.get(PREVIOUS_EXIT_CHANNEL)!({ senderFrame: { url: PAGE } });
 
-test("クラッシュダンプを外へ送らず、ログをユーザーデータのフォルダに書く", async () => {
+test("クラッシュダンプを外へ送らず、ログをユーザーデータのフォルダに書き、書き出しのメニューを既定のメニューに足す", async () => {
   await startMain(true);
   expect(registered.crashReporter.at(-1)).toEqual({ uploadToServer: false });
   expect(readFileSync(join(userDataDir, "logs/main.log"), "utf8")).toContain("[info] 起動");
+  expect(registered.menu.map(({ label }) => label)).toEqual(["既定のメニュー", message("ja", "diagnostics-menu")]);
 });
 
 test("前回きれいに終わらなかったときだけ、それを画面に渡す", async () => {

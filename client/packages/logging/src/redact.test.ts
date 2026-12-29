@@ -55,3 +55,22 @@ describe("後から登録した値を伏せる", () => {
     expect(redactor.redact("a opaque-value b")).toBe(`a ${REDACTED} b`);
   });
 });
+
+test("バイナリは長さと秘密以外のバイトを変えず、UTF-8 と UTF-16 の秘密を伏せる", () => {
+  const redactor = createRedactor();
+  redactor.register("登録した値");
+  const secrets = ["登録した値", "Bearer opaque-value"];
+  const parts = secrets.flatMap((secret) => [Buffer.from(secret), Buffer.from(secret, "utf16le")]);
+  const edge = Buffer.from([0, 255, 128, 1]);
+  const input = Buffer.concat(parts.flatMap((part) => [edge, part]).concat(edge));
+
+  const output = redactor.redactBytes(input);
+
+  expect(output).toHaveLength(input.length);
+  for (const secret of ["登録した値", "opaque-value"]) {
+    expect(output.includes(secret)).toBe(false);
+    expect(output.includes(Buffer.from(secret, "utf16le"))).toBe(false);
+  }
+  expect(output.subarray(0, 4)).toEqual(edge);
+  expect(output.subarray(-4)).toEqual(edge);
+});
