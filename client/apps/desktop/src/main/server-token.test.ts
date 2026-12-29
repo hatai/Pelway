@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -50,7 +50,7 @@ function temporaryDirectory() {
 }
 
 describe("トークンの保存ファイル", () => {
-  test("safeStorage で暗号化して保存し、平文をファイルに残さず、権限は owner だけにする", async () => {
+  test("safeStorage で暗号化して保存し、平文をファイルに残さない", async () => {
     using scratch = temporaryDirectory();
     const safeStorage = fakeSafeStorage();
     const store = createServerTokenStore(scratch.directory, safeStorage);
@@ -65,7 +65,15 @@ describe("トークンの保存ファイル", () => {
     expect(bytes.length).toBeGreaterThan(0);
     expect(bytes.toString("utf8")).not.toContain(secret);
     expect(bytes.equals(Buffer.from(secret, "utf8").reverse())).toBe(true);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  test.skipIf(process.platform === "win32")("POSIX では保存ファイルの権限は owner だけにする", async () => {
+    using scratch = temporaryDirectory();
+    const store = createServerTokenStore(scratch.directory, fakeSafeStorage());
+
+    await store.save("test-token-canary");
+
+    expect(statSync(join(scratch.directory, SERVER_TOKEN_FILE_NAME)).mode & 0o777).toBe(0o600);
   });
 
   test("保存・読み出し・消去が往復する", async () => {
@@ -121,6 +129,69 @@ describe("トークンの保存ファイル", () => {
       throw new Error("backend cannot decrypt test-token-canary");
     };
     await expect(store.load()).rejects.toThrow(/^server token storage failed$/);
+  });
+
+  test("暗号化の結果が空なら保存せず不明な失敗にする", async () => {
+    using scratch = temporaryDirectory();
+    const safeStorage = fakeSafeStorage();
+    const store = createServerTokenStore(scratch.directory, safeStorage);
+    safeStorage.encryptString = () => Buffer.alloc(0);
+
+    await expect(store.save("test-token-canary")).rejects.toThrow(/^server token storage failed$/);
+
+    expect(existsSync(join(scratch.directory, SERVER_TOKEN_FILE_NAME))).toBe(false);
+  });
+
+  test("0 バイトや空文字へ復号されるファイルは不明な失敗にする", async () => {
+    using scratch = temporaryDirectory();
+    const safeStorage = fakeSafeStorage();
+    const store = createServerTokenStore(scratch.directory, safeStorage);
+    const file = join(scratch.directory, SERVER_TOKEN_FILE_NAME);
+
+    writeFileSync(file, Buffer.alloc(0));
+    await expect(store.load()).rejects.toThrow(/^server token storage failed$/);
+
+    writeFileSync(file, Buffer.from("encrypted-bytes"));
+    safeStorage.decryptString = () => "";
+    await expect(store.load()).rejects.toThrow(/^server token storage failed$/);
+  });
+
+  test("保存のあとに受け付けた消去は、保存の残りを待ってからファイルを消す", async () => {
+    using scratch = temporaryDirectory();
+    const store = createServerTokenStore(scratch.directory, fakeSafeStorage());
+    const file = join(scratch.directory, SERVER_TOKEN_FILE_NAME);
+
+    const saving = store.save("test-token-roundtrip");
+    const clearing = store.clear();
+    await Promise.all([saving, clearing]);
+
+    expect(existsSync(file)).toBe(false);
+    expect(await store.load()).toBeNull();
+  });
+
+  test("保存の成功と失敗で、ログにトークンを出さない", async () => {
+    using scratch = temporaryDirectory();
+    const safeStorage = fakeSafeStorage();
+    const store = createServerTokenStore(scratch.directory, safeStorage);
+    const secret = "test-token-canary";
+    const methods = ["log", "info", "warn", "error", "debug"] as const;
+    const spies = methods.map((method) => spyOn(console, method).mockImplementation(() => undefined));
+
+    try {
+      await store.save(secret);
+      safeStorage.encryptString = () => {
+        throw new Error(`cannot encrypt ${secret}`);
+      };
+      await expect(store.save(secret)).rejects.toThrow(/^server token storage failed$/);
+
+      const written = spies
+        .flatMap((spy) => spy.mock.calls)
+        .map((call) => Bun.inspect(call))
+        .join("\n");
+      expect(written).not.toContain(secret);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
   });
 });
 

@@ -54,46 +54,65 @@ async function writeFileAtomically(file: string, contents: Buffer): Promise<void
 
 /**
  * ユーザーデータの直下の `server-token.enc` を読み書きする保存場所を作る。
- * 平文は safeStorage にだけ渡し、ファイル・エラーの文・返り値には書かない。
+ * 平文は safeStorage と読み出しの返り値にだけ出し、ファイル・エラーの文・保存の返り値には書かない。
  */
 export function createServerTokenStore(userDataDirectory: string, safeStorage: SafeStorageLike): ServerTokenStore {
   const file = join(userDataDirectory, SERVER_TOKEN_FILE_NAME);
+  let queue = Promise.resolve();
+  const enqueue = <T>(operation: () => Promise<T>): Promise<T> => {
+    const result = queue.then(operation);
+    queue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  };
   return {
     async save(token) {
-      if (!safeStorage.isEncryptionAvailable()) throw storageError();
-      let encrypted: Buffer;
-      try {
-        encrypted = safeStorage.encryptString(token);
-      } catch {
-        throw storageError();
-      }
-      try {
-        await writeFileAtomically(file, encrypted);
-      } catch {
-        throw storageError();
-      }
+      await enqueue(async () => {
+        if (!safeStorage.isEncryptionAvailable()) throw storageError();
+        let encrypted: Buffer;
+        try {
+          encrypted = safeStorage.encryptString(token);
+        } catch {
+          throw storageError();
+        }
+        if (encrypted.length === 0) throw storageError();
+        try {
+          await writeFileAtomically(file, encrypted);
+        } catch {
+          throw storageError();
+        }
+      });
     },
     async load() {
-      let encrypted: Buffer;
-      try {
-        encrypted = await readFile(file);
-      } catch (error) {
-        if (isNotFound(error)) return null;
-        throw storageError();
-      }
-      if (!safeStorage.isEncryptionAvailable()) throw storageError();
-      try {
-        return safeStorage.decryptString(encrypted);
-      } catch {
-        throw storageError();
-      }
+      return enqueue(async () => {
+        let encrypted: Buffer;
+        try {
+          encrypted = await readFile(file);
+        } catch (error) {
+          if (isNotFound(error)) return null;
+          throw storageError();
+        }
+        if (encrypted.length === 0) throw storageError();
+        if (!safeStorage.isEncryptionAvailable()) throw storageError();
+        try {
+          const token = safeStorage.decryptString(encrypted);
+          if (token === "") throw storageError();
+          return token;
+        } catch {
+          throw storageError();
+        }
+      });
     },
     async clear() {
-      try {
-        await rm(file, { force: true });
-      } catch {
-        throw storageError();
-      }
+      await enqueue(async () => {
+        try {
+          await rm(file, { force: true });
+        } catch {
+          throw storageError();
+        }
+      });
     },
   };
 }

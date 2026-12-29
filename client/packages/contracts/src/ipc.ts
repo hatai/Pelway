@@ -53,7 +53,7 @@ export interface ServerConfig {
 /** `SERVER_CONFIG_CHANNEL` の応答。 */
 export type ServerConfigReply = ServerConfig | UserErrorReply;
 
-/** `SERVER_TOKEN_SAVE_CHANNEL` の引数。トークンは画面から main へ 1 回だけ渡し、保存の応答には返さない。 */
+/** `SERVER_TOKEN_SAVE_CHANNEL` の引数。トークンは保存の引数にだけ入れ、保存の応答には返さない。 */
 export interface SaveServerTokenRequest {
   token: string;
 }

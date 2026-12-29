@@ -12,8 +12,8 @@ import {
 type Invoke = (channel: string, ...args: unknown[]) => Promise<unknown>;
 
 /** 保存したトークンを読む。描画の途中で必要になる読み出しなので、結果を返す `useInvoke` を使う。 */
-export function useServerToken(): ServerTokenLoadReply {
-  return useInvoke<ServerTokenLoadReply>(SERVER_TOKEN_LOAD_CHANNEL);
+export function useServerToken(deps: readonly unknown[] = []): ServerTokenLoadReply {
+  return useInvoke<ServerTokenLoadReply>(SERVER_TOKEN_LOAD_CHANNEL, undefined, { deps });
 }
 
 function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
