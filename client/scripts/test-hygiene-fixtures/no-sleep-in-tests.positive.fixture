@@ -12,5 +12,12 @@ test("条件が見えるまで待つ", async () => {
   });
   await Bun.sleep(0);
   await Promise.race([client.request("ping"), new Promise((_, reject) => setTimeout(reject, 5_000))]);
+  await new Promise<void>((resolve, reject) => {
+    const deadline = setTimeout(() => reject(new Error("ready timeout")), 5_000);
+    client.once("ready", () => {
+      clearTimeout(deadline);
+      resolve();
+    });
+  });
   await waitFor(() => expect(client.responses).toHaveLength(1));
 });

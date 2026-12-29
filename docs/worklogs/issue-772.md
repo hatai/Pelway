@@ -33,6 +33,11 @@
 - 緑: 文字列の評価は既存の `scripts/source-ast.ts` の `staticStringText` にそろえ、`*ByTestId` は直接呼び出しも対象にし、Promise に渡す関数の中は `parent` をたどらない走査で固定時間タイマーを探すようにした。同じ試験は exit 0 で 15 pass・0 fail。
 - 疑似送信の承認カードの試験には、「国内限定の外」とその説明が出ないことを翻訳済みの表示文で足した。`cd client && bun test apps/desktop/src/renderer/approval.test.tsx` は exit 0 で 44 pass・0 fail。
 
+## 実装中の記録（round 3）
+
+- レビュー 2 回目で、失敗時の期限を置いた Promise を固定時間の待ちと誤検知することを指摘された。指摘の形を正例に足した後の `cd client && bun test scripts/test-hygiene.test.ts` は exit 1 で、正例が拒否された。
+- 緑: Promise を成功させる名前と、その名前へ代入した別名を集め、タイマーがその名前を呼ぶ、またはコールバックの中でその名前を使う場合だけを待ちとして扱うようにした。同じ試験は exit 0 で 15 pass・0 fail。失敗時の期限だけを置く入力は lint が exit 0、別名や成功させる関数を経由して固定時間に解決する入力は exit 1 だった。README の対象も「Promise を成功させる」待ちと書きそろえた。
+
 ## openbot の 22 規則への対応
 
 PolyForm Noncommercial の制約があるためコードは写さず、規則の意図だけを比較した。Issue の未決事項に従い、今回の採否は次のとおりである。

@@ -11,6 +11,10 @@ test("固定時間で待つ", async () => {
     const done = resolve;
     setTimeout(done, 20);
   });
+  await new Promise<void>((resolve) => { // flag
+    const finish = () => resolve();
+    setTimeout(finish, 20);
+  });
 });
 
 test.each([10])("%s ms では待たない", async (ms) => {

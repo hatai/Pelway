@@ -172,12 +172,66 @@ function someNode(node: LintNode | undefined, match: (node: LintNode) => boolean
   return false;
 }
 
+function callUsesResolver(node: LintNode, resolvers: Set<string>): boolean {
+  if (node.type !== "CallExpression") return false;
+  const callee = identifierName(unwrap(child(node, "callee")));
+  return callee !== undefined && resolvers.has(callee);
+}
+
+function functionResolvesPromise(node: LintNode, resolvers: Set<string>): boolean {
+  return someNode(node, (item) => callUsesResolver(item, resolvers));
+}
+
+function promiseResolverNames(executor: LintNode): Set<string> {
+  const names = new Set<string>();
+  const first = identifierName(children(executor, "params")[0]);
+  if (first === undefined) return names;
+  names.add(first);
+  const body = child(executor, "body");
+  if (body?.type !== "BlockStatement") return names;
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const statement of children(body, "body")) {
+      if (statement.type !== "VariableDeclaration") continue;
+      for (const declaration of children(statement, "declarations")) {
+        const name = identifierName(child(declaration, "id"));
+        const initial = unwrap(child(declaration, "init"));
+        const initialName = identifierName(initial);
+        const isResolver = initialName !== undefined && names.has(initialName);
+        const isResolverFunction =
+          (initial?.type === "ArrowFunctionExpression" || initial?.type === "FunctionExpression") &&
+          functionResolvesPromise(initial, names);
+        if (name !== undefined && (isResolver || isResolverFunction) && !names.has(name)) {
+          names.add(name);
+          changed = true;
+        }
+      }
+    }
+  }
+  return names;
+}
+
+function timerResolvesPromise(timer: LintNode, resolvers: Set<string>): boolean {
+  if (resolvers.size === 0) return false;
+  const callback = unwrap(children(timer, "arguments")[0]);
+  const callbackName = identifierName(callback);
+  if (callbackName !== undefined && resolvers.has(callbackName)) return true;
+  if (callback?.type !== "ArrowFunctionExpression" && callback?.type !== "FunctionExpression") return false;
+  return someNode(callback, (node) => callUsesResolver(node, resolvers));
+}
+
 function isPromiseSleep(node: LintNode | undefined): boolean {
   const expression = unwrap(node);
   if (expression?.type !== "NewExpression") return false;
   if (identifierName(unwrap(child(expression, "callee"))) !== "Promise") return false;
   const executor = children(expression, "arguments")[0];
-  return someNode(executor, (node) => isSetTimeoutCall(node) && timeoutIsFixed(node));
+  if (executor === undefined) return false;
+  const resolvers = promiseResolverNames(executor);
+  return someNode(
+    executor,
+    (node) => isSetTimeoutCall(node) && timeoutIsFixed(node) && timerResolvesPromise(node, resolvers),
+  );
 }
 
 function isBunSleep(node: LintNode | undefined): boolean {
