@@ -163,6 +163,37 @@ fn home() -> PathBuf {
     PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
 }
 
+/// いまの時刻（UNIX ミリ秒）。
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0))
+}
+
+/// 合図の使い方の設定。環境変数を優先し、無ければ設定ファイルを読む。どちらも無ければ `None`。
+/// 設定ファイルに置くのは、PC を再起動しても値を残すため。
+pub fn signal_mode_text() -> Result<Option<String>, String> {
+    match std::env::var_os("PELWAY_AGENT_WATCH_SIGNAL") {
+        Some(v) => Ok(Some(v.to_string_lossy().into_owned())),
+        None => read_conductor_file(&home().join(".config/pelway-agent-notify/agent-watch-signal")),
+    }
+}
+
+/// OTel の受信口の既定のポート。`PELWAY_AGENT_WATCH_OTLP_PORT` で変えられる。
+const DEFAULT_OTLP_PORT: u16 = 43180;
+
+pub fn otlp_port() -> u16 {
+    let Some(text) = std::env::var_os("PELWAY_AGENT_WATCH_OTLP_PORT") else {
+        return DEFAULT_OTLP_PORT;
+    };
+    text.to_str()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_else(|| {
+            eprintln!("agent-watch: SIGNAL invalid port, using {DEFAULT_OTLP_PORT}");
+            DEFAULT_OTLP_PORT
+        })
+}
+
 pub fn state_path() -> PathBuf {
     let base = std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)

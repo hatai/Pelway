@@ -13,15 +13,20 @@
 //! - 状態は起動時に 1 回だけ読み、以降はメモリに持つ。保存に失敗しても同じイベントを繰り返し作らない
 //! - webhook に送れなかった payload は状態の送信待ちの列に残し、古い順に送り直す。直らない失敗
 //!   （HTTP 400・404・413）は列から外し、送り直せる失敗が続く間は間隔を空ける（`outbox::flush`）
+//! - `~/.config/pelway-agent-notify/agent-watch-signal`（環境変数 `PELWAY_AGENT_WATCH_SIGNAL` を優先）が
+//!   `shadow` なら、T3 の OTel の記録を受け取り、見つけた変化と比べた結果をログに出す。通知は変えない
 //! - ログは標準エラーに 1 行ずつ。秘密と返答の本文は出さない
 
 mod io;
+mod otlp;
 
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use pelway_agent_watch::ci::{ci_should_notify, runs_belong_to_pr};
+use pelway_agent_watch::compare::Comparator;
 use pelway_agent_watch::format_utc;
 use pelway_agent_watch::inbox::{
     INBOX_FILE, NoticeBatch, PATROL_STATE_FILE, PatrolInfo, WAKE_MESSAGE, WakeDecision,
@@ -29,7 +34,8 @@ use pelway_agent_watch::inbox::{
     parse_patrol_state,
 };
 use pelway_agent_watch::outbox::{self, Outcome};
-use pelway_agent_watch::payload::build_payload;
+use pelway_agent_watch::payload::{build_payload, event_name};
+use pelway_agent_watch::signal::{Mode, parse_mode};
 use pelway_agent_watch::watch::{Event, StallReason, State, ThreadDetail, needs_detail, step};
 use serde_json::Value;
 
@@ -180,6 +186,40 @@ struct Watcher {
     state_path: PathBuf,
     state: State,
     last_ci: Option<Instant>,
+    /// OTel の合図との比較。受け取らないときは `None`。
+    comparator: Option<Arc<Mutex<Comparator>>>,
+}
+
+/// 設定が `shadow` なら OTel の受信口を開く。開けなくても見張りは続ける。
+fn start_signals() -> Option<Arc<Mutex<Comparator>>> {
+    let disabled = |reason: &str| eprintln!("agent-watch: SIGNAL disabled reason={reason}");
+    let Ok(text) = io::signal_mode_text() else {
+        disabled("mode-file-unreadable");
+        return None;
+    };
+    let (mode, warning) = parse_mode(text.as_deref());
+    if let Some(reason) = warning {
+        disabled(reason);
+    }
+    if mode == Mode::Off {
+        return None;
+    }
+    let comparator = Arc::new(Mutex::new(Comparator::new(io::now_ms())));
+    match otlp::start(io::otlp_port(), comparator.clone()) {
+        Ok(addr) => {
+            eprintln!("agent-watch: SIGNAL shadow listening={addr}");
+            Some(comparator)
+        }
+        Err(_) => {
+            disabled("bind-failed");
+            None
+        }
+    }
+}
+
+/// 比較は通知に影響しないので、受信側の panic で見張りを止めない。
+fn lock(comparator: &Mutex<Comparator>) -> MutexGuard<'_, Comparator> {
+    comparator.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// 登録の操作（`--register` など）なら実行して終わる。見張りの引数なら何もしない。
@@ -233,12 +273,14 @@ fn main() {
         state,
         last_ci: None,
         pelway_dir,
+        comparator: if opts.dry_run { None } else { start_signals() },
         opts,
     };
     let poll = poll_interval();
     let mut done = 0u64;
     loop {
         w.cycle();
+        w.log_comparison();
         done += 1;
         if w.opts.cycles.is_some_and(|n| done >= n) {
             break;
@@ -248,6 +290,28 @@ fn main() {
 }
 
 impl Watcher {
+    /// 見つけた変化を、OTel の合図と比べる対象に加える。
+    fn compare(&self, events: &[(Event, ThreadDetail)]) {
+        let Some(comparator) = &self.comparator else {
+            return;
+        };
+        let now = io::now_ms();
+        let mut comparator = lock(comparator);
+        for (event, d) in events {
+            comparator.on_change(&d.id, event_name(event), &d.updated_at, now);
+        }
+    }
+
+    fn log_comparison(&self) {
+        let Some(comparator) = &self.comparator else {
+            return;
+        };
+        let lines = lock(comparator).tick(io::now_ms());
+        for line in lines {
+            eprintln!("agent-watch: {line}");
+        }
+    }
+
     /// 1 周: 一覧 → 変わったものだけ詳細 → 判定 → CI 確認 → 送信待ちの列に積む → 送る → 保存。
     fn cycle(&mut self) {
         // 一覧・詳細・起こしで同じ t3 を使う（PATH の t3 がサーバーと食い違っても止まらない）
@@ -272,6 +336,7 @@ impl Watcher {
         let was_initialized = self.state.initialized;
         let now = now_epoch();
         let mut events = step(&mut self.state, &details, &listed, now);
+        self.compare(&events);
         let check_ci =
             self.state.initialized && self.last_ci.is_none_or(|t| t.elapsed() >= CI_INTERVAL);
         if check_ci {
@@ -779,6 +844,7 @@ mod tests {
             state_path: PathBuf::new(),
             state: State::default(),
             last_ci: None,
+            comparator: None,
         }
     }
 

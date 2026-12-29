@@ -1,7 +1,7 @@
 //! 定期取得が見つけた変化と、T3 の OTel の合図を突き合わせる。
 //! 時刻はすべて UNIX ミリ秒で、呼び出し側が渡す。
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use crate::parse::parse_utc_epoch_ms;
 use crate::signal::Signal;
@@ -14,6 +14,8 @@ const SILENT_MS: i64 = 90_000;
 const WARMUP_MS: i64 = 5 * 60_000;
 /// 合図の終了時刻が `updatedAt` よりこれだけ早くても、その更新の合図とみなす。
 const UPDATED_SLACK_MS: i64 = 2_000;
+/// 拒否した件数を出す間隔。T3 が誤った形で送り続けても、ログを埋めないため。
+const REJECT_LOG_MS: i64 = 10 * 60_000;
 const KEEP_MS: i64 = 15 * 60_000;
 const KEEP_MAX: usize = 20_000;
 
@@ -42,6 +44,9 @@ pub struct Comparator {
     /// 捨てた合図の終了時刻の最大値。
     dropped_ended_ms: Option<i64>,
     pending: Vec<Pending>,
+    /// まだ出していない、拒否した要求の件数（HTTP ステータスごと）。
+    rejected: BTreeMap<u16, u64>,
+    reject_logged_ms: Option<i64>,
     lines: Vec<String>,
 }
 
@@ -55,6 +60,8 @@ impl Comparator {
             signals: VecDeque::new(),
             dropped_ended_ms: None,
             pending: Vec::new(),
+            rejected: BTreeMap::new(),
+            reject_logged_ms: None,
             lines: Vec::new(),
         }
     }
@@ -79,6 +86,11 @@ impl Comparator {
         // 古い合図を捨てる前に突き合わせる
         self.resolve();
         self.prune(now_ms);
+    }
+
+    /// 要求を拒否した。受信できている印には数えない。
+    pub fn on_rejected(&mut self, status: u16) {
+        *self.rejected.entry(status).or_default() += 1;
     }
 
     /// 定期取得がスレッドの変化を見つけた。`stalled` は更新が無いことの判定なので比べない。
@@ -110,7 +122,23 @@ impl Comparator {
         self.check_silence(now_ms);
         self.resolve();
         self.prune(now_ms);
+        self.log_rejected(now_ms);
         std::mem::take(&mut self.lines)
+    }
+
+    fn log_rejected(&mut self, now_ms: i64) {
+        let waiting = self
+            .reject_logged_ms
+            .is_some_and(|at| now_ms - at < REJECT_LOG_MS);
+        if waiting || self.rejected.is_empty() {
+            return;
+        }
+        self.reject_logged_ms = Some(now_ms);
+        self.lines.extend(
+            std::mem::take(&mut self.rejected)
+                .into_iter()
+                .map(|(status, count)| format!("SIGNAL rejected status={status} count={count}")),
+        );
     }
 
     /// 比較から除く理由。合図の有無を確かめられない変化を、漏れと数えないため。
@@ -228,6 +256,33 @@ mod tests {
             ["SIGNAL compare thread=a event=finished matched=true lead_secs=12.5 ended_secs=0.0"]
         );
         assert!(c.tick(T + 60_000).is_empty());
+    }
+    #[test]
+    fn rejected_requests_are_totalled_at_intervals() {
+        let mut c = warm();
+        c.on_rejected(415);
+        c.on_rejected(400);
+        c.on_rejected(415);
+        assert_eq!(
+            c.tick(T),
+            [
+                "SIGNAL rejected status=400 count=1",
+                "SIGNAL rejected status=415 count=2"
+            ]
+        );
+        // 続けて届いても、間隔が明けるまではためて 1 行にする
+        c.on_rejected(415);
+        c.on_request(vec![], T + 60_000);
+        assert!(c.tick(T + 60_000).is_empty());
+        c.on_rejected(415);
+        c.on_request(vec![], T + 120_000);
+        for s in (180..600).step_by(60) {
+            c.on_request(vec![], T + s * 1000);
+        }
+        assert!(c.tick(T + 599_999).is_empty());
+        assert_eq!(c.tick(T + 600_000), ["SIGNAL rejected status=415 count=2"]);
+        c.on_request(vec![], T + 620_000);
+        assert!(c.tick(T + 620_000).is_empty());
     }
     #[test]
     fn mid_run_signal_does_not_match() {

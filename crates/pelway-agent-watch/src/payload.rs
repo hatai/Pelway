@@ -7,25 +7,29 @@ use crate::watch::{Event, StallReason, ThreadDetail};
 
 pub const SCHEMA: &str = "pelway.agent-watch/v1";
 
+/// payload の `event` の値。
+pub fn event_name(event: &Event) -> &'static str {
+    match event {
+        Event::Finished => "finished",
+        Event::Failed => "failed",
+        Event::Cancelled => "cancelled",
+        Event::Waiting => "waiting",
+        Event::Stalled(_) => "stalled",
+    }
+}
+
 /// イベントとスレッドの詳細から payload を作る。キーは 14 個で固定。
 pub fn build_payload(event: &Event, d: &ThreadDetail, host: &str, occurred_at: &str) -> Value {
-    let (name, stall_reason) = match event {
-        Event::Finished => ("finished", None),
-        Event::Failed => ("failed", None),
-        Event::Cancelled => ("cancelled", None),
-        Event::Waiting => ("waiting", None),
-        Event::Stalled(StallReason::NoActivity) => ("stalled", Some("no-activity")),
-        Event::Stalled(StallReason::CiFailedTwice) => ("stalled", Some("ci-failed-twice")),
-        Event::Stalled(StallReason::PatrolStateTooLarge) => {
-            ("stalled", Some("patrol-state-too-large"))
-        }
-        Event::Stalled(StallReason::PatrolStateUnreadable) => {
-            ("stalled", Some("patrol-state-unreadable"))
-        }
+    let stall_reason = match event {
+        Event::Stalled(StallReason::NoActivity) => Some("no-activity"),
+        Event::Stalled(StallReason::CiFailedTwice) => Some("ci-failed-twice"),
+        Event::Stalled(StallReason::PatrolStateTooLarge) => Some("patrol-state-too-large"),
+        Event::Stalled(StallReason::PatrolStateUnreadable) => Some("patrol-state-unreadable"),
+        Event::Finished | Event::Failed | Event::Cancelled | Event::Waiting => None,
     };
     json!({
         "schema": SCHEMA,
-        "event": name,
+        "event": event_name(event),
         // エージェントのイベントは、どれも Grok Bot の次の行動が要る（仕様「見張り役と通知」）
         "urgency": "immediate",
         "thread_id": d.id,
