@@ -147,7 +147,7 @@ test("サーバーが落ちたら「つながっていません」を出して�
   server.responder = null;
   await poll();
   await waitFor(() => expect(screen.queryByText(OFFLINE)).toBeNull());
-  expect((await screen.findByRole("status")).textContent).toContain(RECONNECTED);
+  expect((await screen.findByText(RECONNECTED)).closest('[role="status"]')).toBeTruthy();
 });
 
 test("復帰してすぐまた切れたら、「つながりました」を消して「つながっていません」だけを出す", async () => {

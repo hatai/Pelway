@@ -38,6 +38,12 @@
 - レビュー 2 回目で、失敗時の期限を置いた Promise を固定時間の待ちと誤検知することを指摘された。指摘の形を正例に足した後の `cd client && bun test scripts/test-hygiene.test.ts` は exit 1 で、正例が拒否された。
 - 緑: Promise を成功させる名前と、その名前へ代入した別名を集め、タイマーがその名前を呼ぶ、またはコールバックの中でその名前を使う場合だけを待ちとして扱うようにした。同じ試験は exit 0 で 15 pass・0 fail。失敗時の期限だけを置く入力は lint が exit 0、別名や成功させる関数を経由して固定時間に解決する入力は exit 1 だった。README の対象も「Promise を成功させる」待ちと書きそろえた。
 
+## 実装中の記録（main の取り込み後）
+
+- a510798d で main を取り込んだ際、main に後から入った 2 件のクラスセレクターが今回の規則に抵触した。`decision.test.tsx` は空の読み上げ領域を role で探し、`dialog.test.tsx` は説明を `group` role と名前で探す形に替わった。
+- その修正では `expect(region).toBeDefined()` が型を絞らず、`client:type-ratchet` が `TS18048` を悪化として拒否した。領域が無ければ例外で失敗させる形に直し、`cd client && node scripts/type-ratchet.ts` は exit 0、`bun test apps/desktop/src/renderer/decision.test.tsx` は 19 pass・0 fail、`bun test packages/ui/src/dialog.test.tsx` は 4 pass・0 fail だった。
+- main の読み上げ領域も `role="status"` を持つため、接続状態を 1 件だけ探す query が複数一致で失敗した。`App.test.tsx` と `list-status.test.tsx` は、接続状態の文字から最も近い `role="status"` を確かめる形に直した。`bun test apps/desktop/src/renderer/App.test.tsx` は 17 pass・0 fail、`bun test packages/ui/src/features/conversation/list-status.test.tsx` は 17 pass・0 fail だった。
+
 ## openbot の 22 規則への対応
 
 PolyForm Noncommercial の制約があるためコードは写さず、規則の意図だけを比較した。Issue の未決事項に従い、今回の採否は次のとおりである。

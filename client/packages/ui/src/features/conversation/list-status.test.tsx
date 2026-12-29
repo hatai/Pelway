@@ -71,7 +71,8 @@ test.each(lists)("失敗は alert、つながらない注意は status で示し
   open({ ...props, connection: "offline" });
   const failed = screen.getByRole("alert");
   expect(failed.textContent).toBe(message("ja", KEYS[list].offline));
-  expect(screen.getByRole("status").textContent).toBe(message("ja", "connection.offline"));
+  const offline = screen.getByText(message("ja", "connection.offline")).closest('[role="status"]');
+  expect(offline).toBeTruthy();
   for (const connection of ["connected", "connecting"] as const) {
     cleanup();
     open({ ...props, connection });
