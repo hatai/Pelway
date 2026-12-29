@@ -1,11 +1,12 @@
 // 承認カードの画面を、偽の Pelway サーバーにつないで、利用者の操作どおりに試す。
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { clearElectronBridge, installElectronBridge } from "@octanejs/electron";
+import { clearElectronBridge } from "@octanejs/electron";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@octanejs/testing-library";
 import type { ApprovalCard } from "@pelway/contracts";
 import { message, type Locale, type MessageKey } from "@pelway/i18n";
 import { createFakePelwayServer, type FakePelwayServer } from "../../../../test/fake-pelway-server";
 import { App } from "./App";
+import { installMockBridge } from "./preview/mock-bridge";
 import { POLL_INTERVAL_MS } from "./useLiveSession";
 
 const CARD = "card-msg-1";
@@ -23,10 +24,7 @@ beforeEach(() => {
   server = createFakePelwayServer();
   server.addCard(CARD, BODY);
   polls = [];
-  installElectronBridge({
-    invoke: () => Promise.resolve({ serverUrl: "http://127.0.0.1:8787" }),
-    on: () => () => undefined,
-  } as unknown as Parameters<typeof installElectronBridge>[0]);
+  installMockBridge();
   globalThis.setTimeout = ((run: () => void, delay?: number) => {
     if (delay !== POLL_INTERVAL_MS) return realSetTimeout(run, delay);
     polls.push(run);

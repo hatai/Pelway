@@ -1,11 +1,12 @@
 /** @jsxImportSource octane */
 // 発言のリンクとコピーを、偽の Pelway サーバーにつないだ画面で試す。
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { clearElectronBridge, installElectronBridge } from "@octanejs/electron";
+import { clearElectronBridge } from "@octanejs/electron";
 import { OPEN_LINK_CHANNEL } from "@pelway/contracts";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@octanejs/testing-library";
 import { createFakePelwayServer, type FakePelwayServer } from "../../../../test/fake-pelway-server";
 import { App } from "./App";
+import { installMockBridge } from "./preview/mock-bridge";
 
 const LINK_URL = "https://example.com/a?b=1";
 let server: FakePelwayServer;
@@ -23,11 +24,7 @@ beforeEach(() => {
     if (isBroken) throw new Error(`failed: ${value}`);
     list.push(value);
   };
-  installElectronBridge({
-    invoke: (channel: string, value: string) =>
-      channel === OPEN_LINK_CHANNEL ? record(opened)(value) : Promise.resolve({ serverUrl: "http://127.0.0.1:8787" }),
-    on: () => () => undefined,
-  } as unknown as Parameters<typeof installElectronBridge>[0]);
+  installMockBridge({ [OPEN_LINK_CHANNEL]: record(opened) });
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: record(copied) } });
 });
 afterEach(() => {

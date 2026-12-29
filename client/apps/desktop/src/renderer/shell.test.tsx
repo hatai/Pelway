@@ -1,13 +1,13 @@
 // 画面の殻を、偽の Pelway サーバーにつないで試す。デモの印、画面の行き来、AI の発言の区別。
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { clearElectronBridge, installElectronBridge } from "@octanejs/electron";
+import { clearElectronBridge } from "@octanejs/electron";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@octanejs/testing-library";
+import { SERVER_CONFIG_CHANNEL } from "@pelway/contracts";
 import { message } from "@pelway/i18n";
 import { createFakePelwayServer, type FakePelwayServer } from "../../../../test/fake-pelway-server";
 import { App } from "./App";
+import { installMockBridge } from "./preview/mock-bridge";
 import { POLL_INTERVAL_MS } from "./useLiveSession";
-
-const SERVER_CONFIG = { serverUrl: "http://127.0.0.1:8787" };
 
 let server: FakePelwayServer;
 let polls: (() => void)[];
@@ -16,7 +16,7 @@ const realSetTimeout = globalThis.setTimeout;
 beforeEach(() => {
   server = createFakePelwayServer();
   polls = [];
-  useServerConfig(SERVER_CONFIG);
+  installMockBridge();
   globalThis.setTimeout = ((run: () => void, delay?: number) => {
     if (delay !== POLL_INTERVAL_MS) return realSetTimeout(run, delay);
     polls.push(run);
@@ -29,12 +29,6 @@ afterEach(() => {
   globalThis.setTimeout = realSetTimeout;
 });
 
-function useServerConfig(reply: unknown) {
-  installElectronBridge({
-    invoke: () => Promise.resolve(reply),
-    on: () => () => undefined,
-  } as unknown as Parameters<typeof installElectronBridge>[0]);
-}
 async function poll() {
   polls.shift()?.();
   await waitFor(() => expect(polls).toHaveLength(1));
@@ -88,7 +82,11 @@ test.each(["ja", "en"] as const)(
 );
 
 test("接続先を受け取れないときも、デモの印を出す", async () => {
-  useServerConfig({ error: { kind: "config", messageKey: "error.config", reference: "PW-CONFIG-ERR_SERVER_URL" } });
+  installMockBridge({
+    [SERVER_CONFIG_CHANNEL]: async () => ({
+      error: { kind: "config", messageKey: "error.config", reference: "PW-CONFIG-ERR_SERVER_URL" },
+    }),
+  });
   render(App, { props: { locale: "ja", fetch: server.fetch } });
   expect(await screen.findByText(message("ja", "connection.offline"))).toBeTruthy();
   expect(screen.getByRole("note").textContent).toBe(message("ja", "banner-demo-mock"));

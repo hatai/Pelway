@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import { clearElectronBridge, installElectronBridge } from "@octanejs/electron";
+import { clearElectronBridge } from "@octanejs/electron";
 import { cleanup, fireEvent, render, screen } from "@octanejs/testing-library";
 import { SERVER_TOKEN_CLEAR_CHANNEL, SERVER_TOKEN_LOAD_CHANNEL, SERVER_TOKEN_SAVE_CHANNEL } from "@pelway/contracts";
 import { Suspense, useState } from "octane";
+import { installMockBridge } from "./preview/mock-bridge";
 import { clearServerToken, saveServerToken, useServerToken } from "./server-token";
 
 const secret = "test-token-canary";
@@ -38,22 +39,8 @@ function Harness() {
   );
 }
 
-function installBridge(invoke: (channel: string, ...args: unknown[]) => Promise<unknown>) {
-  installElectronBridge({
-    invoke,
-    on: () => () => undefined,
-  } as unknown as Parameters<typeof installElectronBridge>[0]);
-}
-
-test("useInvoke で読み出し、installElectronBridge で模擬した橋に保存・読み出し・消去を送る", async () => {
-  const calls: unknown[][] = [];
-  installBridge(async <T,>(channel: string, ...args: unknown[]): Promise<T> => {
-    calls.push([channel, ...args]);
-    if (channel === SERVER_TOKEN_LOAD_CHANNEL) return { token: secret } as T;
-    if (channel === SERVER_TOKEN_SAVE_CHANNEL) return { saved: true } as T;
-    if (channel === SERVER_TOKEN_CLEAR_CHANNEL) return { cleared: true } as T;
-    throw new Error(`unexpected IPC channel: ${channel}`);
-  });
+test("useInvoke で読み出し、模擬の橋に保存・読み出し・消去を送る", async () => {
+  const { calls } = installMockBridge({ [SERVER_TOKEN_LOAD_CHANNEL]: async () => ({ token: secret }) });
 
   render(Harness, { props: {} });
 
@@ -74,21 +61,7 @@ test("useInvoke で読み出し、installElectronBridge で模擬した橋に保
 });
 
 test("同じマウントのまま保存と消去のあとの読み直しを deps で反映する", async () => {
-  const calls: unknown[][] = [];
-  let stored: string | null = null;
-  installBridge(async <T,>(channel: string, ...args: unknown[]): Promise<T> => {
-    calls.push([channel, ...args]);
-    if (channel === SERVER_TOKEN_LOAD_CHANNEL) return { token: stored } as T;
-    if (channel === SERVER_TOKEN_SAVE_CHANNEL) {
-      stored = (args[0] as { token: string }).token;
-      return { saved: true } as T;
-    }
-    if (channel === SERVER_TOKEN_CLEAR_CHANNEL) {
-      stored = null;
-      return { cleared: true } as T;
-    }
-    throw new Error(`unexpected IPC channel: ${channel}`);
-  });
+  const { calls } = installMockBridge();
 
   render(Harness, { props: {} });
   expect(await screen.findByText("token-empty")).toBeTruthy();
