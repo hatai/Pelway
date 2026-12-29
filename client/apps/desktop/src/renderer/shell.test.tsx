@@ -184,12 +184,13 @@ test("情報パネルに、参加者が人と AI Bot に分かれて出る", asy
   render(App, { props: { locale: "ja", fetch: server.fetch } });
   await waitFor(() => expect(polls).toHaveLength(1));
   const info = within(side("情報"));
-  const names = (group: string) =>
-    within(info.getByRole("list", { name: group }))
-      .getAllByRole("listitem")
-      .map((item) => item.querySelector(".pw-member-name")?.textContent);
-  expect(names("人")).toEqual(["田中", "山本", "佐藤"]);
-  expect(names("AI Bot")).toEqual(["ハル"]);
+  const names = (group: string, expected: readonly string[]) => {
+    const list = within(info.getByRole("list", { name: group }));
+    expect(list.getAllByRole("listitem")).toHaveLength(expected.length);
+    for (const name of expected) expect(list.getByText(name)).toBeTruthy();
+  };
+  names("人", ["田中", "山本", "佐藤"]);
+  names("AI Bot", ["ハル"]);
 });
 
 test("情報パネルの AI Bot に、作業中と判断待ちが、どの表示ユーザーでも同じに出る", async () => {
@@ -197,8 +198,12 @@ test("情報パネルの AI Bot に、作業中と判断待ちが、どの表示
   render(App, { props: { locale: "ja", fetch: server.fetch } });
   await waitFor(() => expect(polls).toHaveLength(1));
   const badges = () => {
-    const row = within(side("情報")).getByText("ハル").closest("li");
-    return [...(row?.querySelectorAll(".pw-member-status .pw-badge") ?? [])].map((badge) => badge.textContent);
+    const row = within(side("情報")).getByText("ハル").closest("li") as HTMLElement;
+    const statuses = within(row);
+    return [
+      ...statuses.queryAllByText("作業中").map(() => "作業中"),
+      ...statuses.queryAllByText(/^判断待ち/).map((badge) => badge.textContent),
+    ];
   };
   const viewAs = async (name: string) => {
     fireEvent.click(option(name));

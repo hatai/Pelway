@@ -1,0 +1,9 @@
+import { expect, test } from "bun:test";
+
+test("意味のある名前で見つける", () => {
+  const { container } = render(Button);
+  expect(screen.getByRole("button", { name: "送信" })).toBeTruthy();
+  expect(screen.getByLabelText("件名")).toBeTruthy();
+  expect(container.querySelector("button")).toBeTruthy();
+  expect(container.querySelector("[href='https://example.com/a']")).toBeTruthy();
+});

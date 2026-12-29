@@ -38,6 +38,10 @@ minimumReleaseAgeExcludes = [
   "@oven/bun-freebsd-aarch64",
 ]
 
+[lint]
+plugins = ["./scripts/test-hygiene.ts"]
+ignorePatterns = ["scripts/test-hygiene-fixtures/**"]
+
 [fmt]
 # 日本語の説明を含む行が多いので、折り返しの幅を広げる。
 printWidth = 120
@@ -138,3 +142,14 @@ files = ["apps/desktop/src/renderer/**/*.test.ts", "apps/desktop/src/renderer/**
 
 [test]
 preload = ["./test/hermetic.ts", "./test/happy-dom.ts", "./test/octane-plugin.ts"]
+# 試験の書き方（#772）。規則の理由は client/README.md、fixture と試験は scripts/test-hygiene*。
+[[lint.overrides]]
+files = ["**/*.test.ts", "**/*.test.tsx"]
+[lint.overrides.rules]
+"pelway-test/no-class-assertions" = "error"
+"pelway-test/no-class-selector-queries" = "error"
+"pelway-test/no-inner-html-assertions" = "error"
+"pelway-test/no-module-mocking" = "error"
+"pelway-test/no-sleep-in-tests" = "error"
+"pelway-test/no-snapshot-tests" = "error"
+"pelway-test/no-testid-queries" = "error"

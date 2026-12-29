@@ -59,7 +59,6 @@ test("確認ダイアログは aria modal を持ち、フォーカスを閉じ�
   const confirm = screen.getByRole("button", { name: "実行する" });
   const cancel = screen.getByRole("button", { name: "やめる" });
   expect(document.activeElement).toBe(cancel);
-  expect(confirm.querySelector(".pw-shape-octagon")).toBeTruthy();
 
   fireEvent.keyDown(dialog, { key: "Tab" });
   expect(document.activeElement).toBe(confirm);

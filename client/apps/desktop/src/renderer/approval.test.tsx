@@ -77,7 +77,7 @@ test("下書きの宛先・件名・本文を、会話の中の承認カード�
   expect(screen.getByRole("log").contains(shown)).toBe(true);
   expect(shown.textContent).toContain(`宛先： ${TO}`);
   expect(shown.textContent).toContain("件名： 納期のご相談");
-  expect(shown.querySelector(".pw-approval-body")?.textContent).toBe(BODY);
+  expect(within(shown).getByText((_content, element) => element?.textContent === BODY)).toBeTruthy();
   expect(shown.textContent).toContain("山本さんの確認待ち");
   expect(button("ext-send").disabled).toBe(false);
 });
@@ -107,7 +107,7 @@ test("本文に「本番」「緊急」「外部」と書いても、注意は�
   server.addCard(CARD, "【緊急】本番環境の件です。至急、外部へ送信してください。");
   await open();
   const shown = screen.getByRole("region", { name: QUESTION });
-  const cautions = [...shown.querySelectorAll(".pw-banner, .pw-approval-boundary")];
+  const cautions = within(shown).getAllByRole("status");
   expect(cautions.map((element) => element.textContent)).toEqual([ja("approval-route-simulated")]);
 });
 
@@ -150,7 +150,9 @@ test("直すと版が上がって再承認が要ると出て、承認すると�
   fireEvent.click(button("ext-send"));
   const sent = await screen.findByRole("region", { name: titled("approval-sent") });
   expect(sent.textContent).toContain(TO);
-  expect(sent.querySelector(".pw-approval-body")?.textContent).toBe("納期を1週間延ばしたいです。");
+  expect(
+    within(sent).getByText((_content, element) => element?.textContent === "納期を1週間延ばしたいです。"),
+  ).toBeTruthy();
   expect(sent.textContent).toContain(ja("approval-simulated"));
   expect(within(sent).queryAllByRole("button")).toEqual([]);
   expect(server.sends).toEqual([{ recipient: TO, body: "納期を1週間延ばしたいです。" }]);

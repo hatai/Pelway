@@ -116,9 +116,9 @@ test("1〜2 秒ごとに取り直し、ほかのユーザーの投稿を出す�
   await poll();
   expect(await screen.findByText("佐藤の割り込み")).toBeTruthy();
   const inFlight = polls.shift();
-  inFlight?.();
+  const running = inFlight?.() as unknown as Promise<void> | undefined;
   cleanup();
-  await Bun.sleep(20);
+  await running;
   expect(polls).toEqual([]);
 });
 
@@ -147,7 +147,7 @@ test("サーバーが落ちたら「つながっていません」を出して�
   server.responder = null;
   await poll();
   await waitFor(() => expect(screen.queryByText(OFFLINE)).toBeNull());
-  expect((await screen.findByText(RECONNECTED)).closest(".pw-toast")).toBeTruthy();
+  expect((await screen.findByRole("status")).textContent).toContain(RECONNECTED);
 });
 
 test("復帰してすぐまた切れたら、「つながりました」を消して「つながっていません」だけを出す", async () => {

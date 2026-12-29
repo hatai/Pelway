@@ -87,11 +87,11 @@ test("スレッドの中の確認を Esc で取り消しても、スレッドは
   render(App, { props: { locale: "ja", fetch: server.fetch } });
   const row = (await screen.findByRole("link", { name: "資料" })).closest("li") as HTMLElement;
   fireEvent.click(within(row).getByRole("button", { name: "スレッドに返信" }));
-  const pane = within(document.querySelector<HTMLElement>(".pw-thread:not([hidden])") as HTMLElement);
+  const pane = within(screen.getByRole("region", { name: "スレッド" }));
   fireEvent.click(pane.getByRole("link", { name: "資料" }));
   fireEvent.keyDown(dialog().getByRole("button", { name: "ブラウザで開く" }), { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(document.querySelector(".pw-thread:not([hidden])")).not.toBeNull();
+  expect(screen.getByRole("region", { name: "スレッド" })).not.toBeNull();
   expect(opened).toEqual([]);
 });
 

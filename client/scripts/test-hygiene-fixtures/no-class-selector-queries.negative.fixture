@@ -1,0 +1,10 @@
+import { expect, test } from "bun:test";
+
+test("クラスで見つける", () => {
+  const { container } = render(Button);
+  expect(container.querySelector(".pw-shape-octagon")).toBeTruthy(); // flag
+  expect(container.querySelector<HTMLElement>(".pw-toast .pw-shape")).toBeTruthy(); // flag
+  expect(container.querySelectorAll(".pw-message-mention")).toHaveLength(1); // flag
+  expect(screen.getByRole("button", { name: "送信" }).closest(".pw-dialog")).toBeTruthy(); // flag
+  within(container.querySelector(".pw-panel")); // flag
+});

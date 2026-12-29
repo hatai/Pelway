@@ -179,6 +179,22 @@ PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost
 - 使っていない CSS クラスは消す。使っているとみなすのは、`class` に渡した式から同じファイルの中でたどれる名前なので、クラス名は使うファイルの中に書く。`` `pw-tone-${tone}` `` のように組み立てた名前は、式の所を何にでも当てて使っているとみなすので、その形のクラスの消し忘れは見つからない。
 - UI ライブラリの import は、この検査ではなく `bunfig.toml` の依存の向きの lint が止める。
 
+## 試験の書き方の lint
+
+`bunfig.toml` は `scripts/test-hygiene.ts` の `pelway-test/*` を `*.test.ts` と `*.test.tsx` にだけ当てる。規則ごとの正例と負例は `scripts/test-hygiene-fixtures/` にあり、`scripts/test-hygiene.test.ts` が、正例では診断が出ないことと、負例では `// flag` の行だけに診断が出て lint が失敗することを確かめる。fixture は lint と型検査の対象から外すため、拡張子を `.ts` にしていない。
+
+| 規則                                    | 止めるもの                                                                                                    | 理由と代わり                                                                                                                                                                                                                                       |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pelway-test/no-snapshot-tests`         | `toMatchSnapshot`、`toMatchInlineSnapshot`、`toMatchFileSnapshot`、スナップショットで例外を確かめるマッチャー | 写しの差分は、変わった値が振る舞いに関わるかを示さない。壊れてほしい値を `toEqual` などで直接確かめる                                                                                                                                              |
+| `pelway-test/no-class-assertions`       | `toHaveClass`                                                                                                 | CSS クラスは見た目を出す実装で、利用者の操作や読み上げの契約ではない。操作できないことなどは `disabled` や `aria-*` で確かめ、形や配置はストーリーと VRT で確かめる                                                                                |
+| `pelway-test/no-class-selector-queries` | `querySelector`・`querySelectorAll`・`closest` に渡したクラスセレクター                                       | クラス名や DOM の入れ子を変えただけで、振る舞いが変わらなくても試験が壊れる。role・名前・ラベル・見える文字で見つける。見つけられないときは試験だけの逃げ道を足さず、部品の意味づけを直す                                                          |
+| `pelway-test/no-inner-html-assertions`  | `innerHTML`・`outerHTML` を `expect` に渡すこと                                                               | 要素の入れ子やエスケープの写しは実装である。HTML として解釈されないことや見える文字は、要素と文字列で確かめる                                                                                                                                      |
+| `pelway-test/no-testid-queries`         | `getByTestId`・`queryByTestId`・`findByTestId` と、それぞれの複数形                                           | 試験だけの id は、利用者や支援技術がその要素を見つけられることを示さない。role・名前・ラベルで見つける                                                                                                                                             |
+| `pelway-test/no-sleep-in-tests`         | 試験の本体の中で await する、0 より長い固定時間の `setTimeout` と `Bun.sleep`                                 | 実際の時計に任せた待ちは、遅い環境では不調になり、速い環境では試験を遅くする。見える条件・要求の完了・偽のタイマー・制御したタイマーで待つ。`0` のイベントループ譲渡は止めない。条件を調べて繰り返すヘルパーの間隔は、この規則の直接の対象ではない |
+| `pelway-test/no-module-mocking`         | `mock.module`、`vi.mock`、`vi.doMock`、`vi.unstable_mockModule`、`jest.mock`                                  | モジュールの差し替えは import の配線に依存し、製品の境界を通らない試験になりやすい。依存を引数で渡すか、偽の Pelway サーバーのように境界の契約を守る偽物を使う。Electron や OS の境界は小さく包んで差し替える                                      |
+
+見た目だけの確認は、原則としてストーリーと VRT に置く。CSS 変数との結線そのものが対象の試験では `getComputedStyle` を使うことがあるが、その試験でも要素は role などで見つける。
+
 ## 部品のカタログ（Storybook）
 
 `mise run client:storybook` で、`packages/ui` の部品を状態ごとに単独で開ける。サーバーも Electron も要らない。設定は `packages/ui/.storybook/`、ストーリーは部品の隣の `<部品の名前>.stories.tsx` に置く。
