@@ -8,4 +8,3 @@ export default {
 } satisfies StoryMeta<DecisionMarkProps>;
 
 export const Default: Story<DecisionMarkProps> = {};
-export const English: Story<DecisionMarkProps> = { args: { locale: "en" } };

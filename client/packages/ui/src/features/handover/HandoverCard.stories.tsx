@@ -18,7 +18,6 @@ const CHANGED = {
 };
 
 export const Assignee = withItem({});
-export const AssigneeEnglish: Story<HandoverCardProps> = { args: { locale: "en" } };
 export const Changed = withItem({ ...CHANGED, candidates: [] });
 export const Changing = withItem({ changing: true });
 export const Refused = withItem({ ...CHANGED, candidates: [], problem: "refused" });
