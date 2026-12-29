@@ -48,6 +48,23 @@ test("スレッドへの返信は、最初の発言の id を付けて送る", a
   expect(session.getSnapshot().messages.at(-1)).toMatchObject({ body: "返信", thread_root: root });
 });
 
+// 会話の本文を、端末のディスクのキャッシュに残さない。
+test("どの要求も、応答をキャッシュに残さない指定で送る", async () => {
+  const sent: { method: string; cache: string | undefined }[] = [];
+  const server = createFakePelwayServer();
+  const { session, draft } = setup({
+    fetch: (url, init) => {
+      sent.push({ method: init?.method ?? "GET", cache: init?.cache });
+      return server.fetch(url, init);
+    },
+  });
+  await session.refresh();
+  await session.post(draft("投稿"));
+  expect(sent.map(({ method }) => method)).toContain("GET");
+  expect(sent.map(({ method }) => method)).toContain("POST");
+  expect(sent.filter(({ cache }) => cache !== "no-store")).toEqual([]);
+});
+
 describe("取得", () => {
   test("チャンネル一覧と最初のチャンネルのメッセージを actor クエリ付きで取り、接続中になる", async () => {
     const { server, session } = setup();
