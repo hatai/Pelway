@@ -166,6 +166,10 @@ run = "scripts/test-db"
 description = "ミューテーションテスト全体（#437）。対象は .cargo/mutants.toml の examine_globs（pelway-contract）"
 run = "env -u PELWAY_LLM_API_KEY cargo mutants --jobs 4"
 
+[tasks."mutants:tcb-approval"]
+description = "承認の検証の核に絞ったミューテーションテスト（#1091）。対象は .cargo/mutants-tcb-approval.toml"
+run = "env -u PELWAY_LLM_API_KEY cargo mutants --config .cargo/mutants-tcb-approval.toml --jobs 4"
+
 [tasks."mutants:diff"]
 description = "差分に重なるミュータントだけを試す（#437）。origin/main との merge-base からの diff を --in-diff に渡す"
 run = '''

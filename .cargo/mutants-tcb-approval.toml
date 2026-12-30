@@ -1,0 +1,28 @@
+#:schema https://json.schemastore.org/cargo-mutants-config.json
+# 承認の検証の核（TCB）に絞ったミューテーションテストの設定（Issue #1091）。
+# 対象の境界は docs/agents/tcb.md を見よ。全体の設定は .cargo/mutants.toml。
+# 実行: mise run mutants:tcb-approval
+# -f/--file では絞らない: .cargo/mutants.toml の examine_globs と和集合になり、
+# 逆に全体へ広がるため（#437 の教訓）。このファイルを --config で指定して使う。
+
+test_tool = "nextest"
+
+# 承認の検証の核: 台帳の承認・状態遷移ロジック、承認の型と入力の検査、
+# 内容固定のハッシュ。永続化・保管・返信の保全など核の外は含めない。
+examine_globs = [
+  "crates/pelway-contract/src/ledger.rs",
+  "crates/pelway-contract/src/approval.rs",
+  "crates/pelway-contract/src/snapshot.rs",
+]
+
+# cargo の呼び出し（build・test・nextest run のすべて）に --offline を付け、
+# ネットワークに出ない（.cargo/mutants.toml と同じ安全条件）。
+additional_cargo_args = ["--offline"]
+
+# 変異した package の試験だけを走らせ、他 package の試験時間をミューテーション
+# キャンペーンに乗せない。
+test_workspace = false
+
+# 一時ディレクトリへのツリーコピーで .gitignore 済みのファイル（秘密を含みうる
+# ファイル）を除く（.cargo/mutants.toml と同じ安全条件）。
+gitignore = true

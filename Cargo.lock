@@ -2521,6 +2521,7 @@ dependencies = [
  "hex",
  "hmac",
  "nutype",
+ "proptest",
  "serde",
  "serde_json",
  "sha2 0.11.3",
