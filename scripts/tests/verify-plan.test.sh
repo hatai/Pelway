@@ -308,10 +308,11 @@ run_fake_planner win32 1 "$ROOT/win32-output.out"; rc=$?
 [[ "$rc" == 1 ]] || fail "windows_targeted_output_rc: rc=$rc out=$(cat "$ROOT/win32-output.out")"
 grep -qF '=== [verify] typos-check ===' "$ROOT/win32-output.out" ||
   fail "windows_targeted_output_lane: $(cat "$ROOT/win32-output.out")"
-grep -q '^out$' "$ROOT/win32-output.out" ||
-  fail "windows_targeted_output_stdout: $(cat "$ROOT/win32-output.out")"
-grep -q '^err$' "$ROOT/win32-output.out" ||
-  fail "windows_targeted_output_stderr: $(cat "$ROOT/win32-output.out")"
+lane_section="$(awk 'index($0, "=== [verify] typos-check ===") == 1 { in_lane=1; next } in_lane && index($0, "=== [verify] ") == 1 { exit } index($0, "FAIL: typos-check (exit 3)") == 1 { exit } in_lane' "$ROOT/win32-output.out")"
+grep -qxF 'out' <<<"$lane_section" ||
+  fail "windows_targeted_output_stdout: section=$lane_section output=$(cat "$ROOT/win32-output.out")"
+grep -qxF 'err' <<<"$lane_section" ||
+  fail "windows_targeted_output_stderr: section=$lane_section output=$(cat "$ROOT/win32-output.out")"
 grep -qF 'FAIL: typos-check (exit 3)' "$ROOT/win32-output.out" ||
   fail "windows_targeted_output_fail: $(cat "$ROOT/win32-output.out")"
 
