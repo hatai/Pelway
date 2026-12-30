@@ -163,7 +163,7 @@ proptest! {
             swapped.swap(i, i + 1);
             prop_assert!(checkpoint::verify_checkpoint(&swapped, &signed, std::slice::from_ref(&vkey), &origin).is_err());
         }
-        // 中間行を 1 行抜く（末尾でなければ行数は減らず歩査か照合で見つかる）。
+        // 行を 1 行抜くと行数が署名時を下回るので、切り詰めとして必ず断られる。
         let mut removed = rows.clone();
         removed.remove(i);
         prop_assert!(checkpoint::verify_checkpoint(&removed, &signed, &[vkey], &origin).is_err());
@@ -280,6 +280,10 @@ proptest! {
         // 先頭に 0 を足した形は必ず拒否される（"0" 自身を除くサイズでも 0 詰めは拒否）。
         let padded = format!("pelway.example/w/ws-1\n{}{size}\n{hash64}\n", "0".repeat(zeros));
         prop_assert!(checkpoint::parse_note_text(&padded).is_err(), "先頭の 0: {padded:?}");
+        // 符号付きも拒否される。`u64::from_str` は先頭の `+` を受け付けるので、
+        // ASCII 数字の検査がなければ通ってしまう。
+        let signed_form = format!("pelway.example/w/ws-1\n+{size}\n{hash64}\n");
+        prop_assert!(checkpoint::parse_note_text(&signed_form).is_err(), "先頭の +: {signed_form:?}");
     }
 
     /// チェックポイント以後の正直な追記は検証を壊さない（担保外の境界。定期発行が前提）。
@@ -297,5 +301,31 @@ proptest! {
         grown.extend(extra);
         let cp = checkpoint::verify_checkpoint(&rows_of(&grown), &signed, &[signer.verifying_key()], &origin).unwrap();
         prop_assert_eq!(cp.size, base.len() as u64);
+    }
+
+    /// 追記があるときも、署名済みの範囲を変えて一貫に組み直した鎖は HashMismatch で断られる。
+    /// 歩査が通る入力なので、検出は署名済みの範囲のハッシュ照合にだけ依存する。
+    /// 追記がある場合に限って照合が抜ける回帰をここで拾う。
+    #[test]
+    fn consistent_rewriting_of_signed_range_is_detected_even_with_appends(
+        base in prop::collection::vec(arb_event(), 1..=6),
+        extra in prop::collection::vec(arb_event(), 1..=3),
+        origin in arb_origin(),
+        seed in any::<[u8; 32]>(),
+        row in 0usize..6,
+    ) {
+        let rows = rows_of(&base);
+        let signer = signer(seed, &origin);
+        let signed = checkpoint::sign_checkpoint(&rows, &origin, &signer).unwrap();
+        // 署名済みの範囲の 1 行を変えて、鎖全体を一貫に組み直す（歩査は通る）。
+        let mut rewritten = base.clone();
+        let i = row % base.len();
+        rewritten[i].at_ms = rewritten[i].at_ms.wrapping_add(1);
+        rewritten.extend(extra);
+        let err = checkpoint::verify_checkpoint(&rows_of(&rewritten), &signed, &[signer.verifying_key()], &origin).unwrap_err();
+        prop_assert!(
+            matches!(err, VerifyError::HashMismatch { .. }),
+            "追記があっても署名済み範囲の書き換えは HashMismatch: {err:?}"
+        );
     }
 }
