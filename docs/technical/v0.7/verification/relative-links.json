@@ -805,6 +805,10 @@
   },
   {
     "from": "body/11-integrations.md",
+    "to": "#ch11-revocation-scope"
+  },
+  {
+    "from": "body/11-integrations.md",
     "to": "10-domestic-only.md#ch10-s08"
   },
   {
