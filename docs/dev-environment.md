@@ -265,7 +265,7 @@ CI で mbx を外すための環境変数（`MISE_RUST_MR_BOXINGTON`）は置か
 
 | ジョブ | ツールと版 | 対象 | 導入 |
 |---|---|---|---|
-| `gitleaks (secrets)` | Gitleaks 8.30.1（MIT） | Pull Request では `<base>..HEAD`、main への push・手動実行・手元では HEAD から辿れる git 履歴全体。マージコミットの差分（競合解消で足した行）も含める（checkout は `fetch-depth: 0`） | `mise.security.toml`（`MISE_ENV=security`）と `mise.security.lock` |
+| `gitleaks (secrets)` | Gitleaks（MIT。版は `mise.security.toml`） | Pull Request では `<base>..HEAD`、main への push・手動実行・手元では HEAD から辿れる git 履歴全体。マージコミットの差分（競合解消で足した行）も含める（checkout は `fetch-depth: 0`） | `mise.security.toml`（`MISE_ENV=security`）と `mise.security.lock` |
 | `semgrep (code patterns)` | Semgrep CE 1.186.0（LGPL-2.1） | 作業ツリーのファイル（`tests/` の下を含む。リポジトリ直下の `.semgrepignore` が Semgrep の組み込みの既定の除外パターンを置き換え、今はここでは何も除外しない。ファイルの大きさやバイナリかどうか、未追跡のファイルへの `.gitignore` による Semgrep の選別は残る）。ルールセットは `p/rust`・`p/github-actions`・`r/bash`（`github-actions-mutable-action-tag` を除く） | 公式イメージ `semgrep/semgrep` を digest 固定した job コンテナ |
 | `osv-scanner (dependencies)` | OSV-Scanner（Apache-2.0。版は `mise.security.toml`） | 作業ツリーのロックファイル（今は `Cargo.lock`） | `mise.security.toml` と `mise.security.lock` |
 
@@ -274,7 +274,10 @@ CI で mbx を外すための環境変数（`MISE_RUST_MR_BOXINGTON`）は置か
 - Gitleaks は CLI を直接実行し、`gitleaks-action` は使わない。Action は v2 以降、独自の EULA（改変の禁止、Organization のリポジトリではライセンスキーが必要）で配布されている。CLI 本体は MIT で、版の固定も mise の checksum で揃えられる。
 - Semgrep は Registry のルールをログインなしで取得し、`--metrics=off` で利用状況の送信を止める。Registry のルールセットは実行のたびに最新を取り、版は固定されない（イメージの digest が固定するのはエンジンと依存だけ）。同じコミットでも、日によって検出が変わりうる。WARNING 以上の規則が Registry に増えると、コードを変えなくてもジョブが失敗しうる。Registry のルールは Semgrep Rules License v1.0 で配布されている。利用は「自社の内部の業務目的」に限られ、ルールの再配布とサービスとしての提供は禁じられている（出典: https://semgrep.dev/legal/rules-license ）。このリポジトリでは、自分のコードを CI で検査するために使うだけで、ルールを複製してリポジトリに置かない。秘密情報向けのルールセットは入れない（秘密の検出は Gitleaks が担い、Semgrep は一致した行をそのまま出すため）。
 - Semgrep を mise で入れない理由: PyPI 配布で、mise の pypi バックエンドが作る依存の固定（uv.lock）が 1800 行を超えるため。イメージの digest は依存を含む中身全体を固定する。
-- 版の更新: 週次の `mise-bump.yml` は `MISE_ENV` を付けずに実行するため、`mise.security.toml` の Gitleaks・OSV-Scanner の版は上がらない。Semgrep のイメージの digest も同じ。Gitleaks の検出ルールは本体に入っているため、古い版のままだと新しい種類の秘密を見落とす。今は手で上げる: `MISE_ENV=security mise upgrade --bump aqua:gitleaks/gitleaks aqua:google/osv-scanner`（ツール名を付けないと `mise.toml` の共通のツールも上がる）のあと `MISE_ENV=security mise lock` で `mise.security.lock` を作り直し、Semgrep は新しいタグの digest に `security-scan.yml` を書き換える（workflow の変更は hatai が push する）。
+- 版の更新: 週次の `mise-bump.yml` は `MISE_ENV` を付けずに実行するため、`mise.security.toml` の Gitleaks・OSV-Scanner の版は上がらない。Semgrep のイメージの digest も同じ。
+  - `mise.security.toml` の Gitleaks・OSV-Scanner: Renovate が PR を出す（`mise.security.lock` も同じ PR で更新する。Dependency Dashboard #1187 の「mise.security.toml」に載る）。
+  - Semgrep のイメージ: 同じタグの digest の更新は Renovate が PR を出す（Dependency Dashboard #1187 に `semgrep/semgrep sha256:…` として載る）。`renovate.json` にはタグを上げる規則が無いため、タグそのものの更新（新しい版へ移ること）は手で行う: 新しいタグの manifest list の digest に `security-scan.yml` の `image:` を書き換え、タグを書いたコメント（`semgrep/semgrep:<タグ>` と「タグ <タグ> の manifest list の digest」）も同じタグに直す。`.github/workflows/` の push には `gh` のトークンに `workflow` の権限が要る。
+  - 手で上げる予備の手順: Renovate の PR が来ないとき（Dependency Dashboard の checkbox で再実行しても出ないときなど）に使う。`MISE_ENV=security mise upgrade --bump aqua:gitleaks/gitleaks aqua:google/osv-scanner`（ツール名を付けないと `mise.toml` の共通のツールも上がる）のあと `MISE_ENV=security mise lock` で `mise.security.lock` を作り直す。Gitleaks の検出ルールは本体に入っているため、古い版のままだと新しい種類の秘密を見落とす。
 - OSV-Scanner と cargo-deny（`deny-check`）は、どちらも `Cargo.lock` を RustSec の勧告と照合する点で重なる。違いは次のとおり。
   - OSV-Scanner は、OSV データベースの他の出所（GHSA など）も見る（今は `Cargo.lock` だけを照合する）。
   - cargo-deny は `deny.toml` の ignore と警告の扱いを持ち、必須チェックの一部である。
