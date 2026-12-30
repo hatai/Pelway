@@ -23,6 +23,13 @@ for dir in "$HOME/.local/bin" /home/linuxbrew/.linuxbrew/bin; do
   case ":$PATH:" in *":$dir:"*) ;; *) PATH="$PATH:$dir" ;; esac
 done
 export PATH
+# unit の PATH が欠けていることを、起動のたびに 1 行で残す（Issue #892。直し方は docs/dev-environment.md の「見張りの PATH」）。
+path_missing=""
+case ":$PATH:" in *"/mise/shims:"*) ;; *) path_missing=",mise-shims" ;; esac
+for tool in fnox gh; do
+  command -v "$tool" >/dev/null 2>&1 || path_missing+=",$tool"
+done
+[[ -z "$path_missing" ]] || echo "WATCHER path-incomplete missing=${path_missing#,} path=$PATH"
 D="${XDG_STATE_HOME:-$HOME/.local/state}/pelway/conductor-watch"; mkdir -p "$D"
 Q="${PELWAY_BOARD_QUEUE_DIR:-/tmp/pelway-board-queue}"; mkdir -p "$Q"
 # ボード読み取りスナップショットの書き出し先（runbook の「ボード読み取りスナップショット」）。

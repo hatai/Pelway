@@ -58,6 +58,7 @@
 - **停止スレッド検知**: 実装スレッド（題名「[実装] #<N> …」）が completed・failed・interrupted・cancelled で止まっていて、受信箱にあるそのスレッドの最新の知らせ（`thread_id` がその実装スレッドの `threadId` と一致するもの。CI 連続失敗の `stalled` は `thread_id` が空文字なので使わない）の状態の行（skill `implement-issue` の「ターンの終わりの状態の行」）が `working` か無いときは、`implement`・`review` を `conductor` に書き換え、`PATROL #<N> waiting_on=conductor from=… reason=stopped-thread` を残し、同じ止まりにつき 1 回だけ `STALL #<N>` を出す。状態の行が `waiting-conductor` なら `conductor` にして `STALL` は出さない。`waiting-review`・`waiting-checks` なら `waiting_on` は変えず次回確認時刻を約 8 分後まで早める。`needs-human` の対象は書き換えない。
 - **異常ログ（`WATCHER` / `PATROL`）**:
   - 稼働確認: `HEARTBEAT`（既定 10 分、`PELWAY_WATCH_HEARTBEAT_SECS`）
+  - PATH の欠け: `WATCHER path-incomplete missing=<欠けたものをカンマ区切り> path=<PATH>`。起動のたびに 1 回だけ出る。直し方は `docs/dev-environment.md` の「見張りの PATH」
   - スレッド一覧取得失敗: `WATCHER thread-list-failed` / `thread-list-still-failing` / `thread-list-recovered`（失敗中は `threads.json` を保持し、`conductor` の対象を `implement`・`review` に戻さない）
   - Issue・PR 一覧の更新分読み取り失敗: `WATCHER list-update-failed target=issues|prs since=<時刻> reason=<理由>` / `WATCHER list-update-recovered target=issues|prs since=<時刻> after=<秒>s`。失敗が続く間は繰り返さず、全件取得の巡回では状態を変えない。行を見た人は `reason` を読み、見張りの状態フォルダにある `issues.json` か `prs.json` を複製して `python3 -I scripts/conductor-watch-lists issues|prs <複製>` を実行して stderr を確かめ、GraphQL API の使用量も確かめる（成功すると一覧が更新されるため、見張りが使うファイルそのものには実行しない）
   - 未配送指示滞留（30 分超、`PELWAY_WATCH_PENDING_SENDS_SECS`）: `WATCHER pending-sends-stalled` / `pending-sends-still-stalled` / `pending-sends-recovered` / `pending-sends-error`

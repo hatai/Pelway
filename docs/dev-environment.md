@@ -739,6 +739,30 @@ container run --rm alpine echo hello   # hello 程度の smoke
   - 止まっていたときの戻し方: 状態ファイル（`$XDG_STATE_HOME/pelway/agent-watch.json`、未設定なら `~/.local/state/pelway/agent-watch.json`）は消さず、`agent-watch.json.bak-<日付>` に名前を変えてから、本体 checkout で `pitchfork start agent-watch` する（状態が無い初回の起動は既存のスレッドを記録するだけで、止まっていた間の古い完了をまとめて送らない）。状態ファイルを動かすのは hatai の OK があるときだけ。
 - v0.7 の05章が想定する起動単位（postgres・server・runner など）は、実装された時点で loopback 限定の定義を `pitchfork.toml` に足す。
 
+## 見張りの PATH（conductor-watch の unit）
+
+`pelway-conductor-watch.service` の PATH には mise の shims（`~/.local/share/mise/shims`）が要る。mise で入れたツールは shims からしか見つからず、systemd のユーザーサービスの既定の PATH には入らないため。
+
+- PATH は drop-in `~/.config/systemd/user/pelway-conductor-watch.service.d/path.conf` が決める。`scripts/conductor-watch-ensure.sh` が、無ければ呼び出し元の PATH をもとに作り、あれば shims だけを足す。shims が入っていれば書き換えないので、`gh` などの場所が変わったときは、このファイルの PATH を手で直す。
+- `systemctl --user edit` で作る `override.conf` では PATH を直せない。`path.conf` が名前の順で後に読まれ、そちらが勝つ。
+
+見張りの `slots.json` が `issue-list-failed` のまま戻らないときは、次の順で直す。
+
+1. `scripts/conductor-watch-ensure.sh` を実行する。`path.conf` に shims が無ければ足して、見張りを起動し直す。
+2. 次の巡回のあとも戻らなければ、動いている見張りの PATH で `gh` を実行する。
+
+   ```bash
+   pid="$(systemctl --user show pelway-conductor-watch.service -p MainPID --value)"
+   unit_path="$(tr '\0' '\n' < "/proc/$pid/environ" | sed -n 's/^PATH=//p')"
+   env PATH="$unit_path:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin" gh issue list --repo hatai/Pelway --limit 1
+   ```
+
+   - `gh` が見つからないときは、`path.conf` の PATH に `gh` の場所を足し、`systemctl --user daemon-reload` のあと `systemctl --user restart pelway-conductor-watch.service` で適用する。
+   - ほかのエラー（ログイン切れ、API の上限など）が出たときは、PATH ではなくそのエラーを直す。
+3. 次の巡回のあと、`slots.json` の `status` が `ok` に戻ったことを確かめる。
+
+`watch.log`（`slots.json` と同じ場所）の `WATCHER path-incomplete` の行は、その起動のときに見つからなかったもの（`missing=`）と PATH（`path=`）を示す手がかりである。ログは追記されるので、直したあとも前の行が残る。Issue 一覧の取得に要るのは `gh` で、`missing=fnox` だけなら一覧の失敗の原因ではない。
+
 ## 既知の事項・未解決
 
 1. **WSL の `/` shared mount 警告**: podman の rootless 実行時に出ることがある。smoke には影響しないが、bind mount を使う場面への影響は未確認。実使用時に検証する。
