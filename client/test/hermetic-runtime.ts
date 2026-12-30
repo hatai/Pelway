@@ -1,5 +1,5 @@
 // process.env を変えても起動時の値を使い続ける bun の API を、いまの process.env に従わせる。
-// 主スレッドは hermetic.ts、Worker の中は hermetic-worker.ts が呼ぶ。Worker の中では bun:test を読めないので、ここでも読まない。
+// 主スレッドは hermetic.ts、Worker の中は hermetic-worker.ts が呼ぶ。bun:test の afterAll は Worker の中で呼ぶと失敗するので、後片付けは hermetic.ts に置く。
 import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import { join } from "node:path";
