@@ -77,61 +77,121 @@ new_config() (
 
 # configs_using <age 鍵のファイル> [<探す場所>...]: その鍵で値を暗号化している設定のパスを出す。
 # ~/.config と、今いる checkout の設定と、PELWAY_NOTIFY_FNOX_CONFIG は、いつも探す。
-# その鍵の定義をほかの設定から受け継ぐ設定は、作り直しで移せないので、見つけたら名前を出して止まる
+# その鍵の定義をほかの設定から受け継ぐ設定は、作り直しで移せないので、見つけたら名前を出して止まる。
+# 止まるときも、止まった設定を除いた残りの一覧を stdout に出す。止まった設定は stderr に出し、終了コードは 1 のまま
 configs_using() {
-  local pub found names inherited f
+  local pub found names inherited blocked f
   pub="$(age-keygen -y "$1")" && [ -n "$pub" ] || return 1
   shift
   for f in "$@"; do [ -e "$f" ] || { echo "探す場所が無い。止める: $f" >&2; return 1; }; done
   set -- ~/.config "$PWD"/{,.,.config/}fnox*.toml ${PELWAY_NOTIFY_FNOX_CONFIG:+"$PELWAY_NOTIFY_FNOX_CONFIG"} "$@"
   # 公開鍵は "…" でも '…' でも書ける。-D skip で、名前付きパイプを開けて待たない
   found="$(grep -RlIsE -D skip --exclude='*.bak' "[\"']$pub[\"']" "$@" | while IFS= read -r f; do readlink -f "$f"; done | sort -u)"
-  # その鍵を定義している provider の名前
+  # その鍵を定義している provider の名前。profile の中の表でも名前は拾うが、後の defined ではトップレベルの表だけを定義と数える
   names="$(printf '%s\n' "$found" | while IFS= read -r f; do
-    [ -z "$f" ] || awk -v pub="$pub" '/^[ \t]*\[/ { name = $0; sub(/^.*providers\./, "", name); sub(/\].*$/, "", name) } index($0, pub) { print name }' "$f"
+    [ -z "$f" ] || awk -v pub="$pub" '
+      /^[ \t]*\[/ {
+        raw = $0; sub(/^[ \t]*\[/, "", raw); sub(/\].*$/, "", raw); gsub(/^[ \t]+|[ \t]+$/, "", raw)
+        in_provider = (raw ~ /(^|\.)providers\.[^.]+$/)
+        name = raw; sub(/^.*providers\./, "", name)
+      }
+      in_provider && index($0, pub) { print name }
+    ' "$f"
   done | sort -u | tr '\n' ' ')"
-  # 次の 2 つの設定。1) 同じ名前の provider を使うのに、自分では定義していない設定（recipients の無い表は定義と数えない。
+  # 次の 2 つの設定。1) 同じ名前の provider を使うのに、自分ではトップレベルに定義していない設定（recipients の無い表は定義と数えない。
   # merge = true だけの表は、ほかの設定の定義を借りるため）。2) provider を書かない値があり、default_provider も無い設定
-  # （どの provider で復号するかが、この設定からは分からない）。値は `名前 = { value = … }` の行と `[secrets.<名前>]` の表の両方で探す
-  inherited="$(grep -RlIsE -D skip --exclude='*.bak' '^[[:space:]]*(\[[^]]*)?secrets[].[:space:]=]' "$@" | while IFS= read -r f; do
+  # （どの provider で復号するかが、この設定からは分からない）。値は `名前 = { value = … }` の行、トップレベルの
+  # `secrets.<名前> = { value = … }` の行、`[secrets.<名前>]` の表で探す。引用符付き・ハイフン付きの鍵も対象
+  inherited="$(grep -RlIsE -D skip --exclude='*.bak' 'secrets' "$@" | while IFS= read -r f; do
+    f="$(readlink -f "$f")"
     awk -v names=" $names" '
-      /^[ \t]*#/ { next }
       function close_table() { if (tval && !tprov) bare = 1; tval = tprov = 0 }
-      /^[ \t]*\[/ { close_table(); raw = $0; sub(/^[ \t]*\[/, "", raw); sub(/\].*$/, "", raw); table = raw; sub(/^.*providers\./, "", table); next }
-      table != "" && /^[ \t]*recipients[ \t]*=/ { defined[table] = 1 }
-      match($0, /(^|[^A-Za-z_])(default_)?provider[ \t]*=[ \t]*["\047][^"\047]*/) { s = substr($0, RSTART, RLENGTH); name = s; sub(/^.*["\047]/, "", name); used[name] = 1; if (index(s, "default_provider") && raw == "") has_default = 1; if (raw ~ /(^|\.)secrets\./) tprov = 1; next }
-      # 値は `名前 = { value = "…" }` の行でも `[secrets.名前]` の表でも書ける。どちらも provider が無ければ bare
-      raw ~ /(^|\.)secrets$/ && /^[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*\{/ && /value[ \t]*=/ { bare = 1 }
-      raw ~ /(^|\.)secrets\./ && /^[ \t]*value[ \t]*=/ { tval = 1 }
+      function strip_comment(line,    i, c, q, out) {
+        out = ""; q = ""
+        for (i = 1; i <= length(line); i++) {
+          c = substr(line, i, 1)
+          if (q == "") {
+            if (c == "\"" || c == "\047") q = c
+            else if (c == "#") break
+          } else if (q == "\"" && c == "\\") {
+            out = out c substr(line, i + 1, 1); i++; continue
+          } else if (c == q) q = ""
+          out = out c
+        }
+        return out
+      }
+      { line = strip_comment($0) }
+      line ~ /^[ \t]*\[/ {
+        close_table()
+        raw = line; sub(/^[ \t]*\[/, "", raw); sub(/\].*$/, "", raw); gsub(/^[ \t]+|[ \t]+$/, "", raw)
+        top_provider = (raw ~ /^providers\.[^.]+$/)
+        table = raw
+        if (top_provider) sub(/^providers\./, "", table); else table = ""
+        next
+      }
+      top_provider && line ~ /^[ \t]*recipients[ \t]*=/ { defined[table] = 1 }
+      match(line, /(^|[^A-Za-z_])(default_)?provider[ \t]*=[ \t]*["\047][^"\047]*/) {
+        s = substr(line, RSTART, RLENGTH); name = s; sub(/^.*["\047]/, "", name); used[name] = 1
+        if (index(s, "default_provider") && raw == "") has_default = 1
+        if (raw ~ /(^|\.)secrets\./) tprov = 1
+        next
+      }
+      # 値は `名前 = { value = "…" }` の行、トップレベルの `secrets.名前 = { value = "…" }` の行、
+      # `[secrets.名前]` の表でも書ける。どれも provider が無ければ bare。TOML の鍵は引用符とハイフンを許す
+      raw ~ /(^|\.)secrets$/ && line ~ /^[ \t]*[^=]+=[ \t]*\{/ && line ~ /value[ \t]*=/ { bare = 1 }
+      raw == "" && line ~ /^[ \t]*secrets\.[^=]+=[ \t]*\{/ && line ~ /value[ \t]*=/ { bare = 1 }
+      raw ~ /(^|\.)secrets\./ && line ~ /^[ \t]*value[ \t]*=/ { tval = 1 }
       END {
         close_table()
         for (name in used) if (!(name in defined) && index(names, " " name " ")) exit 1
         if (bare && !has_default && names ~ /[^ ]/) exit 2
       }
     ' "$f"; case $? in 1) printf '%s\n' "$f" ;; 2) printf '@%s\n' "$f" ;; esac
-  done)"
+  done | sort -u)"
   if [ -n "$inherited" ]; then
     printf '%s\n' "$inherited" | grep -v '^@' | sed 's/^/鍵の定義をほかの設定から受け継いでいる。止める: /' >&2
     printf '%s\n' "$inherited" | grep '^@' | sed 's/^@/provider を書かない値がある。どの鍵で暗号化したか分からない。止める: /' >&2
+    blocked="$(printf '%s\n' "$inherited" | sed 's/^@//' | sort -u)"
+    if [ -n "$found" ]; then
+      printf '%s\n' "$found" | grep -vxFf <(printf '%s\n' "$blocked") || true
+    fi
     return 1
   fi
   [ -z "$found" ] || printf '%s\n' "$found"
 }
 
 # movable <provider> <公開鍵> <fnox 設定>: renew_age_key が値を残らず移せる形か。provider・value・description だけの値を認める。
-# ほかの属性（source・json_path・default など）は、fnox get の結果が元の値と違うことがあるので認めない
+# 値は [secrets] の 1 行の形と [secrets.<名前>] の表で書ける。ほかの属性（source・json_path・default など）は、
+# fnox get の結果が元の値と違うことがあるので認めない
 movable() {
   awk -v h="[providers.$1]" -v pub="\"$2\"" '
+    function close_secret_table() {
+      if (in_secret_table && (!st_provider || !st_value)) bad = 1
+      in_secret_table = 0
+    }
     { s = $0; gsub(/"([^"\\]|\\.)*"/, "\"\"", s); sub(/[ \t]*(#.*)?$/, "", s) }
     s == "" { next }
-    s ~ /^[ \t]*\[/ && s ~ /^[ \t]|secrets|profiles|""/ && s != "[secrets]" { bad = 1 }
-    s ~ /^\[/ { in_secrets = (s == "[secrets]"); in_provider = (s == h) }
+    s ~ /^[ \t]*\[/ {
+      close_secret_table()
+      secret_table = (s ~ /^\[secrets\.[A-Za-z_][A-Za-z0-9_]*\]$/)
+      if (s !~ /^\[/ || ((index(s, "secrets") || index(s, "profiles")) && s != "[secrets]" && !secret_table)) bad = 1
+      in_secrets = (s == "[secrets]")
+      in_secret_table = secret_table
+      if (in_secret_table) { st_provider = 0; st_value = 0 }
+      in_provider = (s == h)
+      next
+    }
     index($0, pub) { if (in_provider) found = 1; else bad = 1 }
     in_provider && /key_file/ && s != "key_file = \"\"" { bad = 1 }
-    s ~ /^\[/ { next }
+    in_secret_table {
+      if (s !~ /^[ \t]*(provider|value|description)[ \t]*=[ \t]*""$/) bad = 1
+      if (s ~ /^[ \t]*provider[ \t]*=/) st_provider = 1
+      if (s ~ /^[ \t]*value[ \t]*=/) st_value = 1
+      next
+    }
     in_secrets && (s !~ /^[A-Za-z_][A-Za-z0-9_]* *= \{ (provider|value|description) = ""(, (provider|value|description) = "")* \}$/ || s !~ / provider = ""/) { bad = 1 }
     !in_secrets && s ~ /^[ \t]*(secrets|profiles|import|""[ \t]*[.=])/ { bad = 1 }
-    END { exit bad || !found }
+    END { close_secret_table(); exit bad || !found }
   ' "$3"
 }
 
@@ -158,7 +218,18 @@ renew_age_key() {
         value="$(fnox -c "$cfg" get "$name" </dev/null)" &&
           printf '%s' "$value" | fnox -c "$cfg.new" set --provider "$provider" "$name" >/dev/null ||
           { echo "$name を移せない。元のファイルは変えていない" >&2; exit 1; }
-      done < <(awk -v p="provider = \"$provider\"" '/^\[/ { f = ($0 ~ /^\[secrets\]/); next } f && index($0, p) { sub(/ *=.*/, ""); print }' "$cfg")
+      done < <(awk -v p="provider = \"$provider\"" '
+        /^\[/ {
+          f = ($0 ~ /^\[secrets\]/)
+          table_name = ""
+          if ($0 ~ /^\[secrets\.[A-Za-z_][A-Za-z0-9_]*\]$/) {
+            table_name = $0; sub(/^\[secrets\./, "", table_name); sub(/\].*$/, "", table_name)
+          }
+          next
+        }
+        f && index($0, p) { sub(/ *=.*/, ""); print }
+        table_name != "" && index($0, p) { print table_name }
+      ' "$cfg")
     done
     for cfg in "$@"; do
       awk -v h="[providers.$provider]" -v k="key_file = \"$age.bak\"" '/^\[/ { f = (index($0, h) == 1) } f && /^key_file = / { next } { print } /^\[/ && f { print k }' "$cfg" >"$cfg.bak" || exit 1
@@ -186,7 +257,7 @@ renew_age_key() {
     ```bash
     for name in <値の名前>...; do
       value="$(fnox -c fnox.toml get "$name" </dev/null)" && printf '%s' "$value" | fnox -c fnox.local.toml set --provider <名前> "$name" >/dev/null || { echo "移せない。止まる: $name" >&2; break; }
-      sed -i "/^$name *=/ s/, if_missing = \"[a-z]*\"//" fnox.local.toml
+      sed -i -e "/^$name *=/ s/, if_missing = \"[^\"]*\"//" -e "/^$name *=/ s/, default = \"[^\"]*\"//" fnox.local.toml
     done; unset value
     for name in <値の名前>...; do grep -qE "^$name[[:space:]]*=.*provider = \"<名前>\"" fnox.local.toml || echo "移っていない: $name"; done   # 何も出ないことを確かめる。出たら下の git checkout を打たない
     ```
@@ -198,9 +269,19 @@ renew_age_key() {
     git checkout -- fnox.toml
     ```
 
-    `fnox set` は `fnox.toml` の宣言に書かれた `description` と `if_missing` を `fnox.local.toml` の行に写す。`if_missing` があると `renew_age_key` は「扱えない形」で止まるので、上の `sed` で消す。次に、`fnox.local.toml` に鍵の定義を写す（下の項目）。`description` は残してよい。
+    `fnox set` は `fnox.toml` の宣言に書かれた `description`・`if_missing`・`default` を `fnox.local.toml` の行に写す。`if_missing` か `default` があると `renew_age_key` は「扱えない形」で止まるので、上の `sed` で消す。次に、`fnox.local.toml` に鍵の定義を写す（下の項目）。`description` は残してよい。
   - ほかの設定: 鍵を定義している設定（多くは `~/.config/fnox/config.toml`）から、`[providers.<名前>]` の表をその設定に写す。表に `recipients` が無ければ、公開鍵（`age-keygen -y <age 鍵のファイル>`）を `recipients = ["<公開鍵>"]` と書き足す。`merge = true` だけの `[providers.<名前>]` の表は、ほかの設定の定義を借りる形なので、同じように `recipients` を書き足す。
-- 「provider を書かない値」: その値がこの鍵で暗号化したものなら、`value="$(fnox -c <設定> get <値の名前> </dev/null)" && printf '%s' "$value" | fnox -c <設定> set --provider <名前> <値の名前>; unset value` で `provider` を書き込む（値を渡さない `set` は入力を求め、空のままだと元の値が消える）。この鍵では無いことが分かっているとき（別の鍵で暗号化した値や、ほかの provider を `default_provider` に持つ設定が親にあるなど）は、その設定を一覧から外して `cfgs=(<使う設定>...)` で一覧を作り直し、`renew_age_key` に渡さない。
+- 「provider を書かない値」: その値がこの鍵で暗号化したものなら、次のコマンドで `provider` を書き込む（値を渡さない `set` は入力を求め、空のままだと元の値が消える）。
+
+  ```bash
+  # [secrets] と [secrets.<値の名前>] の値
+  value="$(fnox -c <設定> get <値の名前> </dev/null)" && printf '%s' "$value" | fnox -c <設定> set --provider <名前> <値の名前>; unset value
+
+  # [profiles.<profile>.secrets] の値。get と set の両方に -P を付ける
+  value="$(fnox -c <設定> -P <profile> get <値の名前> </dev/null)" && printf '%s' "$value" | fnox -c <設定> -P <profile> set --provider <名前> <値の名前>; unset value
+  ```
+
+  `[secrets.<値の名前>]` の表は、書き込み後も表のまま残る。`renew_age_key` はこの形を移せる。この鍵では無いことが分かっているとき（別の鍵で暗号化した値や、ほかの provider を `default_provider` に持つ設定が親にあるなど）は、止まった設定を除いた残りの一覧が stdout に出ている。`mapfile` で読んだ `cfgs` を手で書き直さず、そのまま `renew_age_key` に渡す。分からない値が 1 つでもあるときは、先に直して打ち直す。
 
 **「退避がある」「退避が残っている」と出て止まったときと、age 鍵のファイルが無く、その `.bak` だけがあるとき**は、前の作り直しが途中で終わっている。先へ進まず、次の順で片付けてから最初の手順に戻る。
 
@@ -208,7 +289,7 @@ renew_age_key() {
    - `age.txt.bak` がある: 最後の差し替えの途中で止まっている。残っている `.new` を元の名前に `mv` して、差し替えを終える（`age.txt` が先、設定が後）。先に終えないと、今の設定の値を読めず、次の手順で打ち間違いと取り違える。終えたら 2 へ進む。
    - `age.txt.bak` が無い: 差し替えの前で止まっている。`age.txt` も設定も古いままなので、今の設定の値は読める。残っている `.new` と設定の `.bak` を `rm -f <残っているパス>...` で消して、最初の手順に戻る。`.bak` を消さないと、`renew_age_key` は「退避（.bak）が残っている」で止まる。
 2. `.bak` のある設定の値を、`notify_status` か `app_key_status` で確かめる（使い方は各節の手順）。結果で 3 のどれか 1 つに進む。
-3. 次の表の上から当てはまる行を 1 つ選び、その操作を行う。`000`・429・5xx やステータスが出ないときは、まず確かめ直す。やり直しても `000` のままか、ステータスが出ないとき（URL や鍵の打ち間違いでこうなる）は、その値は「拒否される」として表を読む。
+3. 次の表の上から当てはまる行を 1 つ選び、その操作を行う。`000`・429・5xx やステータスが出ないときは、まず確かめ直す。やり直しても `000`・429・5xx のままか、ステータスが出ないときは「拒否される」とは読まない。表には進まず、退避を残したまま、届かない原因（接続・DNS・URL・鍵）を直して 2 から確かめ直す。
 
    | `.bak` の値 | 今の設定の値 | 起こっていること | 次の操作 |
    |---|---|---|---|
@@ -346,10 +427,13 @@ App の設定画面を開ける、App の持ち主が行う。鍵の名前は Ap
    age 鍵も作り直すときは、先に、その鍵を使う設定をすべて見つける。`pelway-dev` の age 鍵は、fnox のグローバル設定（`~/.config/fnox/config.toml`）や、旧形式の通知用の設定（`[providers.age]` を使う形）も使っていることがある。1 つでも渡し忘れると、その設定の値が読めなくなる。通知用の設定が旧形式なら、先に「Grok Bot のルーティンの webhook」の最初にある移し替えを済ませる。移し替えた設定は下の一覧に出なくなるので、age 鍵が漏れた疑いのときは、通知用の webhook も漏れたものとして、同じ節の「漏れた疑いがあるとき」の順で作り直す。
 
    ```bash
-   mapfile -t cfgs < <(configs_using "$age"); printf '%s\n' "${cfgs[@]}"
+   cfgs_out=$(mktemp)
+   if configs_using "$age" >"$cfgs_out"; then configs_rc=0; else configs_rc=$?; fi
+   mapfile -t cfgs <"$cfgs_out"; rm -f "$cfgs_out"
+   printf '%s\n' "${cfgs[@]}"
    ```
 
-   ほかの checkout など、`~/.config` の外にも fnox の設定を置いているときは、その場所を `configs_using "$age" <場所>...` と足して打ち直す。`$cfg` が一覧に出ていることを確かめてから進む。設定の古い写しなど、使っていないファイルが混ざっていたら、消すか、`cfgs=(<使う設定>...)` で一覧を作り直す。`$cfg` がシンボリックリンクのときは、一覧に出た実際のパスを `cfg` に入れ直す。
+   ほかの checkout など、`~/.config` の外にも fnox の設定を置いているときは、その場所を `configs_using "$age" <場所>...` と足して打ち直す。`configs_rc` が 1 のときは、stderr に出た設定を確かめる。その設定がすべてこの鍵で暗号化していないと分かっているときは、`cfgs` には止まった設定を除いた残りの一覧がすでに入っているので、手で書き直さずにそのまま使う。分からない設定が 1 つでもあるときは、上の直し方で直してから打ち直す。`$cfg` が一覧に出ていることを確かめてから進む。設定の古い写しなど、使っていないファイルが混ざっていたら、消すか、`cfgs=(<使う設定>...)` で一覧を作り直す。`$cfg` がシンボリックリンクのときは、一覧に出た実際のパスを `cfg` に入れ直す。
 
    ```bash
    # age 鍵も作り直すとき
@@ -386,7 +470,19 @@ App の設定画面を開ける、App の持ち主が行う。鍵の名前は Ap
    ```bash
    rm -f "$cfg.bak"
    # age 鍵も作り直したとき: 同じ鍵を使う設定のすべての退避と、古い鍵を消す（手順 3 で場所を足したときは、ここでも足す）
-   mapfile -t cfgs < <(configs_using "$age"); [ "${#cfgs[@]}" -gt 0 ] && rm -f "${cfgs[@]/%/.bak}" "$age.bak"
+   # 一覧を確かめられないときと、使う設定が 1 つも無いときは、age.txt.bak を消さない
+   cfgs_out=$(mktemp)
+   if configs_using "$age" >"$cfgs_out"; then
+     mapfile -t cfgs <"$cfgs_out"
+     if [ "${#cfgs[@]}" -gt 0 ]; then
+       rm -f "${cfgs[@]/%/.bak}" "$age.bak"
+     else
+       echo "この鍵を使う設定が無い。退避は消さない: $age.bak" >&2
+     fi
+   else
+     echo "設定の一覧を確かめられない。退避は消さない: $age.bak" >&2
+   fi
+   rm -f "$cfgs_out"
    ```
 
 ## 古い設定が手元に無いとき
