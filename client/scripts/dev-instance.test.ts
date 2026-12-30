@@ -130,7 +130,7 @@ posixTest("PID が使い回されて別のプロセスになっていたら、�
   expect(running(reused)).toBe(true);
 });
 
-posixTest("止まらないときは、止めたと報告せずにエラーにする", async () => {
+test.skipIf(process.platform === "win32")("止まらないときは、止めたと報告せずにエラーにする", async () => {
   const { registry, worktrees } = setup("a");
   const child = spawn("sh", ["-c", "trap '' TERM; echo ready; while :; do sleep 0.1; done"], {
     stdio: ["ignore", "pipe", "ignore"],

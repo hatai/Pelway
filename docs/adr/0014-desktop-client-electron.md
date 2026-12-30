@@ -148,7 +148,7 @@ Electron 公式の[セキュリティチェックリスト](https://www.electron
 | 19 | Check which fuses you can change | 採る | `RunAsNode` など使わない fuse を切り、asar の完全性の検査を有効にする |
 | 20 | Do not expose Electron APIs to untrusted web content | 採る | preload の `contextBridge` で出すのは、`packages/contracts` で宣言したチャンネルだけを通す `invoke`/`on` の橋 1 つ。`ipcRenderer` をそのまま出さない |
 
-画面と server の業務通信は、renderer から直接 fetch する。server は CORS の Origin 許可リストで Electron の renderer を限定し、renderer は CSP の `connect-src` で接続先を自前の server に絞る（#817）。接続先は main が決め、`connect-src` は同一オリジン（開発版では Vite の HMR を含む）とその接続先の Origin だけを許す（`client/apps/desktop/src/main/csp.ts`）。ページの Origin は開発版が `http://localhost:5173`、配布版が `pelway://app` と違い、CORS の既定はこの 2 つを許す。server 側の検査（Origin、CSRF、WebSocket の認証。v0.7 [04](../technical/v0.7/body/04-data-api-realtime.md)）は、Electron から来る要求にも省かない。
+画面と server の業務通信は、renderer から直接 fetch する。server は CORS の Origin 許可リストで Electron の renderer を限定し、renderer は CSP の `connect-src` で接続先を自前の server に絞る（#817）。接続先は main が決め、`connect-src` は同一オリジン（開発版では Vite の HMR を含む）とその接続先の Origin だけを許す（`client/apps/desktop/src/main/csp.ts`）。ページの Origin は、開発版では `mise run client:dev` が worktree ごとに割り当てたポートの `http://localhost:<ポート>`（既定は 5173）、配布版では `pelway://app` と違い、server 側の CORS の既定は `pelway://app` と `http://localhost:5173` を許す。割り当てたポートを server に許す方法は `client/README.md` の「複数の worktree で同時に動かす」「デモサーバーへの接続」を参照する。server 側の検査（Origin、CSRF、WebSocket の認証。v0.7 [04](../technical/v0.7/body/04-data-api-realtime.md)）は、Electron から来る要求にも省かない。
 
 ## 配布とライセンス表示
 
