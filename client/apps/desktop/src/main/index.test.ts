@@ -130,9 +130,9 @@ function fakeElectron(packaged: boolean, situation: Situation): { electron: Main
         Promise.resolve(new Response(readFileSync(fileURLToPath(url)), { headers: { "Content-Type": "text/html" } })),
     },
     safeStorage: {
-      isEncryptionAvailable: () => true,
-      encryptString: (text: string) => Buffer.from(text, "utf8"),
-      decryptString: (encrypted: Buffer) => encrypted.toString("utf8"),
+      isAsyncEncryptionAvailable: async () => true,
+      encryptStringAsync: async (text: string) => Buffer.from(text, "utf8"),
+      decryptStringAsync: async (encrypted: Buffer) => ({ result: encrypted.toString("utf8"), shouldReEncrypt: false }),
     },
     shell: { openExternal: async (url: string) => void registered.opened.push(url), showItemInFolder() {} },
     protocol: {
