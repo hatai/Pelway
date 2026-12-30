@@ -23,7 +23,14 @@ const REAL_HOME = "/developer-home";
 
 type Env = Record<string, string | undefined>;
 let dir: string;
-let seen: { home: string; homeExists: boolean; hour: number; envs: Record<string, Env> };
+let seen: {
+  home: string;
+  homeExists: boolean;
+  hour: number;
+  workerHomes: Record<string, string>;
+  workerPreloaded: boolean;
+  envs: Record<string, Env>;
+};
 
 // 前処理はこの試験より先に済んでいるので、汚した環境で `bun test` をもう 1 つ起動して確かめる。
 beforeAll(() => {
@@ -50,7 +57,14 @@ beforeAll(() => {
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-const SOURCES = ["process", "nodeSpawnSync", "bunSpawnSync", "bunSpawn", "worker", "nodeWorker"];
+const WORKERS = ["worker", "nestedWorker", "nodeWorker"];
+const SOURCES = [
+  "process",
+  "nodeSpawnSync",
+  "bunSpawnSync",
+  "bunSpawn",
+  ...WORKERS.flatMap((from) => [from, `${from}BunSpawn`, `${from}BunSpawnSync`]),
+];
 
 describe.each(SOURCES)("bun test の環境（%s）", (from) => {
   const env = (): Env => seen.envs[from] ?? {};
@@ -78,6 +92,19 @@ describe.each(SOURCES)("bun test の環境（%s）", (from) => {
 
 test("env を明示した Worker には、指定した環境がそのまま渡る", () => {
   expect(seen.envs["workerExplicit"]).toEqual({ GH_TOKEN: "given" });
+});
+
+test.each(WORKERS)("Worker の中の os.homedir() も、その Worker の HOME と同じ一時ディレクトリを返す（%s）", (from) => {
+  expect(seen.workerHomes[from]).toBe(seen.home);
+  expect(seen.workerHomes[from]).toBe(seen.envs[from]?.["HOME"] ?? "");
+});
+
+test("env を明示して HOME を省いた Worker でも、os.homedir() は開発者のホームを返さない", () => {
+  expect(seen.workerHomes["workerExplicit"]).toBe(tmpdir());
+});
+
+test("Worker に渡した preload も動く", () => {
+  expect(seen.workerPreloaded).toBe(true);
 });
 
 test("os.homedir() と Date も、固定した HOME と TZ に従う", () => {

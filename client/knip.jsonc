@@ -25,7 +25,7 @@
         "scripts/test-hygiene.ts",
         "scripts/{canary-bun,dev,dev-drive,dev-stop,i18n-check,perf,type-ratchet,ui-foundation-check,ui-text-check}.ts",
         "**/*.test.ts",
-        "test/{happy-dom,hermetic,hermetic.probe,octane-plugin}.ts",
+        "test/{happy-dom,hermetic,hermetic-worker,hermetic.probe,octane-plugin}.ts",
         "test/real-server/*.real.ts",
       ],
       "project": ["scripts/**/*.ts", "test/**/*.ts"],
