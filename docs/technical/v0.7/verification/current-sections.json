@@ -27,67 +27,67 @@
     },
     {
       "heading": "## 接続手段の選び方",
-      "line": 81,
+      "line": 83,
       "anchor": "ch11-s04"
     },
     {
       "heading": "## 公式手段の確認例",
-      "line": 96,
+      "line": 98,
       "anchor": "ch11-s05"
     },
     {
       "heading": "## 受信、再接続、重複、取消",
-      "line": 110,
+      "line": 112,
       "anchor": "ch11-s06"
     },
     {
       "heading": "## Webhookの秘密",
-      "line": 123,
+      "line": 125,
       "anchor": "ch11-webhook-secret"
     },
     {
       "heading": "## 業務状態と外部実行の対応（追加提案・要確認）",
-      "line": 138,
+      "line": 140,
       "anchor": "ch11-s07"
     },
     {
       "heading": "## 表示契約",
-      "line": 156,
+      "line": 158,
       "anchor": "ch11-s08"
     },
     {
       "heading": "## 外部agentの権限を過信しない",
-      "line": 170,
+      "line": 172,
       "anchor": "ch11-s09"
     },
     {
       "heading": "## 三つの往復例",
-      "line": 177,
+      "line": 179,
       "anchor": "ch11-s10"
     },
     {
       "heading": "## 今と後の範囲",
-      "line": 184,
+      "line": 186,
       "anchor": "ch11-s11"
     },
     {
       "heading": "## 入力一式・実行区画・資格情報の制約",
-      "line": 193,
+      "line": 195,
       "anchor": "ch11-s12"
     },
     {
       "heading": "## 取消後の限定確認",
-      "line": 204,
+      "line": 206,
       "anchor": "ch11-s13"
     },
     {
       "heading": "### 実送出の有効化と設定上の同意の区別",
-      "line": 212,
+      "line": 214,
       "anchor": "ch11-s14"
     },
     {
       "heading": "## 連携設定・個別承認・法的根拠の三層",
-      "line": 217,
+      "line": 219,
       "anchor": "ch11-s15"
     }
   ],
@@ -701,62 +701,62 @@
     },
     {
       "heading": "### 資格情報の失効と消去",
-      "line": 399,
+      "line": 401,
       "anchor": "ch03-bot-removal-credentials"
     },
     {
       "heading": "### 残すもの",
-      "line": 406,
+      "line": 409,
       "anchor": "ch03-bot-removal-keep"
     },
     {
       "heading": "### 記憶の凍結と消去",
-      "line": 419,
+      "line": 422,
       "anchor": "ch03-bot-removal-memory"
     },
     {
       "heading": "### 戻すとき",
-      "line": 429,
+      "line": 432,
       "anchor": "ch03-bot-removal-restore"
     },
     {
       "heading": "### 外せる人",
-      "line": 437,
+      "line": 442,
       "anchor": "ch03-bot-removal-actor"
     },
     {
       "heading": "### クライアント",
-      "line": 444,
+      "line": 449,
       "anchor": "ch03-bot-removal-client"
     },
     {
       "heading": "### 受け入れ試験の案",
-      "line": 454,
+      "line": 459,
       "anchor": "ch03-bot-removal-tests"
     },
     {
       "heading": "## 「作業を見る」の境界",
-      "line": 468,
+      "line": 473,
       "anchor": "ch03-s09"
     },
     {
       "heading": "## 理由/境界の共通翻訳キー案",
-      "line": 473,
+      "line": 478,
       "anchor": "ch03-s10"
     },
     {
       "heading": "## 論理操作・固定承認・試行の関係",
-      "line": 504,
+      "line": 509,
       "anchor": "ch03-s11"
     },
     {
       "heading": "### 承認版・提供元キーと復旧の追加条件",
-      "line": 515,
+      "line": 520,
       "anchor": "ch03-s12"
     },
     {
       "heading": "## 通信目的と根拠・開始資格・結果不明の追加契約",
-      "line": 526,
+      "line": 531,
       "anchor": "ch03-s13"
     }
   ],
