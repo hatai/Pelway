@@ -194,6 +194,13 @@ fn heartbeat_interval(value: Option<&str>) -> Option<Duration> {
     }
 }
 
+/// 予定が `due` の heartbeat を `now` に送った後の、次の予定。遅れて送っても間隔を元の予定から数えるので、
+/// 遅れが積み重ならない。間隔を丸ごと過ぎていたら（PC の休止など）、たまった分は送らず `now` から数え直す。
+fn next_heartbeat(due: Instant, now: Instant, every: Duration) -> Instant {
+    let next = due + every;
+    if next > now { next } else { now + every }
+}
+
 struct Watcher {
     opts: Options,
     /// 共有の git dir の `pelway/`（受信箱 `conductor-inbox.jsonl` と補助記録 `patrol-state.json` の置き場）。
@@ -204,8 +211,9 @@ struct Watcher {
     last_ci: Option<Instant>,
     /// heartbeat の間隔。送らないときは `None`。
     heartbeat_every: Option<Duration>,
-    /// 最後に heartbeat を送ろうとした時刻。状態ファイルには残さない（起動し直したら最初の周回で送る）。
-    last_heartbeat: Option<Instant>,
+    /// 次に heartbeat を送る予定。まだ送っていなければ `None`。
+    /// 状態ファイルには残さない（起動し直したら最初の周回で送る）。
+    heartbeat_due: Option<Instant>,
     /// OTel の合図との比較。受け取らないときは `None`。
     comparator: Option<Arc<Mutex<Comparator>>>,
 }
@@ -297,7 +305,7 @@ fn main() {
                 .ok()
                 .as_deref(),
         ),
-        last_heartbeat: None,
+        heartbeat_due: None,
         pelway_dir,
         comparator: if opts.dry_run { None } else { start_signals() },
         opts,
@@ -339,20 +347,22 @@ impl Watcher {
         }
     }
 
-    /// 間隔が来ていれば heartbeat を webhook に送る。`cycle` が途中で終わった周（`skip cycle`）でも、
-    /// 送信待ちの列が詰まっていても送れるように、`cycle` とは別に、別の送信の期限で動く。
-    /// 送れなくても列に積まず、次の間隔まで待つ（古い heartbeat が後から届いても意味が無い）。
+    /// 予定が来ていれば heartbeat を webhook に送る。周回の後（`skip cycle` でも、送信待ちの列が
+    /// 詰まっていても通る）と、件数の分だけ長くなる外部コマンドの繰り返しの途中で呼び、長い周回でも
+    /// 大きく遅れないようにする。別のスレッドでは送らない（周回が固まったときは heartbeat も止まるように）。
+    /// 送れなくても送り直さず列にも積まない（古い heartbeat が後から届いても意味が無い）。
     fn heartbeat(&mut self) {
         let Some(every) = self.heartbeat_every else {
             return;
         };
-        if self.opts.dry_run || self.last_heartbeat.is_some_and(|t| t.elapsed() < every) {
+        let now = Instant::now();
+        let due = self.heartbeat_due.unwrap_or(now);
+        if self.opts.dry_run || now < due {
             return;
         }
+        self.heartbeat_due = Some(next_heartbeat(due, now, every));
         let payload = build_heartbeat(&self.host, &format_utc(now_epoch()));
-        let started = Instant::now();
-        self.last_heartbeat = Some(started);
-        let why = match io::send(&payload, &self.opts.project, started + SEND_DEADLINE) {
+        let why = match io::send_no_retry(&payload, &self.opts.project, now + SEND_DEADLINE) {
             io::SendResult::Sent(code) => {
                 eprintln!("agent-watch: event=heartbeat mode=send http={code}");
                 return;
@@ -376,15 +386,17 @@ impl Watcher {
                 return;
             }
         };
-        let details: Vec<ThreadDetail> = listed
-            .iter()
-            .filter(|l| needs_detail(&self.state, l))
-            .filter_map(|l| {
-                io::t3_show(&t3, &l.id)
-                    .map_err(|e| eprintln!("agent-watch: {e}"))
-                    .ok()
-            })
-            .collect();
+        let mut details: Vec<ThreadDetail> = Vec::new();
+        for l in &listed {
+            if !needs_detail(&self.state, l) {
+                continue;
+            }
+            self.heartbeat();
+            match io::t3_show(&t3, &l.id) {
+                Ok(d) => details.push(d),
+                Err(e) => eprintln!("agent-watch: {e}"),
+            }
+        }
         let was_initialized = self.state.initialized;
         let now = now_epoch();
         let mut events = step(&mut self.state, &details, &listed, now);
@@ -848,6 +860,7 @@ impl Watcher {
         };
         let mut out = Vec::new();
         for pr in prs {
+            self.heartbeat();
             let branch = pr.branch.clone();
             let Ok(runs) =
                 io::gh_runs(&self.opts.project, &branch).map_err(|e| eprintln!("agent-watch: {e}"))
@@ -897,7 +910,7 @@ mod tests {
             state: State::default(),
             last_ci: None,
             heartbeat_every: None,
-            last_heartbeat: None,
+            heartbeat_due: None,
             comparator: None,
         }
     }
@@ -919,6 +932,17 @@ mod tests {
         assert_eq!(heartbeat_interval(Some("30m")), half_hour);
         assert_eq!(heartbeat_interval(Some("2")), Some(Duration::from_secs(2)));
         assert_eq!(heartbeat_interval(Some("off")), None);
+    }
+
+    #[test]
+    fn heartbeat_delay_does_not_shift_the_schedule() {
+        let every = Duration::from_secs(1800);
+        let due = Instant::now();
+        let after = |secs| due + Duration::from_secs(secs);
+        // 5 分遅れて送っても、次は元の予定から 30 分後
+        assert_eq!(next_heartbeat(due, after(300), every), after(1800));
+        // 間隔を丸ごと過ぎていたら、たまった分を続けて送らない
+        assert_eq!(next_heartbeat(due, after(4000), every), after(5800));
     }
 
     #[test]

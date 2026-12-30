@@ -31,7 +31,9 @@ echo "t3 $*" >> "$F/t3-calls"
 [ -e "$F/t3-fail" ] && exit 1
 case "$1 $2" in
   "thread list") cat "$F/list.json" ;;
-  "thread show") cat "$F/show-${3//:/_}.json" ;;
+  "thread show")
+    sleep "$(cat "$F/t3-show-sleep" 2>/dev/null || echo 0)"
+    cat "$F/show-${3//:/_}.json" ;;
   "thread send")
     [ -e "$F/t3-send-fail" ] && exit 1
     sleep "$(cat "$F/t3-send-sleep" 2>/dev/null || echo 0)"
@@ -3391,7 +3393,8 @@ fn heartbeat_sent_every_30_minutes() {
         stderr(&out)
     );
 
-    // 間隔を 2 秒に縮め、1 秒おきに 5 周（4 秒以上）動かす: 2 件目が出て、どの 2 件の間も 2 秒以上空く
+    // 間隔を 2 秒に縮め、1 秒おきに 5 周（4 秒以上）動かす: 0・2・4 秒の予定より早くは送らず、
+    // 3 件とも出る（遅れを次の予定に持ち越さない）
     let sb = quiet_sandbox("heartbeat-interval");
     let out = sb
         .command(&["--cycles", "5"])
@@ -3401,11 +3404,39 @@ fn heartbeat_sent_every_30_minutes() {
         .unwrap();
     assert!(out.status.success(), "{}", stderr(&out));
     let at: Vec<i64> = heartbeats(&sb).iter().map(second_of_day).collect();
-    assert!(at.len() >= 2, "{at:?} {}", stderr(&out));
+    assert!(at.len() >= 3, "{at:?} {}", stderr(&out));
     assert!(
-        at.windows(2).all(|w| (w[1] - w[0]).rem_euclid(86_400) >= 2),
+        at.iter()
+            .zip((0..).step_by(2))
+            .all(|(t, due)| (t - at[0]).rem_euclid(86_400) >= due),
         "{at:?}"
     );
+}
+
+#[test]
+fn heartbeat_sent_during_a_slow_cycle() {
+    // 詳細の取得が 1 秒ずつ 4 件かかる 1 周の途中でも、2 秒の間隔が来たら周回の終わりを待たずに送る
+    let sb = quiet_sandbox("heartbeat-slow-cycle");
+    let listed: Vec<_> = ["a", "b", "c", "d"]
+        .iter()
+        .map(|id| {
+            let id = format!("mcp:{id}");
+            sb.fake(
+                &format!("show-{}.json", id.replace(':', "_")),
+                &show(&id, "running", "2026-11-10T16:10:00Z", 0),
+            );
+            serde_json::json!({"threadId": id, "status": "running", "updatedAt": "2026-11-10T16:10:00Z"})
+        })
+        .collect();
+    sb.fake("list.json", &serde_json::Value::from(listed).to_string());
+    sb.fake("t3-show-sleep", "1");
+    // 初回の周回は詳細を取らないので、初期化済みの状態から始める
+    write_state(
+        &sb,
+        &serde_json::json!({"initialized": true, "threads": {}, "ci_notified": {}}),
+    );
+    let err = stderr(&run_heartbeat(&sb, &["--once"], Some("2")));
+    assert!(heartbeats(&sb).len() >= 2, "{err}");
 }
 
 #[test]
@@ -3430,10 +3461,10 @@ fn heartbeat_not_in_inbox_and_no_wake() {
 
 #[test]
 fn heartbeat_failure_is_not_queued() {
-    for (code, reason) in [
-        ("500", "http=500 curl_exit=0"),
-        ("404", "http=404"),
-        ("no-secret", "no-secret"),
+    for (code, reason, posts) in [
+        ("500", "http=500 curl_exit=0", 1),
+        ("404", "http=404", 1),
+        ("no-secret", "no-secret", 0),
     ] {
         let sb = quiet_sandbox(&format!("heartbeat-fails-{code}"));
         if code == "no-secret" {
@@ -3448,6 +3479,8 @@ fn heartbeat_failure_is_not_queued() {
             .collect();
         let want = format!("agent-watch: event=heartbeat mode=send-failed reason={reason}");
         assert_eq!(logged, [want.as_str()], "{err}");
+        // 送り直せる失敗でも、同じ heartbeat を送り直さない
+        assert_eq!(heartbeats(&sb).len(), posts, "{code}: {err}");
         assert!(outbox_threads(&sb).is_empty(), "{code}: {err}");
         assert!(!err.contains("fake-secret"), "{err}");
     }
