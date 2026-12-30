@@ -45,7 +45,9 @@ export function listShippedPackages(root: string): ShippedPackage[] {
 export function npmLicensesText(packages: ShippedPackage[]): string {
   return packages
     .map(({ name, version, license, dir }) => {
-      const files = readdirSync(dir).filter((file) => /^(licen[cs]e|copying|notice)/i.test(file));
+      const files = readdirSync(dir, { withFileTypes: true })
+        .filter((entry) => entry.isFile() && /^(licen[cs]e|copying|notice)/i.test(entry.name))
+        .map((entry) => entry.name);
       const texts = files.sort().map((file) => readFileSync(join(dir, file), "utf8").trim());
       if (texts.length === 0 && !license) throw new Error(`${name}@${version} のライセンスが分からない`);
       return [`${name}@${version}`, ...(license ? [license] : []), ...texts].join("\n");

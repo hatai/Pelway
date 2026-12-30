@@ -4,9 +4,12 @@ import { FuseState, FuseV1Options } from "@electron/fuses";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CHANNELS } from "./channel";
 import config from "../electron-builder.config";
 import signedConfig from "../electron-builder.signed.config";
-import { checkAsar, checkFuses, checkLicenses, checksums } from "./verify";
+import { npmLicensesText } from "./licenses";
+import { forgetArtifacts, recordArtifacts, verifiedChecksums } from "./sums";
+import { checkAsar, checkFuses, checkLicenses, findUnpackedApps } from "./verify";
 
 // @electron/asar は読んだ asar の header をパスごとに覚えるので、試験ごとに別の場所を使う。
 let root: string;
@@ -80,7 +83,9 @@ test("asar に画面が無いとき、依存が丸ごと入ったとき、asar �
 test("ライセンスの一覧に、Electron・Chromium・Node.js・npm の依存のどれかが無いと失敗する", () => {
   const licenses = join(root, "licenses");
   mkdirSync(licenses);
-  const packages = [{ name: "octane", version: "1.0.0", dir: root }];
+  const packages = [{ name: "octane", version: "1.0.0", license: "MIT", dir: join(root, "octane") }];
+  mkdirSync(join(root, "octane"));
+  writeFileSync(join(root, "octane/LICENSE"), "octane の文面");
   writeFileSync(join(licenses, "electron.txt"), "Copyright (c) Electron contributors");
   writeFileSync(join(licenses, "chromium.html"), "<title>Credits</title>The Chromium Authors");
   writeFileSync(join(licenses, "npm.txt"), "octane@1.0.1\nMIT\n");
@@ -90,22 +95,54 @@ test("ライセンスの一覧に、Electron・Chromium・Node.js・npm の依�
   expect(failures.join()).toContain("octane@1.0.0");
 
   writeFileSync(join(licenses, "chromium.html"), 'The Chromium Authors <span class="title">Node.js</span>');
+  // 名前と版があっても、ライセンスの文面が抜けていれば通さない。
   writeFileSync(join(licenses, "npm.txt"), "octane@1.0.0\nMIT\n");
+  expect(checkLicenses(root, packages).join()).toContain("octane@1.0.0");
+  writeFileSync(join(licenses, "npm.txt"), npmLicensesText(packages));
   expect(checkLicenses(root, packages)).toEqual([]);
   rmSync(join(licenses, "electron.txt"));
   expect(checkLicenses(root, packages).join()).toContain("Electron");
 });
 
-test("配布物の sha256 を出し、1 つも無ければ失敗する", () => {
-  expect(() => checksums(root)).toThrow("配布物が無い");
-  writeFileSync(join(root, "a.AppImage"), "abc");
-  writeFileSync(join(root, "builder-debug.yml"), "");
-  expect(checksums(root)).toEqual(["ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  a.AppImage"]);
+test("最後のビルドが作った配布物の sha256 だけを出す", () => {
+  expect(() => verifiedChecksums(root)).toThrow("desktop:package");
+  // 前の版の配布物が同じ場所に残っていても、検査したことにしない。
+  writeFileSync(join(root, "old.zip"), "前の版");
+  for (const file of ["a.zip", "a.zip.blockmap"]) writeFileSync(join(root, file), "abc");
+  recordArtifacts(root, [join(root, "a.zip"), join(root, "a.zip.blockmap")]);
+  expect(verifiedChecksums(root)).toEqual(["ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  a.zip"]);
+  writeFileSync(join(root, "a.zip"), "差し替え");
+  expect(() => verifiedChecksums(root)).toThrow("a.zip");
+  // 作り直しの途中で失敗したら、前の回の記録は使えない。
+  forgetArtifacts(root);
+  expect(() => verifiedChecksums(root)).toThrow("desktop:package");
+});
+
+test("Windows と macOS では、electron-builder が付ける名前のフォルダからアプリを見つける", () => {
+  for (const dir of [
+    "win-unpacked",
+    "win-arm64-unpacked",
+    "linux-unpacked",
+    "mac/Pelway Preview.app",
+    "mac-arm64/Pelway Preview.app",
+  ]) {
+    mkdirSync(join(root, dir), { recursive: true });
+  }
+  const names = (platform: string) => findUnpackedApps(root, platform, CHANNELS.preview).map((app) => app.name);
+  expect(names("win32").sort()).toEqual(["win-arm64-unpacked", "win-unpacked"]);
+  expect(names("darwin").sort()).toEqual(["mac", "mac-arm64"]);
+  // macOS の .app の名前は、実行ファイルの名前を決めると、そちらになる。
+  expect(config.executableName).toBeUndefined();
+  expect(config.mac?.executableName).toBeUndefined();
 });
 
 test("署名を求めるのは、署名の設定のファイルだけ", () => {
   expect(config.forceCodeSigning).toBeUndefined();
+  // 証明書の環境変数がある PC でも、署名なしの設定では使わない。
+  expect(config.win?.signExecutable).toBe(false);
+  expect(config.mac?.identity).toBe("-");
   expect(signedConfig.forceCodeSigning).toBe(true);
+  expect(signedConfig.win?.signExecutable).toBeUndefined();
   expect(signedConfig.mac?.identity).toBeUndefined();
   expect(signedConfig.electronFuses).toEqual(config.electronFuses);
 });

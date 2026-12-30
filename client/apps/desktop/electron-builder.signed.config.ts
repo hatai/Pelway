@@ -4,8 +4,9 @@ import type { Configuration } from "electron-builder";
 import config from "./electron-builder.config";
 
 const { identity: _adHoc, ...mac } = config.mac ?? {};
+const { signExecutable: _unsigned, ...win } = config.win ?? {};
 
-const signed: Configuration = { ...config, forceCodeSigning: true, mac: { ...mac, hardenedRuntime: true } };
+const signed: Configuration = { ...config, forceCodeSigning: true, win, mac: { ...mac, hardenedRuntime: true } };
 
 /** electron-builder の `--config` で渡す。まだどのタスクからも使わない。 */
 export default signed;

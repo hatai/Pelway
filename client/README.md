@@ -118,7 +118,7 @@ bun client/scripts/dev-drive.ts click --role button --name 投稿 --write
 
 ## 配布物を作る
 
-`mise run desktop:package` は、動かした OS 向けの配布物だけを `apps/desktop/dist/<系統>/` に作る。`mise run desktop:verify-package` は、その配布物の fuse・asar・ライセンスの一覧を確かめて sha256 を出し、外れがあれば失敗する。
+`mise run desktop:package` は、動かした OS 向けの配布物だけを `apps/desktop/dist/<系統>/` に作る。`mise run desktop:verify-package` は、最後のビルドが作った配布物の fuse・asar・ライセンスの一覧を確かめて sha256 を出し、外れがあれば失敗する。Linux では AppImage の中を、Windows と macOS ではインストーラーに詰めた元のフォルダを見る。
 
 ```bash
 mise run desktop:package && mise run desktop:verify-package
@@ -126,7 +126,7 @@ PELWAY_DESKTOP_CHANNEL=production mise run desktop:package   # 本番の版。�
 ```
 
 - 系統は `PELWAY_DESKTOP_CHANNEL` で選び、未設定なら試しの版になる。名前・アプリの ID・アイコンは `apps/desktop/packaging/channel.ts` で分ける。開発版（`client:dev`）のアイコンは `apps/desktop/src/main/window-icon.ts` が選ぶ。名前が違うので、ユーザーデータは系統ごとに分かれる。
-- 設定は `apps/desktop/electron-builder.config.ts`。署名はしない。署名して作るときの設定は `electron-builder.signed.config.ts` に分けてあり、まだどのタスクからも使わない。
+- 設定は `apps/desktop/electron-builder.config.ts`。証明書を使った署名はしない（macOS は、起動に要る ad-hoc の署名だけを付ける）。署名して作るときの設定は `electron-builder.signed.config.ts` に分けてあり、まだどのタスクからも使わない。
 - 検査が求める fuse の値は `apps/desktop/packaging/verify.ts` が設定とは別に持つ。fuse を変えるときは両方を直す。
 - fuse で有効にした asar の完全性の検査を、起動のときに実際に行うのは Windows と macOS だけで、Linux の Electron は行わない。
 - ライセンスの一覧は、配布物の `resources/licenses/` に入る。npm の分は、`apps/desktop/package.json` の `dependencies` から末端までたどって作る。`devDependencies` は入らないので、画面や main に含める依存は `dependencies` に書く。

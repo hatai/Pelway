@@ -396,7 +396,7 @@ description = "ローカルの Pelway サーバーと Electron の開発版を�
 depends = ["client:bootstrap"]
 dir = "{{config_root}}/client"
 # electron-vite は Electron の本体が無いと取りに行かずに失敗するので、先に取ってくる（あれば何もしない。一時的な失敗ではやり直す）。
-run = ["bun scripts/install-electron.ts", "bun scripts/dev.ts"]
+run = ["node scripts/install-electron.ts", "bun scripts/dev.ts"]
 
 [tasks."client:stop"]
 description = "この worktree の client:dev を、記録した PID で止める（ほかの worktree の開発版は止めない）"
@@ -408,7 +408,7 @@ description = "ビルドしたアプリの起動時間・メモリ・CPU を測�
 depends = ["client:bootstrap"]
 dir = "{{config_root}}/client"
 run = [
-  "bun scripts/install-electron.ts",
+  "node scripts/install-electron.ts",
   "cd apps/desktop && bun run build",
   "bun scripts/perf.ts measure",
 ]
@@ -418,7 +418,7 @@ description = "この OS 向けの署名なしの配布物を client/apps/deskto
 depends = ["client:bootstrap"]
 dir = "{{config_root}}/client/apps/desktop"
 run = [
-  "bun ../../scripts/install-electron.ts",
+  "node ../../scripts/install-electron.ts",
   "node node_modules/electron-vite/bin/electron-vite.js build",
   "node node_modules/electron-builder/cli.js --config electron-builder.config.ts --publish never",
 ]

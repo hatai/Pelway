@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Configuration } from "electron-builder";
 import { currentChannel } from "./packaging/channel";
 import { listShippedPackages, npmLicensesText } from "./packaging/licenses";
+import { forgetArtifacts, recordArtifacts } from "./packaging/sums";
 
 const { appId, productName, executableName, icon, outputDir } = currentChannel(process.env);
 const NPM_LICENSES = "out/licenses/npm.txt";
@@ -11,7 +12,6 @@ const NPM_LICENSES = "out/licenses/npm.txt";
 const config: Configuration = {
   appId,
   productName,
-  executableName,
   icon,
   artifactName: `${executableName}-\${version}-\${os}-\${arch}.\${ext}`,
   // 実行時のアプリの名前（ユーザーデータのフォルダの名前になる）と、Linux の窓を .desktop のアイコンに結ぶ名前。
@@ -23,8 +23,13 @@ const config: Configuration = {
   files: ["out/{main,preload,renderer}/**", "package.json", "!node_modules"],
   npmRebuild: false,
   beforePack: () => {
+    forgetArtifacts(join(import.meta.dirname, outputDir));
     mkdirSync(join(import.meta.dirname, "out/licenses"), { recursive: true });
     writeFileSync(join(import.meta.dirname, NPM_LICENSES), npmLicensesText(listShippedPackages(import.meta.dirname)));
+  },
+  afterAllArtifactBuild: ({ outDir, artifactPaths }) => {
+    recordArtifacts(outDir, artifactPaths);
+    return [];
   },
   extraResources: [
     { from: icon, to: "icon.png" },
@@ -44,10 +49,12 @@ const config: Configuration = {
   },
   // 更新の manifest は自動更新（#760）で足す。
   publish: null,
-  linux: { target: "AppImage", category: "Office", syncDesktopName: true },
+  linux: { executableName, target: "AppImage", category: "Office", syncDesktopName: true },
   // 既定の古い道具で作った AppImage は、今の Ubuntu などに入っていない libfuse2 が無いと起動しない。
   toolsets: { appimage: "1.0.3" },
-  win: { target: "nsis" },
+  // 署名の証明書の環境変数（CSC_LINK など）がある PC でも使わない。
+  win: { executableName, target: "nsis", signExecutable: false },
+  // executableName を決めると .app の名前もそれになるので、macOS では決めず、アプリの名前にする。
   // Apple Silicon は署名の無い実行ファイルを起動しないので、証明書の要らない ad-hoc の署名だけを付ける。
   mac: { target: ["dmg", "zip"], identity: "-", hardenedRuntime: false },
 };
