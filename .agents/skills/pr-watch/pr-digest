@@ -23,9 +23,8 @@ fi
 POLL=${PR_DIGEST_POLL:-30}
 DEADLINE=${PR_DIGEST_DEADLINE:-7200}
 BODY_CHARS=${PR_DIGEST_BODY_CHARS:-600}
-# 既出の指摘の記録先。リポジトリの共有 git dir（worktree と主 checkout で共有される
-# git の管理対象外の場所）内の pelway/ に置く。sandbox 内のエージェントは
-# ~/.local/state に書けないため（Issue #477）。PR_DIGEST_SEEN_DIR で差し替え可能。
+# 既出の指摘の記録先。主 checkout と全 worktree で同じ記録を使うため、リポジトリの
+# 共有 git dir（git の管理対象外の場所）内の pelway/ に置く。PR_DIGEST_SEEN_DIR で差し替え可能。
 if [ -z "${PR_DIGEST_SEEN_DIR:-}" ]; then
   SEEN_DIR="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/pelway/pr-digest"
 else
