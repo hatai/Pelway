@@ -212,12 +212,13 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 
 エージェントの状態の通知は、見張り役 `pelway-agent-watch`（`crates/pelway-agent-watch`、pitchfork で常駐）が一元的に出す。エージェントごとのフック（OpenCode プラグイン、Codex / Claude の hooks）は使わない。
 
-- 30 秒ごとに `t3 thread list --json` を読み、状態が変わったスレッドと実行中のスレッドを `t3 thread show` で詳しく見る
+- 30 秒ごとに `t3 thread list --json` を読み、状態が変わったスレッド、実行中のスレッド、承認や入力を待っているスレッドを `t3 thread show` で詳しく見る
 - 送るイベント（`heartbeat` のほかは、すべて即時対応）
   - `finished` / `failed` / `cancelled`: スレッドの実行が終わった
   - `waiting`: 承認や入力の待ちが発生した
   - `stalled`: 次のどれか。理由を `stall_reason` に入れる
     - `no-activity`: 実行中のまま 45 分更新がない
+    - `waiting-unanswered`: 承認や入力の待ちが 15 分答えられない（同じ待ちには 1 回だけ出す。委託の子の完了待ちは数えない）
     - `ci-failed-twice`: `agent/` ブランチで verify が 2 回続けて失敗した（5 分ごとに `gh run list` で確かめる）
     - `patrol-state-too-large` / `patrol-state-unreadable`: `patrol-state.json` を読めず、指揮役への起こしが止まり続けている
   - `heartbeat`: 見張り役が動いている。起動した最初の周回と、その後 30 分ごとに webhook にだけ送る（受信箱と送信待ちの列には入れず、指揮役も起こさない）。2 回続けて来なければ、Grok Bot が部屋で人間に知らせる
@@ -228,7 +229,7 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 
 ## 停止・迷走への対処
 
-- `stalled` を受けたら、Grok Bot は状況を要約して Issue にコメントし、`needs-human` を付けて部屋で人間に知らせる
+- `stalled` を受けたら、Grok Bot は状況を要約して Issue にコメントし、`needs-human` を付けて部屋で人間に知らせる。ただし `stall_reason` が `waiting-unanswered` のときは、Issue へのコメントと `needs-human` は要らず、待ちがまだ残っていれば部屋で人間に知らせるだけにする（手順は runbook の「停滞（`stalled`）」）
 - しきい値は `docs/agents/grokbot-runbook.md` で調整する
 
 ## GitHub からの通知

@@ -22,6 +22,7 @@ pub fn event_name(event: &Event) -> &'static str {
 pub fn build_payload(event: &Event, d: &ThreadDetail, host: &str, occurred_at: &str) -> Value {
     let stall_reason = match event {
         Event::Stalled(StallReason::NoActivity) => Some("no-activity"),
+        Event::Stalled(StallReason::WaitingUnanswered) => Some("waiting-unanswered"),
         Event::Stalled(StallReason::CiFailedTwice) => Some("ci-failed-twice"),
         Event::Stalled(StallReason::PatrolStateTooLarge) => Some("patrol-state-too-large"),
         Event::Stalled(StallReason::PatrolStateUnreadable) => Some("patrol-state-unreadable"),
@@ -186,6 +187,24 @@ mod tests {
         assert_eq!(v["stall_reason"], "ci-failed-twice");
         let v = build_payload(&Event::Stalled(StallReason::NoActivity), &d, "h", "t");
         assert_eq!(v["stall_reason"], "no-activity");
+    }
+
+    #[test]
+    fn waiting_unanswered_payload() {
+        let v = build_payload(
+            &Event::Stalled(StallReason::WaitingUnanswered),
+            &detail(Some("agent/80-x"), 2, Some("pr: #81")),
+            "h",
+            "2026-11-10T16:15:00Z",
+        );
+        assert_eq!(v["event"], "stalled");
+        assert_eq!(v["stall_reason"], "waiting-unanswered");
+        assert_eq!(v["thread_id"], "mcp:t1");
+        assert_eq!(v["branch"], "agent/80-x");
+        assert_eq!(v["issue_number"], 80);
+        assert_eq!(v["link"], "https://app.t3.codes/threads/x");
+        assert_eq!(v["report"], Value::Null);
+        assert_eq!(v.as_object().unwrap().len(), 14);
     }
 
     #[test]

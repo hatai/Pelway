@@ -643,13 +643,15 @@ Devin CLI は、T3 が引数の検証で返す `-32602` を接続の失敗とし
 
 ### 停滞（`stalled`）
 
-エスカレーションする。Issue へのコメントには、スレッドの最後の返答と PR の状態を 10 行以内にまとめて書く（最後の返答の `out-of-scope:` の行は写さない）。
+`stall_reason` が `waiting-unanswered` のときを除き、エスカレーションする。Issue へのコメントには、スレッドの最後の返答と PR の状態を 10 行以内にまとめて書く（最後の返答の `out-of-scope:` の行は写さない）。
+
+`stall_reason` が `waiting-unanswered` のときは、承認や入力の待ちが答えられないまま残っている。指揮役（代行を含む）は、`thread_id` のスレッドの待ちがまだ残っているかを `t3_thread_read` か `t3 thread show <thread_id> --json` の `pendingRequestCount` で確かめる。0 でなければ、部屋で人間にスレッドの `link` を付けて知らせる。0 なら何もしない。
 
 `stall_reason` が `ci-failed-twice` のときは `thread_id` が空。`issue_number` から実装スレッドを探す。
 
 `stall_reason` が `patrol-state-too-large`・`patrol-state-unreadable` のときは、指揮役への起こしが止まっている（定期巡回は動く）。現指揮役は、最初に（次の巡回が置き換える前に）`patrol-state.json` を同じディレクトリに別名でコピーし、「10. 巡回状態の補助記録」の「書き込み手順」にある回復の手順で書き戻す。直れば、後に回した起こしが次の周回で送られる。
 
-しきい値（45 分、`round` 4）を変えるときは、この手順書と仕様の両方を直す。
+しきい値（更新なしの 45 分、答えのない待ちの 15 分、`round` 4）を変えるときは、この手順書と仕様の両方を直す。
 
 ## 8. まとめ
 
