@@ -40,7 +40,7 @@ T3 が出す OpenTelemetry（OTel）の記録を、スレッドが変わった�
 
 - 知らせを出すたびに、webhook と同じ JSON を共有 git dir の `pelway/conductor-inbox.jsonl` に 1 行ずつ追記する（形は [notify-payloads.md](notify-payloads.md) の「指揮役の受信箱」）。
 - 追記失敗時も webhook 送信と見張りは継続し、失敗した知らせは `inbox_pending`（上限 100 件、超過時は古い順に破棄）に残して次回周回で新着より先に書き直す。更新前の状態ファイルに `inbox_pending` が無い場合は初回周回で送信待ち列の写しも書き直す。
-- **安全性チェック**: `pelway/` は sandbox 内からも書けるため、`pelway/` が symlink または非自分所有のディレクトリ、または受信箱が symlink・非通常ファイル（FIFO 等）・非自分所有・ハードリンク 2 本以上・所有者以外の権限ありの場合は書かない（`O_NOFOLLOW`・`O_NONBLOCK` で開いた fd を検査）。
+- **安全性チェック**: `pelway/` は見張りと同じユーザーのほかのプロセスからも書けるため、`pelway/` が symlink または非自分所有のディレクトリ、または受信箱が symlink・非通常ファイル（FIFO 等）・非自分所有・ハードリンク 2 本以上・所有者以外の権限ありの場合は書かない（`O_NOFOLLOW`・`O_NONBLOCK` で開いた fd を検査）。
 - 前回追記が途中で切れて改行の無い断片が残っていたら、追記前に改行で閉じる。
 - 受信箱が 256 MiB を超えていたら書かず・数えず・起こさず、`inbox append failed: inbox is too large` を出す。
 - `patrol-state.json` は種類・所有者・リンク数を同様に確かめ（権限は見ない）、書き込み手順 `scripts/patrol-state-update` と同じ上限を超えるものは読まない（`WAKE skipped reason=patrol-state-too-large`）。
@@ -88,4 +88,4 @@ T3 が出す OpenTelemetry（OTel）の記録を、スレッドが変わった�
 - `t3` 実行ファイルの解決順: `T3_BIN` → 稼働中 T3 サーバーの `/proc/<pid>/exe`（受け入れる条件は `crates/pelway-agent-watch/src/io.rs` の `find_server_t3`）→ PATH の `t3`。
 - `run`・`wake` を通る外部コマンド（`t3`・`gh`・`git`・`hostname`）は `timeout -k 5 30` で包む。webhook 送信の `fnox`・curl は残り期限（`fnox` は 30 秒との短い方）で `timeout -s KILL` にする。
 - 送信失敗時は `WAKE failed <理由>`（`exit=<コード>`・`exit=signal`・`spawn:`・`stdin:`・`wait:`）を 1 行残して送り直さず、`wake_pending` を消す（知らせは受信箱に残る）。
-- sandbox 内から `patrol-state.json` の `inbox_offset` が書き換えられても、送られるのは登録済みスレッドへの固定文（1 件あたり最大 1 回）に限られる。
+- 見張りと同じユーザーのほかのプロセスから `patrol-state.json` の `inbox_offset` が書き換えられても、送られるのは登録済みスレッドへの固定文（1 件あたり最大 1 回）に限られる。

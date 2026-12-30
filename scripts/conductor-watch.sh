@@ -4,6 +4,9 @@
 # 共有 git dir（--git-common-dir）内の pelway/patrol-state.json に更新する。正本は GitHub Issues／Projects で、
 # 記録と GitHub の実状態が食い違うときは GitHub を正として記録を直す（runbook の「巡回状態の補助記録」）。
 # 見張り自身の状態は $XDG_STATE_HOME/pelway/conductor-watch/ に置く（セッションの一時フォルダに置かない）。
+# 置き場を分けるのは書き手が違うためである。補助記録は見張りと指揮役の両方が書くので、どの worktree からも
+# git で同じ場所を引ける共有 git dir に置く。状態ディレクトリは見張りだけが書く決まりである。エージェントは見張りと
+# 同じユーザーで動き、どちらにも書き込めるので、置き場の違いは書き換えを防ぐ守りではない。
 # 巡回のたびに、ボード Status 更新の書き込みキュー（$PELWAY_BOARD_QUEUE_DIR、既定
 # /tmp/pelway-board-queue）の *.json を処理する。キューの形式と結果の見方は
 # runbook の「ボード Status 更新キュー」。実行するのは読み取り
@@ -42,9 +45,8 @@ SNAP="${PELWAY_BOARD_SNAPSHOT-${XDG_STATE_HOME:-$HOME/.local/state}/pelway/condu
 IL=1000; PL=1000
 cd "$(dirname "$0")/.." || exit 1
 # 巡回状態の補助記録（patrol-state.json）の置き場は、リポジトリの共有 git dir
-# （git rev-parse --git-common-dir）内の pelway/。worktree の sandbox 内の指揮役は
-# 共有 git dir には書き込めるが ~/.local/state には書けないため（Issue #477）、
-# git の管理対象外のこの場所を主 checkout・worktree・指揮役で共有する。
+# （git rev-parse --git-common-dir）内の pelway/。見張りと指揮役が別の worktree で動いても
+# 同じファイルを読み書きできるよう、git の管理対象外のこの場所を主 checkout と全 worktree で共有する（Issue #477）。
 # PELWAY_PATROL_STATE で差し替えられる（テスト用）。
 P="${PELWAY_PATROL_STATE:-}"
 if [[ -z "$P" ]]; then
@@ -53,8 +55,8 @@ if [[ -z "$P" ]]; then
   P="$common/pelway/patrol-state.json"
 fi
 # 旧置き場（$XDG_STATE_HOME/pelway/patrol-state.json）が残っていて新置き場に何も無い（symlink・FIFO も無い）
-# ときは、中身をそのまま引き継ぐ（旧ファイルは残るので、新置き場に何も無い起動のたびに写し直す。sandbox 内の指揮役は旧置き場に書けない）。新置き場は sandbox の
-# 中から置き換えられるため、親ディレクトリ（既定は共有 git dir の pelway/）は巡回の open_ps_dir と同じく作って、
+# ときは、中身をそのまま引き継ぐ（旧ファイルは残るので、新置き場に何も無い起動のたびに写し直す）。新置き場は
+# 見張りと同じユーザーのほかのプロセスからも置き換えられるため、親ディレクトリ（既定は共有 git dir の pelway/）は巡回の open_ps_dir と同じく作って、
 # 信頼できる基点（その 1 つ上。既定は git が解決した共有 git dir）から symlink をたどらずに開いて確かめ、
 # 移行先はそのファイル記述子を基準に O_EXCL|O_NOFOLLOW・0600 で作る。旧置き場は種類を確かめ、通常ファイルだけを
 # 巡回の read_ps と同じ検査（symlink をたどらず・FIFO で待たず・4 MiB 以下）で読む（ソケットなど開くと失敗する
@@ -336,7 +338,7 @@ def safe_to(v):  # watch.log の 1 行に収めるため、宛先はスレッド
     s = str(v or "")
     return s if re.fullmatch(r"[A-Za-z0-9:_.%-]{1,256}", s) else "invalid"
 PS_MAX = 4194304  # patrol-state.json の読み取りの上限（4 MiB）。書き込みの上限は共通の書き込み手順が同じ値で持つ
-# 補助記録は sandbox の中からも書ける共有 git dir の中にある。末尾の名前だけを O_NOFOLLOW で開いても、
+# 補助記録は見張りと同じユーザーのほかのプロセスからも書ける共有 git dir の中にある。末尾の名前だけを O_NOFOLLOW で開いても、
 # 親ディレクトリ（pelway/）が symlink に差し替えられると保存先の外を読み書きするため、ボード Status 更新キューと
 # 同じく、親ディレクトリを信頼できる基点（その 1 つ上。既定は git が解決した共有 git dir）から symlink を
 # たどらずに開いて、自分の所有のディレクトリであることを確かめ、記録の読み取りはそのファイル記述子を基準に行う。
@@ -850,7 +852,7 @@ save_state()
 # 正として直す。waiting_on が同じ対象だけ待ち始めた時刻を引き継ぐ。
 ps_path = sys.argv[2]
 issue_limit = int(sys.argv[3]); pr_limit = int(sys.argv[4])
-# 記録は sandbox の中からも置き換えられるため read_ps で読み（Issue #699）、読めないもの（JSON でない・
+# 記録は見張りと同じユーザーのほかのプロセスからも置き換えられるため read_ps で読み（Issue #699）、読めないもの（JSON でない・
 # 辞書でない・通常ファイルでない・4 MiB を超える）は無いものとして扱って、下の書き戻しで新しい記録に置き換える
 # （親ディレクトリを確かめられない回は、無いものとして扱い、書き戻さない）。
 try: ps = json.loads(read_ps())
@@ -1060,7 +1062,7 @@ if own_login() is not None and issues is not None and prs_ok and len(issues) < i
         k = m.group(1)
         if k not in impl_thread or (t.get("updatedAt") or "") > (impl_thread[k].get("updatedAt") or ""):
             impl_thread[k] = t
-    # 受信箱は sandbox の中からも書ける場所にあるので、巡回が確かめた親ディレクトリ（pelway/）の
+    # 受信箱は見張りと同じユーザーのほかのプロセスからも書ける場所にあるので、巡回が確かめた親ディレクトリ（pelway/）の
     # ファイル記述子を基点に、symlink をたどらず・FIFO で止まらずに開き、通常ファイル・自分の所有の
     # ときだけ読む。読むのは末尾の INBOX_TAIL バイト以内で、read 1 回で読む（ファイルが伸びても量は増えない）。
     # 途中から読み始めたときは、最初の LF までの断片を捨てる。

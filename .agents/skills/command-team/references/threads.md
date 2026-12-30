@@ -37,7 +37,7 @@ skill `command-team` の「決まり」「スレッド名」「人間あての�
 
 ## 見張りと巡回の状態の置き場所
 
-- 見張りの状態は `scripts/conductor-watch.sh` が `~/.local/state/pelway/` に置く。セッションの一時フォルダに置かない。巡回状態の補助記録 `patrol-state.json` と、指揮役が持つ項目の記録 `patrol-items.json`（`items`。作業状態の印・`implement_thread` の組・`rollback` の割り当て ID）は、sandbox 内の指揮役からも読み書きできるよう、リポジトリの共有 git dir（`git rev-parse --git-common-dir`）内の `pelway/` に置く（git の管理対象外。Issue #477）。`patrol-items.json` は巡回スクリプトが一度も書き換えない―再開判定の根拠を巡回の書き戻しで巻き戻さないため。
+- 見張りの状態は `scripts/conductor-watch.sh` が `~/.local/state/pelway/` に置く。セッションの一時フォルダに置かない。巡回状態の補助記録 `patrol-state.json` と、指揮役が持つ項目の記録 `patrol-items.json`（`items`。作業状態の印・`implement_thread` の組・`rollback` の割り当て ID）は、見張りと指揮役が別の worktree で動いても同じファイルを読み書きできるよう、リポジトリの共有 git dir（`git rev-parse --git-common-dir`）内の `pelway/` に置く（git の管理対象外。Issue #477）。`patrol-items.json` は巡回スクリプトが一度も書き換えない―再開判定の根拠を巡回の書き戻しで巻き戻さないため。
 
 ## タイトルの形
 

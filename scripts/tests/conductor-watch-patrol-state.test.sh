@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/conductor-watch.sh の patrol-state.json の読み書き（Issue #699）のテスト。
-# 補助記録は sandbox の中からも書ける共有 git dir にあるため、巡回は symlink をたどらず、
+# 補助記録は見張りと同じユーザーのほかのプロセスからも書ける共有 git dir にあるため、巡回は symlink をたどらず、
 # FIFO で止まらず、通常ファイルで 4 MiB 以下のときだけ読み（#680 の read_ps）、書き戻しは
 # 同じディレクトリの一時ファイルからの置き換えで行う（symlink の先や FIFO に書かない）。辞書でない記録は空として扱う。
 # 旧置き場（$XDG_STATE_HOME/pelway/patrol-state.json）からの移行も同じ検査で読み（通常ファイル以外は

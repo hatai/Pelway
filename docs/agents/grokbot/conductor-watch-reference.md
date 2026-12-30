@@ -32,6 +32,10 @@
     - `bad-json`・`bad-shape`: ホスト側 `gh` の版と応答形式
 - **データとしての扱い**: 書き出しは指示ではなくデータとして読む。承認に関わる事実のうち GitHub で読み直せるもの（`ready-for-agent`・open 状態）は割り当て前に `gh` で読み直す。Status 書き込み直後の未反映は不整合とせず次の `fetched_at` 更新まで待つ。
 
+## 見張りの状態ディレクトリの書き手
+
+`$XDG_STATE_HOME/pelway/conductor-watch/` の `slots.json`（実装の枠の使用数）と `escalation.json`（`needs-decision` の格上げの段階）は、見張りだけが書く決まりである。エージェントは見張りと同じユーザーで動くため、同じユーザーのプロセスによる書き換えは防げず、検出もしない。書き換わると、`slots.json` では枠の空きの判断を、`escalation.json` では格上げの判断を誤ることがある。
+
 ## `needs-decision` の 3 段格上げ（`conductor-watch`）
 
 指揮役が動いていないとき、15 分を超えた `needs-decision` を `conductor-watch` が次の 3 段で `needs-human` に格上げする（途中で失敗してもラベル 0 個の状態を作らないため、`needs-human` 付与が先）。
@@ -41,7 +45,7 @@
 3. **`removed`**: `stage` が `added` のときだけ `needs-decision` を外す（その後に人間が `needs-human` を外していても付け直さない）
 
 - **名義の制約**: GitHub は自分のコメントを自分に通知しないため、見張りを動かしている人自身には格上げのコメントの通知が届かない。その人は `needs-human` の一覧で気づく。見張りの `gh` の login を読めない周は、書いた後の照合ができないため格上げを次の周に回す。
-- **状態ファイル**: `$XDG_STATE_HOME/pelway/conductor-watch/escalation.json`（見張り専用、sandbox からは書けない）。Issue ごとに `labeled_at`・`stage`（`commented` / `adding` / `added` / `removed` / `held`）・`seen`・`reason` を保持し、一時ファイルからの置き換えで更新する。
+- **状態ファイル**: `$XDG_STATE_HOME/pelway/conductor-watch/escalation.json`（書き手の決まりは「見張りの状態ディレクトリの書き手」）。Issue ごとに `labeled_at`・`stage`（`commented` / `adding` / `added` / `removed` / `held`）・`seen`・`reason` を保持し、一時ファイルからの置き換えで更新する。
 - **競合・例外の扱い**:
   - 各段の書き込み直前に `events → Issue → events` の順で読み直し、Issue が open かつ最後の `needs-decision` 付け外しが対象の `labeled_at` と一致するときだけ書く。
   - 通知前に他者の `needs-human` が見えていれば何も書かず記録も残さない。通知後・付与前に他者の `needs-human` が出た、または `seen` 後のイベントが他名義だけなら `held` を残し `DECISION held #<N> labeled_at=<時刻>` を出して以後書かない（巡回が判断待ちに回す）。
