@@ -253,6 +253,69 @@ if [[ -n "$(find "$CALLER_STATE" -mindepth 1 -print -quit)" ]]; then
 fi
 [[ -n "$(find "$MISE_STATE" -mindepth 1 -print -quit)" ]] || fail "mise_state_written: fixture 専用の MISE_STATE_DIR に mise の記録が無い"
 
+# 6. Windows 相当では lane のコマンドを直接起動し、失敗した lane の stdout/stderr を残す。
+# noteDocClaims は lane ではなく bash を呼ぶので、bash ラッパーは引数の '-c' で見分ける。
+FAKEBIN="$ROOT/fakebin"
+mkdir -p "$FAKEBIN"
+cat >"$FAKEBIN/bash" <<'EOF'
+#!/usr/bin/env python3
+import os
+import sys
+with open(os.environ["FAKE_BASH_LOG"], "a", encoding="utf-8") as f:
+    f.write(repr(sys.argv[1:]) + "\n")
+os._exit(99)
+EOF
+cat >"$FAKEBIN/mise" <<'EOF'
+#!/usr/bin/env python3
+import os
+import sys
+with open(os.environ["FAKE_MISE_LOG"], "a", encoding="utf-8") as f:
+    f.write(repr(sys.argv[1:]) + "\n")
+if sys.argv[1:] == ["run", "typos-check"] and os.environ.get("FAKE_MISE_FAIL_TYPOS") == "1":
+    sys.stdout.write("out\n")
+    sys.stderr.write("err\n")
+    sys.exit(3)
+sys.exit(0)
+EOF
+chmod +x "$FAKEBIN/bash" "$FAKEBIN/mise"
+WIN32_PRELOAD="$ROOT/win32-preload.ts"
+printf 'Object.defineProperty(process, "platform", { value: "win32" });\n' >"$WIN32_PRELOAD"
+run_fake_planner() {
+  local mode="$1" fail_typos="$2" out="$3"
+  : >"$ROOT/fake-bash.log"
+  : >"$ROOT/fake-mise.log"
+  if [[ "$mode" == win32 ]]; then
+    env FAKE_BASH_LOG="$ROOT/fake-bash.log" FAKE_MISE_LOG="$ROOT/fake-mise.log" FAKE_MISE_FAIL_TYPOS="$fail_typos" \
+      PATH="$FAKEBIN:$PATH" "$BUN_BIN" --preload "$WIN32_PRELOAD" "$PLANNER" --root "$TGT" --run --file typos.toml >"$out" 2>&1
+  else
+    env FAKE_BASH_LOG="$ROOT/fake-bash.log" FAKE_MISE_LOG="$ROOT/fake-mise.log" FAKE_MISE_FAIL_TYPOS="$fail_typos" \
+      PATH="$FAKEBIN:$PATH" "$BUN_BIN" "$PLANNER" --root "$TGT" --run --file typos.toml >"$out" 2>&1
+  fi
+}
+
+run_fake_planner unix 0 "$ROOT/unix-spawn.out"; rc=$?
+[[ "$rc" == 1 ]] && grep -qF "'-c'" "$ROOT/fake-bash.log" ||
+  fail "unix_targeted_uses_bash_wrapper: rc=$rc bash=$(cat "$ROOT/fake-bash.log") out=$(cat "$ROOT/unix-spawn.out")"
+
+run_fake_planner win32 0 "$ROOT/win32-spawn.out"; rc=$?
+if [[ "$rc" != 0 ]] || grep -qF "'-c'" "$ROOT/fake-bash.log"; then
+  fail "windows_targeted_direct_spawn: rc=$rc bash=$(cat "$ROOT/fake-bash.log") mise=$(cat "$ROOT/fake-mise.log") out=$(cat "$ROOT/win32-spawn.out")"
+fi
+grep -qF "['run', 'hk-check']" "$ROOT/fake-mise.log" && grep -qF "['run', 'typos-check']" "$ROOT/fake-mise.log" ||
+  fail "windows_targeted_direct_spawn_args: mise=$(cat "$ROOT/fake-mise.log")"
+
+run_fake_planner win32 1 "$ROOT/win32-output.out"; rc=$?
+[[ "$rc" == 1 ]] || fail "windows_targeted_output_rc: rc=$rc out=$(cat "$ROOT/win32-output.out")"
+grep -qF '=== [verify] typos-check ===' "$ROOT/win32-output.out" ||
+  fail "windows_targeted_output_lane: $(cat "$ROOT/win32-output.out")"
+lane_section="$(awk 'index($0, "=== [verify] typos-check ===") == 1 { in_lane=1; next } in_lane && index($0, "=== [verify] ") == 1 { exit } index($0, "FAIL: typos-check (exit 3)") == 1 { exit } in_lane' "$ROOT/win32-output.out")"
+grep -qxF 'out' <<<"$lane_section" ||
+  fail "windows_targeted_output_stdout: section=$lane_section output=$(cat "$ROOT/win32-output.out")"
+grep -qxF 'err' <<<"$lane_section" ||
+  fail "windows_targeted_output_stderr: section=$lane_section output=$(cat "$ROOT/win32-output.out")"
+grep -qF 'FAIL: typos-check (exit 3)' "$ROOT/win32-output.out" ||
+  fail "windows_targeted_output_fail: $(cat "$ROOT/win32-output.out")"
+
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
   exit 1
