@@ -4,6 +4,8 @@
 set -uo pipefail
 
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/actions-lock-check.ts"
+BUN_BIN="$(mise which bun 2>/dev/null || command -v bun || true)"
+[[ -x "$BUN_BIN" ]] || { echo "FAIL bun binary not found" >&2; exit 1; }
 failures=()
 
 work="$(mktemp -d)"
@@ -67,7 +69,7 @@ reply_out=""
 run_check() {
   local name="$1" want_rc="$2" rc
   reply_out="$(cd "$fixture" && HOME="$work/home" XDG_CONFIG_HOME="$work/xdg-config" \
-    XDG_CACHE_HOME="$work/xdg-cache" PATH="$PATH" bun "$SCRIPT" 2>&1)"
+    XDG_CACHE_HOME="$work/xdg-cache" PATH="$PATH" "$BUN_BIN" "$SCRIPT" 2>&1)"
   rc=$?
   if [[ "$rc" != "$want_rc" ]]; then
     failures+=("$name: exit $rc, want $want_rc: $reply_out")
@@ -221,6 +223,23 @@ jobs:
     uses: octo/reusable/.github/workflows/r.yml@$commit_sha
 EOF_WF
 run_check direct-pins 0
+
+# arbitre が mise に無く PATH にも無いとき、未捕捉例外ではなく 1 行の診断で止まる。
+reset_fixture
+missing_bin="$work/missing-bin"
+mkdir -p "$missing_bin"
+ln -s "$BUN_BIN" "$missing_bin/bun"
+printf '#!/bin/sh\nexit 1\n' >"$missing_bin/mise"
+chmod +x "$missing_bin/mise"
+missing_out="$(cd "$fixture" && HOME="$work/home" XDG_CONFIG_HOME="$work/xdg-config" \
+  XDG_CACHE_HOME="$work/xdg-cache" PATH="$missing_bin" "$BUN_BIN" "$SCRIPT" 2>&1)"
+rc=$?
+[[ "$rc" != 0 ]] || failures+=("missing-tool: exit $rc, want non-zero: $missing_out")
+[[ "$(wc -l <<<"$missing_out")" -eq 1 ]] || failures+=("missing-tool: output is not one line: $missing_out")
+[[ "$missing_out" == *arbitre* && "$missing_out" == *"mise install --locked"* ]] ||
+  failures+=("missing-tool: missing tool name or next action: $missing_out")
+[[ "$missing_out" != *"Executable not found"* ]] ||
+  failures+=("missing-tool: uncaught Bun exception remained: $missing_out")
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}"
