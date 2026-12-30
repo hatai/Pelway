@@ -1,9 +1,10 @@
 // 返信のスレッドを、偽の Pelway サーバーにつないで試す。
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { clearElectronBridge, installElectronBridge } from "@octanejs/electron";
+import { clearElectronBridge } from "@octanejs/electron";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@octanejs/testing-library";
 import { createFakePelwayServer, type FakePelwayServer } from "../../../../test/fake-pelway-server";
 import { App } from "./App";
+import { installMockBridge } from "./preview/mock-bridge";
 import { POLL_INTERVAL_MS } from "./useLiveSession";
 
 let server: FakePelwayServer;
@@ -13,10 +14,7 @@ const realSetTimeout = globalThis.setTimeout;
 beforeEach(() => {
   server = createFakePelwayServer();
   polls = [];
-  installElectronBridge({
-    invoke: () => Promise.resolve({ serverUrl: "http://127.0.0.1:8787" }),
-    on: () => () => undefined,
-  } as unknown as Parameters<typeof installElectronBridge>[0]);
+  installMockBridge();
   globalThis.setTimeout = ((run: () => void, delay?: number) => {
     if (delay !== POLL_INTERVAL_MS) return realSetTimeout(run, delay);
     polls.push(run);

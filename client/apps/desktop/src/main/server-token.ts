@@ -126,16 +126,18 @@ function isSaveRequest(value: unknown): value is SaveServerTokenRequest {
   );
 }
 
+type TokenRedactor = { register(secret: string): void };
+
 /**
- * トークンの保存・読み出し・消去のハンドラを登録する。
+ * トークンの保存・読み出し・消去のハンドラに共通する決まり。
  * どのハンドラも引数を読む前に送り元を確かめ、信頼しない送り元は throw で拒む。それ以外の失敗は
  * 種類・キー・参照番号に変え、Electron が元のエラーの文（パスや OS の文）を画面へ送らないようにする。
  */
-export function registerServerTokenIpc(
+export function registerServerTokenSaveIpc(
   ipcMain: IpcMainLike,
   trustedOrigin: string,
   store: ServerTokenStore,
-  redactor: { register(secret: string): void },
+  redactor: TokenRedactor,
 ): void {
   ipcMain.handle(SERVER_TOKEN_SAVE_CHANNEL, async (event, value): Promise<ServerTokenSaveReply> => {
     if (!isTrustedSender(event as IpcEventLike, trustedOrigin)) throw new Error("untrusted IPC sender");
@@ -148,6 +150,14 @@ export function registerServerTokenIpc(
       return { error: toUserError(error) };
     }
   });
+}
+
+export function registerServerTokenLoadIpc(
+  ipcMain: IpcMainLike,
+  trustedOrigin: string,
+  store: ServerTokenStore,
+  redactor: TokenRedactor,
+): void {
   ipcMain.handle(SERVER_TOKEN_LOAD_CHANNEL, async (event): Promise<ServerTokenLoadReply> => {
     if (!isTrustedSender(event as IpcEventLike, trustedOrigin)) throw new Error("untrusted IPC sender");
     try {
@@ -158,6 +168,13 @@ export function registerServerTokenIpc(
       return { error: toUserError(error) };
     }
   });
+}
+
+export function registerServerTokenClearIpc(
+  ipcMain: IpcMainLike,
+  trustedOrigin: string,
+  store: ServerTokenStore,
+): void {
   ipcMain.handle(SERVER_TOKEN_CLEAR_CHANNEL, async (event): Promise<ServerTokenClearReply> => {
     if (!isTrustedSender(event as IpcEventLike, trustedOrigin)) throw new Error("untrusted IPC sender");
     try {

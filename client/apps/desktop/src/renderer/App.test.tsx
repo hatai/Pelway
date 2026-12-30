@@ -1,10 +1,16 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { clearElectronBridge, installElectronBridge } from "@octanejs/electron";
+import { clearElectronBridge } from "@octanejs/electron";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@octanejs/testing-library";
-import { PREVIOUS_EXIT_CHANNEL, SERVER_CONFIG_CHANNEL } from "@pelway/contracts";
+import {
+  PREVIOUS_EXIT_CHANNEL,
+  SERVER_CONFIG_CHANNEL,
+  type ServerConfigReply,
+  type UserError,
+} from "@pelway/contracts";
 import { message, type Locale } from "@pelway/i18n";
 import { createFakePelwayServer, type FakePelwayServer } from "../../../../test/fake-pelway-server";
 import { App } from "./App";
+import { installMockBridge } from "./preview/mock-bridge";
 import { POLL_INTERVAL_MS } from "./useLiveSession";
 
 const SERVER_URL = "http://127.0.0.1:8787";
@@ -14,7 +20,7 @@ const FAILED = message("ja", "channel.post-failed");
 const RECONNECTED = message("ja", "connection.restored");
 
 let server: FakePelwayServer;
-let invoked: string[];
+let calls: unknown[][];
 let isPreviousExitUnclean: boolean;
 /** 予約された次の取り直し。実時間を待たずに、試験が進める。 */
 let polls: (() => void)[];
@@ -22,7 +28,6 @@ const realSetTimeout = globalThis.setTimeout;
 
 beforeEach(() => {
   server = createFakePelwayServer();
-  invoked = [];
   isPreviousExitUnclean = false;
   polls = [];
   useServerConfig(() => Promise.resolve({ serverUrl: SERVER_URL }));
@@ -39,15 +44,11 @@ afterEach(() => {
   globalThis.setTimeout = realSetTimeout;
 });
 
-function useServerConfig(respond: () => Promise<unknown>) {
-  installElectronBridge({
-    invoke: <T,>(channel: string) => {
-      invoked.push(channel);
-      if (channel === PREVIOUS_EXIT_CHANNEL) return Promise.resolve({ isUnclean: isPreviousExitUnclean }) as Promise<T>;
-      return respond() as Promise<T>;
-    },
-    on: () => () => undefined,
-  } as unknown as Parameters<typeof installElectronBridge>[0]);
+function useServerConfig(respond: () => Promise<ServerConfigReply>) {
+  ({ calls } = installMockBridge({
+    [SERVER_CONFIG_CHANNEL]: respond,
+    [PREVIOUS_EXIT_CHANNEL]: async () => ({ isUnclean: isPreviousExitUnclean }),
+  }));
 }
 
 async function open(locale: Locale = "ja") {
@@ -66,7 +67,7 @@ const saved = (body: string) => server.messages.filter((m) => m.body === body);
 
 test.each(["ja", "en"] as const)("起動時に main から受け取った接続先へ取りに行き、会話を出す（%s）", async (locale) => {
   await open(locale);
-  expect(invoked).toEqual([SERVER_CONFIG_CHANNEL, PREVIOUS_EXIT_CHANNEL]);
+  expect(calls).toEqual([[SERVER_CONFIG_CHANNEL], [PREVIOUS_EXIT_CHANNEL]]);
   expect(screen.queryByText(message(locale, "previous-exit-unclean"))).toBeNull();
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("案件B");
   expect(screen.getByRole("main").getAttribute("lang")).toBe(locale);
@@ -250,7 +251,7 @@ test("main から接続先を受け取れなければ、何も取りに行かず
 });
 
 test.each(["ja", "en"] as const)("main が種類とキーで送ったエラーを、画面の言語で訳して出す（%s）", async (locale) => {
-  const error = { kind: "config", messageKey: "error.config", reference: "PW-CONFIG-ERR_SERVER_URL" };
+  const error: UserError = { kind: "config", messageKey: "error.config", reference: "PW-CONFIG-ERR_SERVER_URL" };
   useServerConfig(() => Promise.resolve({ error }));
   render(App, { props: { locale, fetch: server.fetch } });
   const shown = await screen.findByText(new RegExp(error.reference));

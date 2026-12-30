@@ -104,6 +104,55 @@ have_systemd() {
   command -v systemctl >/dev/null 2>&1 && systemctl --user list-units >/dev/null 2>&1
 }
 
+# unit の PATH を決める drop-in（path.conf）に、mise の shims を必ず入れる（Issue #892）。drop-in の PATH は
+# import-environment より優先されるため、shims の無い PATH が残っていると、起動し直しても直らない。
+# 既存の PATH には末尾に足し（ほかのコマンドの引き先を変えない）、ほかの行は残す。PATH が書かれていなければ、
+# 呼び出し元の PATH に shims と標準の場所を足して書く（標準外の場所の gh・t3 を見失わない）。
+# 書き換えたら 0、変える必要が無ければ 1、書けなければ 2 を返す（元のファイルは残る）。
+ensure_path_dropin() {
+  local file="$1" sub="/.local/share/mise/shims" line new="" found=0 changed=0 dir value tmp re
+  # 値の囲みは "PATH=…"・PATH="…"・'PATH=…'・PATH='…'・囲み無しのどれか。4 つ目の括弧が PATH の値
+  local head='^(Environment=(.*[[:space:]])?' sq="'"
+  local forms=("$head(\"PATH=|PATH=\"))([^\"]*)(\".*)\$" "$head(${sq}PATH=|PATH=$sq))([^$sq]*)($sq.*)\$"
+    "$head(PATH=))([^[:space:]\"$sq]*)([[:space:]].*)?\$")
+  if [[ -f "$file" ]]; then
+    file="$(readlink -f "$file")"
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      for re in "${forms[@]}"; do
+        [[ "$line" =~ $re ]] || continue
+        found=1 value="${BASH_REMATCH[4]}"
+        case ":$value:" in
+          *":%h$sub:"* | *":$HOME$sub:"*) ;;
+          *) line="${BASH_REMATCH[1]}${value:+$value:}%h$sub${BASH_REMATCH[5]}"; changed=1 ;;
+        esac
+        break
+      done
+      new+="$line"$'\n'
+    done < "$file"
+  fi
+  if ((!found)); then
+    changed=1 value=""
+    while IFS= read -r -d: dir; do
+      # 絶対パスでない要素と、unit ファイルでエスケープの要る文字を含む要素は入れない
+      [[ "$dir" == /* && "$dir" != *[\"\\]* ]] || continue
+      dir="${dir//%/%%}"
+      [[ ":$value:" == *":$dir:"* ]] || value+="${value:+:}$dir"
+    done <<<"$PATH:$HOME$sub:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:/usr/bin:/bin:"
+    value=":$value:"; value="${value//":$HOME$sub:"/":%h$sub:"}"; value="${value#:}"
+    new+="[Service]"$'\n'"Environment=\"PATH=${value%:}\""$'\n'
+  fi
+  ((changed)) || return 1
+  # 途中で失敗しても元の設定を失わないよう、一時ファイルに書いてから置き換える
+  if mkdir -p "${file%/*}" && tmp="$(mktemp "$file.XXXXXX")"; then
+    # 権限は元のファイルに合わせる（人が絞った権限を広げない）。新しいファイルは mktemp の 0600 のまま
+    if { [[ ! -f "$file" ]] || chmod --reference="$file" "$tmp"; } \
+      && printf '%s' "$new" > "$tmp" && mv -f "$tmp" "$file"; then return 0; fi
+    rm -f "$tmp"
+  fi
+  echo "conductor-watch-ensure: $file を書けませんでした。見張りの PATH に mise の shims が入っていません" >&2
+  return 2
+}
+
 # 確認から起動までを排他にし、同時実行による二重起動を防ぐ。
 if command -v flock >/dev/null 2>&1; then
   exec 9>"$STATE/ensure.lock"
@@ -113,6 +162,7 @@ fi
 # systemd が使える環境では unit を常に最新化する。呼ばれるたびに書き直すことで、
 # checkout の移動や定義の変更に古い unit が残ったままにならない。
 mode=direct
+path_rc=1
 if have_systemd; then
   mode=systemd
   udir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
@@ -131,6 +181,10 @@ StandardError=append:$STATE/watch.log
 [Install]
 WantedBy=default.target
 EOF
+  ensure_path_dropin "$udir/$UNIT.d/path.conf"; path_rc=$?
+  if ((path_rc == 0)); then
+    echo "unit $UNIT の PATH に mise の shims を入れました（$udir/$UNIT.d/path.conf）"
+  fi
   systemctl --user daemon-reload
 fi
 
@@ -144,12 +198,12 @@ if [[ "$mode" == systemd ]]; then
     kill_pids "$foreign"
     echo "unit 外の見張り（pid: $(echo "$foreign" | tr '\n' ' ')）を unit $UNIT に置き換えます"
   fi
-  if systemctl --user is-active --quiet "$UNIT" && [[ "$unit_pid" != "0" ]]; then
+  # 動いている見張りは古い PATH のままなので、drop-in を直した回だけは起動し直す。
+  if ((path_rc != 0)) && systemctl --user is-active --quiet "$UNIT" && [[ "$unit_pid" != "0" ]]; then
     echo "conductor-watch.sh はすでに unit $UNIT で動いています（pid: $unit_pid）"
-    exit 0
+    exit $((path_rc == 2))
   fi
-  # 見張りが t3・gh を PATH から見つけられるよう、現在の環境変数を
-  # ユーザーマネージャに取り込む（unit ファイルには環境を書き込まない）。
+  # 現在の環境変数をユーザーマネージャに取り込む（見張りの PATH は上の drop-in が決める）。
   vars=(PATH)
   [[ -n "${XDG_STATE_HOME:-}" ]] && vars+=(XDG_STATE_HOME)
   for v in PELWAY_WATCH_DEVELOPER PELWAY_WATCH_DISK_LOW_GB; do
@@ -160,7 +214,7 @@ if [[ "$mode" == systemd ]]; then
     fi
   done
   systemctl --user import-environment "${vars[@]}" 2>/dev/null || true
-  systemctl --user start "$UNIT"
+  systemctl --user restart "$UNIT"  # 止まっていれば start と同じ
 else
   # セッションを切り離していない見張り（nohup & など、起動元に道連れにされる形）は
   # 切り離した形に置き換える。正しく切り離された見張り（セッションリーダー）は採用する。
@@ -198,3 +252,4 @@ else
   echo "conductor-watch-ensure: conductor-watch.sh の起動を確かめられませんでした（mode: $mode、対象: $WATCH）" >&2
   exit 1
 fi
+exit $((path_rc == 2))

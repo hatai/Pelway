@@ -27,7 +27,8 @@ T3 が出す OpenTelemetry（OTel）の記録を、スレッドが変わった�
 - webhook の送信失敗時の扱い:
   - **恒久失敗（HTTP 400・404・413）**: 送り直さずに送信待ち列から外し、`mode=send-dropped http=<コード>` をログに出す（期限が残っていれば同じ周回で次を送る）。外した通知も指揮役の受信箱には書く。
   - **再試行可能な失敗（その他の HTTP ステータス・接続失敗・秘密が無い・期限打ち切り）**: 列に残してその周回の送信を止め、次回まで間隔を空ける（`outbox retry_after=<秒>s`）。間隔は 30 秒から失敗ごとに倍増し上限 15 分、成功で 30 秒に戻す。間隔と次回時刻は状態ファイルに永続化する。
-- **1 周の送信期限**: 送信開始から 40 秒。`fnox`（1 件につき URL と鍵の 2 回、各上限 30 秒）・curl（各上限 10 秒、`--connect-timeout 2 --max-time 10`、2 秒おきに最大 2 回再試行）・待機をすべて期限内で行い、残りが 1 ミリ秒未満なら起動しない。期限切れの通知は列に残し `mode=send-failed reason=deadline` を出す。1 周の送信は列の長さによらず 45 秒以内に収まる。
+- **1 周の送信期限**: 送信開始から 40 秒。`fnox`（1 件につき URL と鍵の 2 回、各上限 30 秒）・curl（各上限 10 秒、`--connect-timeout 2 --max-time 10`、2 秒おきに最大 2 回再試行）・待機をすべて期限内で行い、残りが 1 ミリ秒未満なら起動しない。期限切れの通知は列に残し `mode=send-failed reason=deadline` を出す。1 周の知らせの送信は列の長さによらず 45 秒以内に収まる（heartbeat は別の期限で送る）。
+- **heartbeat**: 見張りが動いていることの知らせ。周回の後と、スレッドの詳細や CI の結果を 1 件ずつ読む途中で、予定が来ていれば webhook に送る（`Watcher::heartbeat`。周回が固まったときは heartbeat も止まるように、別のスレッドでは送らない）。遅れて送っても、次の予定は元の予定から数える。一覧を読めなかった周回（`skip cycle`）や、列が送り直しの間隔を空けている周回でも送る。列・受信箱・状態ファイルには残さず、送れなければ送り直さずに `event=heartbeat mode=send-failed reason=<理由>` を 1 行出して次の間隔まで待つ。間隔は環境変数 `PELWAY_AGENT_WATCH_HEARTBEAT_SECS` で変えられる（`off` は送らない。試験用で、常駐では設定しない）。`--dry-run` では送らない。
 - **webhook の秘密**: 既定 `~/.config/pelway-agent-notify/fnox.toml`（環境変数 `PELWAY_NOTIFY_FNOX_CONFIG` の絶対パスで上書き可。空文字・相対パスは既定へ戻さず `mode=not-sent reason=no-secret` として列に残す）。キー名は `PELWAY_NOTIFY_WEBHOOK_URL`・`PELWAY_NOTIFY_WEBHOOK_KEY`。値は通知専用 age 鍵（既定 `~/.config/pelway-agent-notify/age.txt`）で暗号化する。
 
 ## 起動元制約と単一実行
@@ -38,9 +39,9 @@ T3 が出す OpenTelemetry（OTel）の記録を、スレッドが変わった�
 
 ## 指揮役の受信箱（`conductor-inbox.jsonl`）
 
-- 知らせを出すたびに、webhook と同じ JSON を共有 git dir の `pelway/conductor-inbox.jsonl` に 1 行ずつ追記する（形は [notify-payloads.md](notify-payloads.md) の「指揮役の受信箱」）。
+- 知らせ（heartbeat を除く）を出すたびに、webhook と同じ JSON を共有 git dir の `pelway/conductor-inbox.jsonl` に 1 行ずつ追記する（形は [notify-payloads.md](notify-payloads.md) の「指揮役の受信箱」）。
 - 追記失敗時も webhook 送信と見張りは継続し、失敗した知らせは `inbox_pending`（上限 100 件、超過時は古い順に破棄）に残して次回周回で新着より先に書き直す。更新前の状態ファイルに `inbox_pending` が無い場合は初回周回で送信待ち列の写しも書き直す。
-- **安全性チェック**: `pelway/` は sandbox 内からも書けるため、`pelway/` が symlink または非自分所有のディレクトリ、または受信箱が symlink・非通常ファイル（FIFO 等）・非自分所有・ハードリンク 2 本以上・所有者以外の権限ありの場合は書かない（`O_NOFOLLOW`・`O_NONBLOCK` で開いた fd を検査）。
+- **安全性チェック**: `pelway/` は見張りと同じユーザーのほかのプロセスからも書けるため、`pelway/` が symlink または非自分所有のディレクトリ、または受信箱が symlink・非通常ファイル（FIFO 等）・非自分所有・ハードリンク 2 本以上・所有者以外の権限ありの場合は書かない（`O_NOFOLLOW`・`O_NONBLOCK` で開いた fd を検査）。
 - 前回追記が途中で切れて改行の無い断片が残っていたら、追記前に改行で閉じる。
 - 受信箱が 256 MiB を超えていたら書かず・数えず・起こさず、`inbox append failed: inbox is too large` を出す。
 - `patrol-state.json` は種類・所有者・リンク数を同様に確かめ（権限は見ない）、書き込み手順 `scripts/patrol-state-update` と同じ上限を超えるものは読まない（`WAKE skipped reason=patrol-state-too-large`）。
@@ -88,4 +89,4 @@ T3 が出す OpenTelemetry（OTel）の記録を、スレッドが変わった�
 - `t3` 実行ファイルの解決順: `T3_BIN` → 稼働中 T3 サーバーの `/proc/<pid>/exe`（受け入れる条件は `crates/pelway-agent-watch/src/io.rs` の `find_server_t3`）→ PATH の `t3`。
 - `run`・`wake` を通る外部コマンド（`t3`・`gh`・`git`・`hostname`）は `timeout -k 5 30` で包む。webhook 送信の `fnox`・curl は残り期限（`fnox` は 30 秒との短い方）で `timeout -s KILL` にする。
 - 送信失敗時は `WAKE failed <理由>`（`exit=<コード>`・`exit=signal`・`spawn:`・`stdin:`・`wait:`）を 1 行残して送り直さず、`wake_pending` を消す（知らせは受信箱に残る）。
-- sandbox 内から `patrol-state.json` の `inbox_offset` が書き換えられても、送られるのは登録済みスレッドへの固定文（1 件あたり最大 1 回）に限られる。
+- 見張りと同じユーザーのほかのプロセスから `patrol-state.json` の `inbox_offset` が書き換えられても、送られるのは登録済みスレッドへの固定文（1 件あたり最大 1 回）に限られる。

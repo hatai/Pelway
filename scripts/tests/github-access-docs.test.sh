@@ -101,6 +101,10 @@ check basis_pr_decision_command .agents/skills/review-pr/references/basis.md \
   '.user.login == "hatai" and .created_at == .updated_at' \
   '確かめたものとして扱い' \
   '確かめの結果が渡されていなければ'
+# login を足す決定のコメントは、置かれた場所の番号で引く（Issue #1695）。
+check basis_decision_makers_comment_lookup .agents/skills/review-pr/references/basis.md \
+  '置かれた場所（Issue か PR）の番号で引く' \
+  'この節では作成者が `hatai` のものだけを数える'
 check codex_review_fallback .agents/skills/review-pr/SKILL.md \
   '`pull_request_read`' \
   '`read_issue`' \

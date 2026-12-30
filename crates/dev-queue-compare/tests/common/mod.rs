@@ -26,7 +26,9 @@ pub fn business_schema() -> &'static str {
 }
 
 /// テスト専用の scratch database。`new` は `PELWAY_DATABASE_URL` が未設定のとき
-/// `None` を返し、呼び出し側のテストは飛ばす（CI には PostgreSQL が無いため）。
+/// `None` を返し、呼び出し側のテストは飛ばす（PostgreSQL の無い手元や CI のジョブでも
+/// 全テストを実行できるようにするため。CI でこのクレートのテストに設定するのは
+/// nightly.yml の test だけで、verify.yml の coverage はこのクレートを除外する）。
 /// 設定があるのに接続や作成に失敗したときはパニックで落とす（黙って飛ばさない）。
 pub struct TestDb {
     pub pool: Pool<Postgres>,

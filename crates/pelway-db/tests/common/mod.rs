@@ -1,8 +1,9 @@
 //! RLS 結合テストの共通セットアップ。`PELWAY_DATABASE_URL` が指す PostgreSQL に
 //! 一意な名前の scratch database を作り、マイグレーションを当てて、ロール別の
-//! プールを返す。未設定なら `None` を返し、呼び出し側のテストは飛ぶ（CI には
-//! PostgreSQL が無いため）。設定があるのに接続や作成に失敗したときはパニックで
-//! 落とす（黙って飛ばさない）。マイグレーションと `SET ROLE` のどちらも
+//! プールを返す。未設定なら `None` を返し、呼び出し側のテストは飛ぶ（PostgreSQL の
+//! 無い手元や CI のジョブでも全テストを実行できるようにするため。CI では verify.yml の
+//! coverage と nightly.yml の test が設定する）。設定があるのに接続や作成に失敗した
+//! ときはパニックで落とす（黙って飛ばさない）。マイグレーションと `SET ROLE` のどちらも
 //! スーパーユーザー権限を前提とする（docs/dev-environment.md の開発用 PostgreSQL）。
 
 use std::str::FromStr;

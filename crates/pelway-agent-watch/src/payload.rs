@@ -49,6 +49,28 @@ pub fn build_payload(event: &Event, d: &ThreadDetail, host: &str, occurred_at: &
     })
 }
 
+/// 見張りが動いていることだけを知らせる heartbeat の payload。スレッドの出来事ではないので、
+/// 上の payload と同じ 14 個のキーのうちスレッドの値は空にする。
+pub fn build_heartbeat(host: &str, occurred_at: &str) -> Value {
+    json!({
+        "schema": SCHEMA,
+        "event": "heartbeat",
+        // 届いたこと自体には対応が要らない（続けて届かないことが合図になる）
+        "urgency": "digest",
+        "thread_id": "",
+        "provider": "",
+        "model": "",
+        "branch": null,
+        "issue_number": null,
+        "round": 0,
+        "report": null,
+        "stall_reason": null,
+        "link": "",
+        "host": host,
+        "occurred_at": occurred_at,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,5 +186,30 @@ mod tests {
         assert_eq!(v["stall_reason"], "ci-failed-twice");
         let v = build_payload(&Event::Stalled(StallReason::NoActivity), &d, "h", "t");
         assert_eq!(v["stall_reason"], "no-activity");
+    }
+
+    #[test]
+    fn heartbeat_payload_shape() {
+        let v = build_heartbeat("mypc", "2026-11-10T16:00:05Z");
+        assert_eq!(
+            v,
+            json!({
+                "schema": "pelway.agent-watch/v1",
+                "event": "heartbeat",
+                "urgency": "digest",
+                "thread_id": "",
+                "provider": "",
+                "model": "",
+                "branch": null,
+                "issue_number": null,
+                "round": 0,
+                "report": null,
+                "stall_reason": null,
+                "link": "",
+                "host": "mypc",
+                "occurred_at": "2026-11-10T16:00:05Z",
+            })
+        );
+        assert_eq!(v.as_object().unwrap().len(), 14);
     }
 }

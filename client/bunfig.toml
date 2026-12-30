@@ -77,14 +77,14 @@ excludeFiles = ["**/*.test.ts"]
   { selector = ":matches(ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']):not(:has(> Literal[value=/^(\\.\\/(?!.*\\.\\.)|@pelway\\/(contracts|i18n)$)/]))", message = "packages/user-errors が import できるのは @pelway/contracts・@pelway/i18n と、./ で読む src の中だけ（ADR 0014）" },
 ]
 
-# renderer の依存の向き（ADR 0014）。相対パスは、下の階層から ../ で戻れるように、main・preload とストーリー用モジュールの名前の部分を含むものだけを拒む。
+# renderer の依存の向き（ADR 0014）。相対パスは ./ と ../ まで（下の階層から ../ で戻れるように、main・preload とストーリー用モジュールの名前の部分を含むものは拒む）。renderer は client/ の 3 段下なので、ほかの包みへ届く相対パスは必ず ../ を 3 つ以上含む。
 [[lint.overrides]]
 files = ["apps/desktop/src/renderer/**"]
 excludeFiles = ["**/*.test.ts", "**/*.test.tsx"]
 [lint.overrides.rules]
 "no-restricted-syntax" = [
   "error",
-  { selector = ":matches(ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']):not(:has(> Literal[value=/^(\\.\\.?\\/(?!(.*\\/)?(main|preload|story(-fixtures)?|.*\\.stories)(?![\\w-]))|octane(\\/(?!react(\\/|$))|$)|@octanejs\\/electron$|@pelway\\/(contracts|core|i18n|ui|user-errors)$)/]))", message = "renderer が import できるのは octane・@octanejs/electron・@pelway/contracts・@pelway/core・@pelway/i18n・@pelway/ui・@pelway/user-errors と相対パスで、main と preload とストーリー用モジュールは読めない（ADR 0014）" },
+  { selector = ":matches(ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']):not(:has(> Literal[value=/^(\\.{1,2}\\/(?!(.*\\/)?(main|preload|story(-fixtures)?|.*\\.stories)(?![\\w-]))(?!.*\\.\\.)|octane(\\/(?!react(\\/|$))|$)|@octanejs\\/electron$|@pelway\\/(contracts|core|i18n|ui|user-errors)$)/]))", message = "renderer が import できるのは octane・@octanejs/electron・@pelway/contracts・@pelway/core・@pelway/i18n・@pelway/ui・@pelway/user-errors と renderer の中の相対パス（../ は 1 つまで）で、main と preload とストーリー用モジュールとほかの包みの中は読めない（ADR 0014）" },
 ]
 
 # 配布物に React を入れない（ADR 0014）。React は開発用のカタログ（packages/ui のストーリー）だけが使うので、React を読み込むストーリー用モジュールも拒む。
@@ -137,7 +137,7 @@ files = ["apps/desktop/src/renderer/**/*.test.ts", "apps/desktop/src/renderer/**
 [lint.overrides.rules]
 "no-restricted-syntax" = [
   "error",
-  { selector = ":matches(ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']):not(:has(> Literal[value=/^(bun:test$|node:|\\.\\.?\\/(?!(.*\\/)?(main|preload|story(-fixtures)?|.*\\.stories)(?![\\w-]))|octane(\\/|$)|@octanejs\\/(electron|testing-library)$|@pelway\\/(contracts|core|i18n|ui|user-errors)$)/]))", message = "renderer の試験も、main と preload とストーリー用モジュールは import できない（ADR 0014）" },
+  { selector = ":matches(ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']):not(:has(> Literal[value=/^(bun:test$|node:|\\.{1,2}\\/(?!(.*\\/)?(main|preload|story(-fixtures)?|.*\\.stories)(?![\\w-]))(?!.*\\.\\.)|(\\.\\.\\/)+test\\/(?!.*\\.\\.)|octane(\\/|$)|@octanejs\\/(electron|testing-library)$|@pelway\\/(contracts|core|i18n|ui|user-errors)$)/]))", message = "renderer の試験も、main と preload とストーリー用モジュールとほかの包みの中は import できない（client/test と renderer の中の相対パスは読める）（ADR 0014）" },
 ]
 
 [test]

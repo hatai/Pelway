@@ -13,7 +13,9 @@ import {
 } from "@pelway/contracts";
 import {
   createServerTokenStore,
-  registerServerTokenIpc,
+  registerServerTokenClearIpc,
+  registerServerTokenLoadIpc,
+  registerServerTokenSaveIpc,
   SERVER_TOKEN_FILE_NAME,
   type ServerTokenStore,
 } from "./server-token";
@@ -175,12 +177,13 @@ describe("トークンの IPC ハンドラ", () => {
   type Handler = (event: unknown, ...args: unknown[]) => Promise<unknown>;
   function register(store: ServerTokenStore, redactor: { register(secret: string): void } = { register() {} }) {
     const handlers = new Map<string, Handler>();
-    registerServerTokenIpc(
-      { handle: (channel, listener) => void handlers.set(channel, listener as Handler) },
-      "pelway://app",
-      store,
-      redactor,
-    );
+    const ipcMain = {
+      handle: (channel: string, listener: (event: unknown, ...args: unknown[]) => unknown) =>
+        void handlers.set(channel, listener as Handler),
+    };
+    registerServerTokenSaveIpc(ipcMain, "pelway://app", store, redactor);
+    registerServerTokenLoadIpc(ipcMain, "pelway://app", store, redactor);
+    registerServerTokenClearIpc(ipcMain, "pelway://app", store);
     return handlers;
   }
   function fakeStore() {

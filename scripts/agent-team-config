@@ -342,9 +342,8 @@ def warn_required_policy(policy, devs, logins):
                 if req == "codex":
                     warn(f"developers.{login}.use",
                          "codex が使えないと priority.review.high_risk の高リスク"
-                         "（security=yes を含む）の仕事は着手できず、マージにも現在の head への"
-                         " codex の有効な approve が要る（共有ポリシーの制約は agent-team.toml では"
-                         "下げられない）。直し方: codex を use に戻すか、人が担当を割り当て直す")
+                         "（security=yes を含む）の仕事は着手できない"
+                         "（共有ポリシーの制約は agent-team.toml では下げられない）。直し方: codex を use に戻すか、人が担当を割り当て直す")
                 else:
                     warn(f"developers.{login}.use",
                          f"{req} が使えない（共有ポリシーの constraints.required_agents）。"

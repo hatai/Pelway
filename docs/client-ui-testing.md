@@ -4,7 +4,7 @@
 
 ## 1. 検査の入口と範囲
 
-- 入口は `mise run client:verify`。依存で `client:type-ratchet` が先に回り、`client:type-ratchet` は `client:bootstrap`（`bun install --frozen-lockfile`）に依存する。`client:verify` 本体の実行内容は `bun fmt --check`、`node scripts/canary-bun.ts lint`、`bun scripts/i18n-check.ts`、`bun scripts/ui-text-check.ts`、`bun scripts/ui-foundation-check.ts`、`node node_modules/knip/bin/knip.js`、`bun check`、`bun test --reporter=junit --reporter-outfile junit.xml --retry=0`、Storybook のビルド（`mise.toml` の `client:verify`）。`mise run verify` からも同じ検査が回る。
+- 入口は `mise run client:verify`。依存と実行内容の正本は `mise.toml` の `client:verify` で、`mise run verify` からも同じ検査が回る。
 - `bun test` は `client/bunfig.toml` の `[test].preload` で `client/test/` の前処理を先に読む。個別のテストファイルで同じ初期化を繰り返さない。
 - 前処理の `client/test/hermetic.ts` が、試験を開発者の環境変数とホームから切り離す。消す変数の名前の決まりと理由はこのファイルだけに書く。試験に要る環境変数は、開発者の環境に頼らず試験の中で設定する。`env` を省いた Worker にも、切り離した後の環境変数が渡る。ただし前処理は Worker の中では動かないので、Worker の中の `os.homedir()` と、`env` を省いた `Bun.spawn`・`Bun.spawnSync` は、起動時のホームと環境変数を使う。Worker の中では、ホームを `process.env` の `HOME` から読み、子プロセスには `env` を明示する。
 - `client:verify` と `bun test` は Electron の実行ファイルを起動しない。ローカルの Pelway サーバーにも接続しない。起動の確認は `mise run client:dev` を動かす手順、端から端までの E2E は 5 節の `mise run client:e2e` で扱う。
@@ -28,7 +28,7 @@
 - `security.test.ts` の形に倣い、`WebContents`・`Session`・`IpcRenderer` の代わりのオブジェクトには試験で使うメソッドだけを持たせる。網羅的な Electron の模倣を作らない。
 - preload の橋は `createBridge` の単体試験で、宣言したチャンネルだけを通すことと、listener に `IpcRendererEvent` を渡さないことを確かめる（例は `client/apps/desktop/src/preload/bridge.test.ts`）。
 - main の資産解決・送信元検査・遷移の拒否は、実際の窓を作らずに確かめる（例は `client/apps/desktop/src/main/app-protocol.test.ts` と `security.test.ts`）。
-- main と preload のビルド出力は `client/apps/desktop/electron.vite.config.test.ts` が確かめる。main が直接または間接に読む `@pelway/` の包みは bundle に含め、パッケージへの import を出力に残さない（Electron の ESM ローダーはパッケージの公開先の TypeScript を読めないため。`bun test` は bun 自身が解決して読むので、ビルドを出さないと検出できない）。
+- main と preload のビルド出力は `client/apps/desktop/electron.vite.config.test.ts` が確かめる。main が直接または間接に読む `@pelway/` の包みは bundle に含め、パッケージへの import を出力に残さない（Electron の ESM ローダーはパッケージの公開先の TypeScript を読めないため。`bun test` は bun 自身が解決して読むので、ビルドを出さないと検出できない）。`client:verify` は desktop をビルドし、`client/scripts/verify-preload-bundle.ts` が `apps/desktop/out/preload/index.cjs` を偽の Electron で動かして、`require` が `electron` だけであることと、公開する橋が宣言どおりの `invoke`/`on` だけであることを確かめる。
 
 ## 4. CSP の試験
 

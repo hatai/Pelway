@@ -13,6 +13,7 @@
 //! - 状態は起動時に 1 回だけ読み、以降はメモリに持つ。保存に失敗しても同じイベントを繰り返し作らない
 //! - webhook に送れなかった payload は状態の送信待ちの列に残し、古い順に送り直す。直らない失敗
 //!   （HTTP 400・404・413）は列から外し、送り直せる失敗が続く間は間隔を空ける（`outbox::flush`）
+//! - 最初の周回と、その後 30 分ごとに heartbeat を webhook に送る（Issue #512）。受信箱と送信待ちの列には入れない
 //! - `~/.config/pelway-agent-notify/agent-watch-signal`（環境変数 `PELWAY_AGENT_WATCH_SIGNAL` を優先）が
 //!   `shadow` なら、T3 の OTel の記録を受け取り、見つけた変化と比べた結果をログに出す。通知は変えない
 //! - ログは標準エラーに 1 行ずつ。秘密と返答の本文は出さない
@@ -34,7 +35,7 @@ use pelway_agent_watch::inbox::{
     parse_patrol_state,
 };
 use pelway_agent_watch::outbox::{self, Outcome};
-use pelway_agent_watch::payload::{build_payload, event_name};
+use pelway_agent_watch::payload::{build_heartbeat, build_payload, event_name};
 use pelway_agent_watch::signal::{Mode, parse_mode};
 use pelway_agent_watch::watch::{Event, StallReason, State, ThreadDetail, needs_detail, step};
 use serde_json::Value;
@@ -42,8 +43,10 @@ use serde_json::Value;
 const DEFAULT_POLL_SECS: u64 = 30;
 /// 起こしの最短間隔の既定（秒）。`PELWAY_AGENT_WATCH_WAKE_COOLDOWN_SECS` で変えられる（Issue #839）。
 const DEFAULT_WAKE_COOLDOWN_SECS: i64 = 5 * 60;
+/// heartbeat の間隔の既定。`PELWAY_AGENT_WATCH_HEARTBEAT_SECS` で変えられる（`off` なら送らない。Issue #512）。
+const DEFAULT_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30 * 60);
 const CI_INTERVAL: Duration = Duration::from_secs(5 * 60);
-/// 1 周の webhook の送信の期限。期限が残る間は次の知らせを送り始め、秘密を読む fnox・curl・送り直しの待ちは
+/// 1 周の知らせの送信の期限（heartbeat は、同じ長さの別の期限で送る）。期限が残る間は次の知らせを送り始め、秘密を読む fnox・curl・送り直しの待ちは
 /// 期限で止める（`io::send`）ので、1 周の送信は列の長さによらず 45 秒以内に収まる。期限までに送れなかった知らせは列に残る。
 const SEND_DEADLINE: Duration = Duration::from_secs(40);
 const USAGE: &str =
@@ -178,6 +181,26 @@ fn wake_cooldown_secs() -> i64 {
         .unwrap_or(DEFAULT_WAKE_COOLDOWN_SECS)
 }
 
+/// `PELWAY_AGENT_WATCH_HEARTBEAT_SECS` の値から決める heartbeat の間隔。`off` は送らない（`None`）。
+/// 読めない値は既定にする（書き間違いで heartbeat が止まらないように）。秒数を `u32` で読むのは、
+/// 時刻に足せないほど大きい値で見張りごと落ちないため。
+fn heartbeat_interval(value: Option<&str>) -> Option<Duration> {
+    match value {
+        Some("off") => None,
+        Some(s) => Some(s.parse::<u32>().map_or(DEFAULT_HEARTBEAT_INTERVAL, |secs| {
+            Duration::from_secs(secs.into())
+        })),
+        None => Some(DEFAULT_HEARTBEAT_INTERVAL),
+    }
+}
+
+/// 予定が `due` の heartbeat を `now` に送った後の、次の予定。遅れて送っても間隔を元の予定から数えるので、
+/// 遅れが積み重ならない。間隔を丸ごと過ぎていたら（PC の休止など）、たまった分は送らず `now` から数え直す。
+fn next_heartbeat(due: Instant, now: Instant, every: Duration) -> Instant {
+    let next = due + every;
+    if next > now { next } else { now + every }
+}
+
 struct Watcher {
     opts: Options,
     /// 共有の git dir の `pelway/`（受信箱 `conductor-inbox.jsonl` と補助記録 `patrol-state.json` の置き場）。
@@ -186,6 +209,11 @@ struct Watcher {
     state_path: PathBuf,
     state: State,
     last_ci: Option<Instant>,
+    /// heartbeat の間隔。送らないときは `None`。
+    heartbeat_every: Option<Duration>,
+    /// 次に heartbeat を送る予定。まだ送っていなければ `None`。
+    /// 状態ファイルには残さない（起動し直したら最初の周回で送る）。
+    heartbeat_due: Option<Instant>,
     /// OTel の合図との比較。受け取らないときは `None`。
     comparator: Option<Arc<Mutex<Comparator>>>,
 }
@@ -272,6 +300,12 @@ fn main() {
         state_path,
         state,
         last_ci: None,
+        heartbeat_every: heartbeat_interval(
+            std::env::var("PELWAY_AGENT_WATCH_HEARTBEAT_SECS")
+                .ok()
+                .as_deref(),
+        ),
+        heartbeat_due: None,
         pelway_dir,
         comparator: if opts.dry_run { None } else { start_signals() },
         opts,
@@ -280,6 +314,7 @@ fn main() {
     let mut done = 0u64;
     loop {
         w.cycle();
+        w.heartbeat();
         w.log_comparison();
         done += 1;
         if w.opts.cycles.is_some_and(|n| done >= n) {
@@ -312,6 +347,33 @@ impl Watcher {
         }
     }
 
+    /// 予定が来ていれば heartbeat を webhook に送る。周回の後（`skip cycle` でも、送信待ちの列が
+    /// 詰まっていても通る）と、件数の分だけ長くなる外部コマンドの繰り返しの途中で呼び、長い周回でも
+    /// 大きく遅れないようにする。別のスレッドでは送らない（周回が固まったときは heartbeat も止まるように）。
+    /// 送れなくても送り直さず列にも積まない（古い heartbeat が後から届いても意味が無い）。
+    fn heartbeat(&mut self) {
+        let Some(every) = self.heartbeat_every else {
+            return;
+        };
+        let now = Instant::now();
+        let due = self.heartbeat_due.unwrap_or(now);
+        if self.opts.dry_run || now < due {
+            return;
+        }
+        self.heartbeat_due = Some(next_heartbeat(due, now, every));
+        let payload = build_heartbeat(&self.host, &format_utc(now_epoch()));
+        let why = match io::send_no_retry(&payload, &self.opts.project, now + SEND_DEADLINE) {
+            io::SendResult::Sent(code) => {
+                eprintln!("agent-watch: event=heartbeat mode=send http={code}");
+                return;
+            }
+            io::SendResult::Rejected(code) => format!("http={code}"),
+            io::SendResult::Failed(why) => why,
+            io::SendResult::DryRunNoSecret => "no-secret".to_string(),
+        };
+        eprintln!("agent-watch: event=heartbeat mode=send-failed reason={why}");
+    }
+
     /// 1 周: 一覧 → 変わったものだけ詳細 → 判定 → CI 確認 → 送信待ちの列に積む → 送る → 保存。
     fn cycle(&mut self) {
         // 一覧・詳細・起こしで同じ t3 を使う（PATH の t3 がサーバーと食い違っても止まらない）
@@ -324,15 +386,17 @@ impl Watcher {
                 return;
             }
         };
-        let details: Vec<ThreadDetail> = listed
-            .iter()
-            .filter(|l| needs_detail(&self.state, l))
-            .filter_map(|l| {
-                io::t3_show(&t3, &l.id)
-                    .map_err(|e| eprintln!("agent-watch: {e}"))
-                    .ok()
-            })
-            .collect();
+        let mut details: Vec<ThreadDetail> = Vec::new();
+        for l in &listed {
+            if !needs_detail(&self.state, l) {
+                continue;
+            }
+            self.heartbeat();
+            match io::t3_show(&t3, &l.id) {
+                Ok(d) => details.push(d),
+                Err(e) => eprintln!("agent-watch: {e}"),
+            }
+        }
         let was_initialized = self.state.initialized;
         let now = now_epoch();
         let mut events = step(&mut self.state, &details, &listed, now);
@@ -796,6 +860,7 @@ impl Watcher {
         };
         let mut out = Vec::new();
         for pr in prs {
+            self.heartbeat();
             let branch = pr.branch.clone();
             let Ok(runs) =
                 io::gh_runs(&self.opts.project, &branch).map_err(|e| eprintln!("agent-watch: {e}"))
@@ -844,6 +909,8 @@ mod tests {
             state_path: PathBuf::new(),
             state: State::default(),
             last_ci: None,
+            heartbeat_every: None,
+            heartbeat_due: None,
             comparator: None,
         }
     }
@@ -856,6 +923,27 @@ mod tests {
             stable,
             before_write: [1, 2, 3, 4, 5],
         }
+    }
+
+    #[test]
+    fn heartbeat_sent_every_30_minutes_by_default() {
+        let half_hour = Some(Duration::from_secs(1800));
+        assert_eq!(heartbeat_interval(None), half_hour);
+        assert_eq!(heartbeat_interval(Some("30m")), half_hour);
+        assert_eq!(heartbeat_interval(Some(&u64::MAX.to_string())), half_hour);
+        assert_eq!(heartbeat_interval(Some("2")), Some(Duration::from_secs(2)));
+        assert_eq!(heartbeat_interval(Some("off")), None);
+    }
+
+    #[test]
+    fn heartbeat_delay_does_not_shift_the_schedule() {
+        let every = Duration::from_secs(1800);
+        let due = Instant::now();
+        let after = |secs| due + Duration::from_secs(secs);
+        // 5 分遅れて送っても、次は元の予定から 30 分後
+        assert_eq!(next_heartbeat(due, after(300), every), after(1800));
+        // 間隔を丸ごと過ぎていたら、たまった分を続けて送らない
+        assert_eq!(next_heartbeat(due, after(4000), every), after(5800));
     }
 
     #[test]

@@ -356,7 +356,16 @@ fn curl_quote(s: &str) -> String {
 /// 秘密の読み取り・curl・送り直しの待ちは `deadline` までに終える（子は残り時間で止める）。
 /// 期限を過ぎて（残りが `MIN_LIMIT` 未満で）終わった送り直せる失敗は、理由を `deadline` にする。
 pub fn send(payload: &Value, project: &Path, deadline: Instant) -> SendResult {
-    match send_until(payload, project, deadline) {
+    send_with(payload, project, deadline, 2)
+}
+
+/// `send` と同じだが、失敗しても送り直さない（webhook への POST は最大 1 回）。
+pub fn send_no_retry(payload: &Value, project: &Path, deadline: Instant) -> SendResult {
+    send_with(payload, project, deadline, 0)
+}
+
+fn send_with(payload: &Value, project: &Path, deadline: Instant, retries: u32) -> SendResult {
+    match send_until(payload, project, deadline, retries) {
         SendResult::Failed(_) | SendResult::DryRunNoSecret if !has_time(deadline) => {
             SendResult::Failed("deadline".to_string())
         }
@@ -364,7 +373,7 @@ pub fn send(payload: &Value, project: &Path, deadline: Instant) -> SendResult {
     }
 }
 
-fn send_until(payload: &Value, project: &Path, deadline: Instant) -> SendResult {
+fn send_until(payload: &Value, project: &Path, deadline: Instant, retries: u32) -> SendResult {
     // 秘密は 1 件につき 1 回だけ読む（送り直しのたびには読まない）
     let Some((url, key)) =
         fnox_get("PELWAY_NOTIFY_WEBHOOK_URL", project, deadline).and_then(|url| {
@@ -376,10 +385,10 @@ fn send_until(payload: &Value, project: &Path, deadline: Instant) -> SendResult 
     else {
         return SendResult::DryRunNoSecret;
     };
-    // 受け手が一時的に応答しないことがあるので、送り直せる失敗なら 2 秒おいて最大 2 回まで送り直す
+    // 受け手が一時的に応答しないことがあるので、送り直せる失敗なら 2 秒おいて最大 `retries` 回まで送り直す
     // （curl は 1 回 --max-time 10 秒。待ちの後に期限が残らないときは送り直さない）
     let mut result = send_once(payload, &url, &key, deadline, private_body_path);
-    for _ in 0..2 {
+    for _ in 0..retries {
         if !matches!(result, SendResult::Failed(_)) || left(deadline) <= Duration::from_secs(2) {
             break;
         }

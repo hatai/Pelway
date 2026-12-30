@@ -634,7 +634,7 @@ jobs:
       # を付与）。
       actions: write
     # pelway-db の RLS テスト（PELWAY_DATABASE_URL が必要）のための PostgreSQL。
-    # nightly.yml の test ジョブと同じ 16 系（digest 固定）。ロール（pelway_app・
+    # nightly.yml の test ジョブと同じ image（digest 固定）。ロール（pelway_app・
     # pelway_admin・pelway_audit）はマイグレーション（0001_roles.sql・0004_admin_audit.sql）
     # が advisory lock 付きで作るため、ここでの作成ステップは不要（スーパーユーザーの
     # postgres ユーザーで接続し、scratch database ごとにマイグレーションが走る）。

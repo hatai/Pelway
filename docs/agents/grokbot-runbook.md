@@ -83,7 +83,7 @@ Issue・PR のコメントは、書き込み権限のある人と bot の分だ�
 
 - 「hatai 待ち」の完了証跡は対象別: (i) エージェントの PR は主 PR の必須チェック通過と、対象 head が明示された終わりの報告。(ii) hatai 自身の PR は Ready for review で必須チェック通過。(iii) 調査の報告 PR は報告が含まれ必須チェック通過。いずれも、主 PR に `AGENTS.md`「Number of reviewers」が求める数の担当のレビュー結果のコメントがあることを要る（自動レビューは数えない）。証跡は主 PR の現在の head に結び付き、head が変われば失効する
 - 依頼は主 PR に対してだけ行い、定型コメント「[review-request-human] PR #<主 PR の番号>」で記録する。指揮役が人間のレビューを求める場合は指揮役が書く。hatai が求めた場合は、検知した指揮役が元の発言へのリンクを含めて記録し直す（非主 PR への依頼も主 PR への依頼として記録し直す）。取り消しは「[review-request-human] cancel PR #<番号>」。判定は最新の定型コメントだけを見る。依頼が終わるのは、その PR に hatai がレビューを投稿する・マージされる・Issue が閉じる・取り消しが書かれる、のいずれかで、最新の依頼コメントより後に起きたイベントだけが効く。通常の PR コメントやインラインコメントだけでは依頼は終わらない
-- hatai が PR にレビューコメントを投稿したら、紐づく Issue を Changes requested にする。対象は PR レビュー（COMMENTED、CHANGES_REQUESTED）、インラインコメント、通常の PR コメント（Approve は除く）。質問や確認だけのものも含む。ただし、1 行目が `<!-- human-wait` で始まるコメント（「7. エスカレーションと停滞」の「PR の判断待ち記録」）と、エージェントが人の名義で残す記録（1 行目が `<!-- ai-review`・`<!-- implementer-record` など `<!--` の印で始まるもの、`/trunk merge`）は、編集の有無によらず、通常の PR コメントに含めない。これらの記録だけでは、`needs-human` の有無によらず、紐づく Issue を Changes requested にせず、実装スレッドに伝達せず、対応済みにも記録しない。検知は巡回を正とし、pull_request_review の即時通知は補助とする。`needs-human` が付いている間は、伝達と対応済みの記録だけを行い、ステータスは Needs human のままにする（伝達は「5. イベントごとの対応」の `pelway.agent-watch/v1` の「送り先の照合」を通ったときだけ行い、保留したものは対応済みにしない）
+- hatai が PR にレビューコメントを投稿したら、紐づく Issue を Changes requested にする。対象は PR レビュー（COMMENTED、CHANGES_REQUESTED）、インラインコメント、通常の PR コメント（Approve は除く）。質問や確認だけのものも含む。ただし、1 行目が `<!-- human-wait` で始まるコメント（「7. エスカレーションと停滞」の「PR の判断待ち記録」）と、エージェントが人の名義で残す記録（1 行目が `<!-- ai-review`・`<!-- implementer-record` など `<!--` の印で始まるもの、`/trunk merge`、レビューの指摘への対応のコメント）は、編集の有無によらず、通常の PR コメントに含めない。これらの記録だけでは、`needs-human` の有無によらず、紐づく Issue を Changes requested にせず、実装スレッドに伝達せず、対応済みにも記録しない。レビューの指摘への対応のコメントは、指摘をどう直したか、どう分類したかをエージェントが報告するもので、1 行目に印が無くても、エージェントが書いたと本文から分かれば当てはまる（例: 「AI の実装担当」と名乗る）。分からないものは hatai のコメントとして扱う。検知は巡回を正とし、pull_request_review の即時通知は補助とする。`needs-human` が付いている間は、伝達と対応済みの記録だけを行い、ステータスは Needs human のままにする（伝達は「5. イベントごとの対応」の `pelway.agent-watch/v1` の「送り先の照合」を通ったときだけ行い、保留したものは対応済みにしない）
 
 ### ラベルとボードの連動
 
@@ -117,7 +117,8 @@ Issue・PR のコメントは、書き込み権限のある人と bot の分だ�
   2. 本文に書かれた「Blocked by #N」も確かめる。依存関係の情報と食い違ったら、割り当てを止める
   3. 依存関係の情報が取れなかったとき（API の失敗・権限不足・空の結果）は、0 件と同じ扱いにしない。割り当てを止めて `needs-human` を付けて日常の判断者に確認する。読めなかった理由のコード（例: `deps-read`）を巡回記録に残す
   4. 割り当てる直前に、blocker の番号・状態・取得した時刻を Issue のコメントに残す。blocker の一覧の取得には `GET /repos/hatai/Pelway/issues/<N>/dependencies/blocked_by`（`--paginate` を付ける）を使う
-- push と使用上限の確認（割り当ての前段。新規・手当・再開の共通）: blocker の確認のあと、割り当て手順に入る前に、「4. 仕事の始め方」の「スレッドを立てる前の確認」を行う。起動しない結果なら、割り当て手順に入らない
+- 規模と決まりの確認（割り当ての前段。新規の実装だけ）: blocker の確認のあと、割り当て手順に入る前（`agent:working` を付ける前）に、「4. 仕事の始め方」の「実装を始める」の手順 1 の「規模と決まりの確認」を行う。どれかに当たれば割り当て手順に入らず、同じ手順 1 のとおり人間の判断に回す
+- push と使用上限の確認（割り当ての前段。新規・手当・再開の共通）: 上の確認のあと、割り当て手順に入る前に、「4. 仕事の始め方」の「スレッドを立てる前の確認」を行う。起動しない結果なら、割り当て手順に入らない
 - 割り当て手順（順序付き・冪等。新規・手当・再開の共通前段）:
   1. 変更前に、変更前のステータスとラベルの集合を補助記録に書く（巻き戻し中の印。変更が 1 つも行われなかった試行の印は次回巡回で破棄する）
   2. `agent:working` が付いていること（無ければ付ける。担当に割り当てラベルがあればそれも）。ほかの担当の割り当てラベルが残っていれば外す（残すと、見張りが前の担当の枠に数える）
@@ -168,7 +169,7 @@ conductor-watch は、上の「ボード Status 更新キュー」の処理（`g
 - `LABEL deciders unreadable` の行は、見張りが `agent-team.policy.toml` の `[decision_makers].daily` を読めず、`needs-human` の解除の判定を先送りし始めたことを表す。見張りの作業ツリーのファイルを `scripts/agent-team-config validate` で確かめる。読めるようになると `LABEL deciders recovered` が出て、先送りした分を判定する
 - `[decision_makers].daily` の login を足したか外した PR が main に入ったら、見張りが読む一覧も main の版にそろえる。見張りは本体の checkout のファイルを巡回ごとに読むので、そろえるまでは、足した人の指示が `LABEL unbacked` になり、外した人の指示が裏付けに数えられる。
   1. hatai が本体の checkout で `git switch main && git pull --ff-only` を実行する。見張りの再起動は要らない
-  2. 本体の checkout で `git fetch origin main && git diff --exit-code origin/main -- agent-team.policy.toml` が何も出さずに終わることを確かめる
+  2. 本体の checkout で `git fetch -q origin main && git diff --exit-code origin/main -- agent-team.policy.toml` を実行し、終了コード 0 で、`git diff` が差分を出さないことを確かめる（`git fetch` や環境が出す `From …` などの行は、そろっていないことの印ではない。差分があるときは終了コードが 0 以外になり、`git diff` が差分を出す）
   3. 次の巡回の後、`watch.log` に `LABEL deciders unreadable` が出ていないことを確かめる
 - `DECISION overdue #<N> labeled_at=<時刻>` の行は、開いている Issue に `needs-decision` が付いていて（`needs-human` は付いていない）、その Issue の最新の `needs-decision` の `labeled` イベントの時刻（`labeled_at`。Issue ごとの events から取る）から 15 分を過ぎたことを表す。同じ `labeled_at` につき 1 回だけ出し、付け直されたら新しい `labeled_at` から改めて数える（通知済みの記録は一覧から外れても残すので、閉じて再オープンしても同じ `labeled_at` には出し直さない）。Issue ごとの events の取得に失敗した周は出さず、次の周で取り直す。一覧を取った後の `needs-human` の付与かクローズがその events に出ていれば出さず、通知済みにもしない（外れたら知らせる。`needs-human` の付与なら補助記録も `human` の待ちにする）。`DECISION` の行（`overdue`・`escalated`・`escalate-failed`・`held`）は、巡回がその Issue を GitHub で調べるきっかけとして使い、行に書かれた時刻などを判断の根拠にしない（`watch.log` には、エージェントが名前を決められるボード Status 更新キューのファイル名も出るため）。巡回は、見張りの記録ファイルで、見張りが `needs-human` を付けた後に残った `needs-decision` と分かるもの（[conductor-watch-reference.md](grokbot/conductor-watch-reference.md) の「`needs-decision` の 3 段格上げ（`conductor-watch`）」）は、その項のとおり `needs-decision` だけを外す。それ以外は、GitHub で次をすべて確かめる: Issue が開いている、`needs-decision` がまだ付いていて `needs-human` が付いていない、Issue ごとの events の最新の `needs-decision` の `labeled` から 15 分を過ぎている。すべて当たれば `needs-decision` を外して `needs-human` を付け、戻り先を補助記録の `items` の `return_status` に残し、15 分決まらなかったことを Issue にコメントし、部屋で人間に知らせる。`needs-decision` が外れていれば何もしない。ほかの条件のどれかが欠けていても、そのときは格上げしない（付け直されたなら、新しい `labeled` から 15 分を過ぎたときに新しい行が出る）
 - `DECISION escalated #<N> labeled_at=<時刻> reason=<no-registration|thread-missing|thread-archived>` の行は、指揮役が動いていないため conductor-watch 自身が 15 分を過ぎた `needs-decision` を `needs-human` に格上げしたことを表す。Grok Bot（クラウド）が動いているかはホストから観察できないので、15 分たっても `needs-decision` が外れないことを Grok Bot が答えていない印とし、T3 のスレッドとして動く指揮役の有無は登録ファイル `~/.config/pelway-agent-notify/conductor-thread-id`（`pelway-agent-watch --register` で hatai が書く。`docs/dev-environment.md` の「pitchfork について」）で決める。指揮役が動いていないとは、登録ファイルが無い、空、通常のファイルでない（symlink・FIFO など。たどらずに読めないものとして扱う）、登録された ID がその周の `t3 thread list --json` の `threadId` に無い、そのスレッドの `archived` が真、の 5 つのどれかに当たると確かめられたことをいう。登録ファイルがあってほかの理由で読めない周（権限が無い、自分の所有でないなど）と、`t3 thread list` の取得に失敗した周は、判定せず次の周に回す（格上げも外し直しもしない）
@@ -225,7 +226,7 @@ hatai への報告は、変化があった回だけ出す。変化は、判断�
 
 深夜に出た判断待ちは、朝のカードを出すまで「hatai 待ち」に載せず、増えても変化に数えない（「8. まとめ」の「深夜の判断待ち（朝のカード）」）。
 
-その後に、その巡回で処理したこと（指示・settle・マージ）、見つけた止まり、人間が手で立てたスレッドの一覧を書く。`waiting_on=conductor` の対象は件数を明示し、その巡回で処理するか先送りの理由を書く。
+その後に、その巡回で処理したこと（指示・settle・マージ）、見つけた止まり、人間が手で立てたスレッドの一覧を書く。PR やスレッドの状態を報告する前に GitHub の PR と T3 のスレッドの状態を照らし合わせる決まり（「8. まとめ」）は、巡回の報告にも当たる。`waiting_on=conductor` の対象は件数を明示し、その巡回で処理するか先送りの理由を書く。
 
 効果を測るために、次の 4 つを巡回記録に残す（集計は skill `command-team` 手順 4（詳細は `docs/agents/command-team-details.md` の「改善ループ」）の「効果を測る」）:
 
@@ -366,7 +367,12 @@ T3 は、起動元より広い権限のスレッドの起動と、そのスレ�
 
 ボードの Todo に `ready-for-agent` の付いたカードがあり、実装の枠が空いているとき（割り当ての共通前段は「2. ボードと巡回」の「割り当て・停止・再開」）。
 
-1. Issue のラベルと状態を GitHub で読み直す（承認に関わる事実のうち GitHub で読み直せるもの（`ready-for-agent`・open）はスナップショットの値で判断しない。「2. ボードと巡回」の「ボード読み取りスナップショット」）。`ready-for-agent` が付いていなければ割り当てない。Issue が開いていなければ割り当てない。`agent:working` がすでに付いていれば割り当てない（別のスレッドが取っている。手当・再開で自分が割り当てたものは除く）。付いていなければ、上の「スレッドを立てる前の確認」を行い、起動へ進む結果のときだけ `agent:working` を付ける（`ready-for-agent` は外さない）。担当に割り当てラベルがあれば（Devin CLI は `agent:devin`、Claude は `agent:claude`）それも付け、ほかの担当の割り当てラベルが残っていれば外す。実装スレッドは着手時にこの `agent:working` を自分の占有として引き継ぎ、取得コメント（誰が・何時（JST）に取ったか）を書く（skill `implement-issue` の手順 2）
+1. Issue のラベルと状態を GitHub で読み直す（承認に関わる事実のうち GitHub で読み直せるもの（`ready-for-agent`・open）はスナップショットの値で判断しない。「2. ボードと巡回」の「ボード読み取りスナップショット」）。`ready-for-agent` が付いていなければ割り当てない。Issue が開いていなければ割り当てない。`agent:working` がすでに付いていれば割り当てない（別のスレッドが取っている。手当・再開で自分が割り当てたものは除く）。付いていなければ、下の「規模と決まりの確認」と上の「スレッドを立てる前の確認」を順に行い、どちらも割り当てへ進む結果のときだけ `agent:working` を付ける（`ready-for-agent` は外さない）。担当に割り当てラベルがあれば（Devin CLI は `agent:devin`、Claude は `agent:claude`）それも付け、ほかの担当の割り当てラベルが残っていれば外す。実装スレッドは着手時にこの `agent:working` を自分の占有として引き継ぎ、取得コメント（誰が・何時（JST）に取ったか）を書く（skill `implement-issue` の手順 2）
+   - 規模と決まりの確認: 割り当ての直前に Issue 本文の「規模の見積もり」・受け入れ条件・採用する方式を読む。次のどれかに当たれば割り当てない
+     - 見積もりの合計が追加 800 行を超える（幅で書かれていれば上の値で見る）
+     - ファイルごとの内訳が無い
+     - 受け入れ条件か採用する方式が、skill `write-issue` の手順 6 のゲートで確かめる `AGENTS.md` の決まり（少なくとも「LLM judges」）と食い違う
+   - 割り当てなかった Issue には、指揮役が当たった項目と子 Issue への分割案（子ごとの範囲・受け持つ受け入れ条件・見積もり行数）をコメントし、`needs-human` を付けて「7. エスカレーションと停滞」の「エスカレーション」で人間の判断に回す。分けなくても直せるとき（内訳が無いだけ、決まりとの食い違いだけなど）は、分割案の代わりに本文の直し方の案を書く。分ける境目が決まらず案を書けないときは、決まらない点をコメントして `needs-decision` を付ける。どちらかのラベルが付いている間は割り当てず、同じコメントを重ねない
 2. 実装スレッドを立てる
 
 ```
@@ -503,6 +509,12 @@ Assigned: role=implement agent=devin model=<モデル名> effort=high"
 | `bad-title`（`scripts/conductor-watch.sh`） | タイトルを skill `command-team` の「スレッド名」の形式に直す（`t3_thread_update` の rename） | 同じ |
 | `shared-worktree`（`scripts/conductor-watch.sh`。行は `THREAD shared-worktree path=<パス> threads=<threadId>,…`） | 人間が立てたスレッド（`createdBy` が `agent` でないもの）を含むときは、どれも止めずに人間に知らせる。チームのスレッドだけのときは、後から立ったスレッドをすべて止め（`t3_thread_interrupt`。本数によらず、最も早く立った 1 本だけを残す）、人間に知らせる | 同じ |
 | `approval-hidden`（`scripts/conductor-watch.sh`。行は `THREAD approval-hidden <threadId> <題名> count=<N> since=<見張りが気づいた時刻>`） | 許可の問い合わせで止まっているのに、`t3_pending_request` の一覧には出ていない（一覧に出るのは質問だけ）。Codex が実行を止めずに出した質問と、T3 の再起動後に残った質問でも誤って出ることがあり、スレッドを見て質問だったなら許可待ちとして扱わない。受けた担当は、まず許可の種類（`external_directory` など。コマンド本文やパスは写さない）を巡回の記録に書き、スレッドの `link` を付けて hatai に伝える。許可は代わりに通さない | 同じ |
+
+`heartbeat` はスレッドの出来事ではないので、上の表では扱わない。webhook を受け取る Grok Bot が次のとおり扱う（指揮役の受信箱には書かれないので、代行の指揮役には届かない）。
+
+- 受けたら、受け取った時刻を残す（前の時刻に上書きする）。ほかには何もせず、部屋にも書かない。
+- 2 回続けて来なかったら（最後の受け取りから 60 分を過ぎたら）、見張り役 `agent-watch` が止まっているおそれがあると、最後に受け取った時刻を添えて部屋で人間に知らせる。送る時刻は見張りの処理の分だけ（長くて数分）遅れるので、1 回だけの欠けを止まりと取り違えないよう、60 分をさらに 5 分過ぎても来ないことを確かめてから知らせる。同じ止まりでは 1 回だけ知らせる。確かめ方と戻し方は `docs/dev-environment.md` の「pitchfork について」の「再起動のあとの自動起動」。
+- 知らせた後に次の `heartbeat` が来たら、受け取りが戻ったことを部屋で人間に知らせる。
 
 実装担当のレビュー委託の子スレッドは `t3 thread list` に現れない（委託の結果は実装スレッドが処理する）。この表の「レビュースレッド」は、指揮役が立てたトップレベルのレビュースレッドのこと。
 
@@ -652,6 +664,8 @@ Devin CLI は、T3 が引数の検証で返す `-32602` を接続の失敗とし
 
 行が空の項目は書かない。週に 1 回のまとめには、改善ループで `ready-for-agent` を自動付与した候補の週次報告を載せる（0 件の週は 0 件と書く。条件と記録は `docs/agents/command-team-details.md` の「候補への事前承認と割り当て」）。部屋で聞かれたときは、まとめの時刻を待たずに同じ書式で答える。
 
+PR やスレッドの状態（Draft・Ready・マージ済み・クローズ済み・作業中・止まり）を人に報告する前に、GitHub の PR の `state`・`isDraft`・`headRefOid`（`gh pr view <番号> --json state,isDraft,headRefOid`）と、T3 のそのスレッドの状態（`t3_thread_list`・`t3_thread_read`。スレッドの最後の返答の状態の行も読む）を照らし合わせてから書く。食い違ったときは GitHub の値を正とし、報告には GitHub の値を書く（まだ PR が無いスレッドは、T3 の状態と Issue のラベルだけで書く）。T3 のスレッドの状態だけで「作業中」「止まっている」と報告しない。スレッドの状態は報告の材料にはなるが、PR の状態は GitHub で確かめた値だけを報告する。
+
 ### 深夜の判断待ち（朝のカード）
 
 深夜は、JST の 00:00 以上 07:00 未満とする。深夜に出た hatai の判断待ちは、GitHub への記録とラベル操作をその時点で行い、hatai への質問だけを、毎朝 09:00 JST の朝のカードまで保留する。07:00 以降に出た判断待ちは保留しない。
@@ -759,7 +773,7 @@ Issue も PR も無いスレッドの待ちは、`thread_contacts`（「10. 巡�
 |---|---|
 | `watch_log_offset` | `watch.log` の既読の位置（行番号） |
 | `scheduled_task_id` | 現行の巡回の scheduled task の ID |
-| `inbox_offset` | 受信箱 `conductor-inbox.jsonl` の既読の位置（行番号）。agent-watch は、前回の起こしの後にこの値が進んでいなければ、次の起こしを送らない（Issue #555）。受信箱が agent-watch の追記以外で変わった（切り詰め・置き換え）ときは、起こした後にこの値が書き直されるまで、前回の起こしの基準を使わず（重ねての起こしは最短間隔だけで絞る）、既読による起こしの取り消しもしない（Issue #839）。受信箱を切り詰め・置き換えるときは、先に実行中の巡回が `inbox_offset` を書き戻し終えるのを待ち、受信箱とこの値の両方を直し終えるまで次の巡回を始めない（実行中の巡回が、置き換えの後に古い受信箱での位置を書き戻すと、残した知らせが飛ばされるため）。切り詰め・置き換えたら、その直後（agent-watch が次に追記する前）に、この値を、いまの受信箱の先頭から既読と確かめられた連続する行の末尾に書き直す（未読の行が残っていれば、その手前まで）。どこまで既読か分からなければ 0 にして先頭から読み直す。値を小さくするときは、下の `--allow-offset-regression` の手順に従う。起こしの宛先はこの記録には置かない（sandbox から書けるため。`pelway-agent-watch --register`） |
+| `inbox_offset` | 受信箱 `conductor-inbox.jsonl` の既読の位置（行番号）。agent-watch は、前回の起こしの後にこの値が進んでいなければ、次の起こしを送らない（Issue #555）。受信箱が agent-watch の追記以外で変わった（切り詰め・置き換え）ときは、起こした後にこの値が書き直されるまで、前回の起こしの基準を使わず（重ねての起こしは最短間隔だけで絞る）、既読による起こしの取り消しもしない（Issue #839）。受信箱を切り詰め・置き換えるときは、先に実行中の巡回が `inbox_offset` を書き戻し終えるのを待ち、受信箱とこの値の両方を直し終えるまで次の巡回を始めない（実行中の巡回が、置き換えの後に古い受信箱での位置を書き戻すと、残した知らせが飛ばされるため）。切り詰め・置き換えたら、その直後（agent-watch が次に追記する前）に、この値を、いまの受信箱の先頭から既読と確かめられた連続する行の末尾に書き直す（未読の行が残っていれば、その手前まで）。どこまで既読か分からなければ 0 にして先頭から読み直す。値を小さくするときは、下の `--allow-offset-regression` の手順に従う。起こしの宛先はこの記録には置かない（宛先は `pelway-agent-watch --register` で書く登録ファイルを正とするため） |
 | `pending_thread_sends` | send 不通で未配送のままのスレッド指示の一覧。要素は `to`（宛先のスレッド）・`what`（指示の種類）・`since`（送れなくなった時刻。オフセット付きの ISO 8601） |
 | `conductor_thread_id` | 現指揮役のスレッド ID。引き継ぎ・交代・回復・初回登録で指揮役が書き込み手順の `--claim-conductor` で自分の値にする（この項目は `--claim-conductor` でだけ変わり、通常の patch での変更・削除・無効化は拒否される）。一致しないスレッドからの書き込みは適用されず `anomalies` に記録される（記録の保存が上限を超えるときは記録されない。Issue #671） |
 | `anomalies` | 書き込み手順が記録した異常の一覧（`conductor-mismatch`・`conductor-id-change-refused`・`offset-regression`・`offset-regression-refused`・`invalid-offset`・`numbered-key-refused`・`items-key-refused`・`state-unreadable`・`state-untrusted`・`owner-unverifiable`・`offset-unverifiable`。直近 100 件まで）。巡回は新しい項目を見つけたら巡回記録に残す。`anomalies` は書き込み手順だけが書く項目で、patch からの追記・消去は受け付けない |
@@ -792,7 +806,7 @@ Issue も PR も無いスレッドの待ちは、`thread_contacts`（「10. 巡�
 - `watch_log_offset`・`inbox_offset` を現行値より小さい値へ戻す変更（巻き戻し）。`--allow-offset-regression` を付けたときだけ適用し、適用も `anomalies` に記録する。オフセットを意図して戻す場面（ログの切り詰めなど）に限る
 - 名前に数字を含む最上位の鍵（`last_patrol_check_<日時>`・`pr<番号>_note` など）を新しく足す書き込み。patch 全体が適用されないので、その鍵を除いて出し直す。巡回ごとの値は数字の無い固定の鍵（`last_patrol_note` など）を上書きし、Issue ごとの値は `patrol-items.json`、経緯は作業ログに書く。既にある鍵の更新と `null` での削除はできるので、使い終えた鍵は消す（Issue #1463）
 - 状態ファイルが JSON のオブジェクトとして読めないとき、手順は元のファイルを `patrol-state.json.unreadable-<時刻>` にコピーして `anomalies` に記録する（移動ではなくコピーなので、回復状態が原子的に書き戻されるまで読めない元ファイルが正規パスに残り、処理が中断しても正規パスは空にならない）。`--claim-conductor` 以外の `--writer-thread` の書き込みとオフセットを書く書き込み（`--allow-offset-regression` なし）を拒否する（照合を確かめられないため）。回復途中の記録には `needs_conductor_claim` が立ち、`--claim-conductor` の回復書き込みが来るまで拒否が続く。退避されたファイルは残り、現指揮役が回復の材料にできる。回復書き込みは照合の比較元が無いときは `--allow-offset-regression` なしでもオフセットを書け、巻き戻しと比べる現行値が無いため検査も行われない（比較元の整数がある回復書き込みでは巻き戻しの検査も行われ、`--allow-offset-regression` なしでは小さい値は拒否される）。回復は現指揮役だけが行う: 退避ファイル（上限超えでは作られないので、手で取ったコピー）が読めればその `conductor_thread_id` が自分のスレッド ID であることと、巡回の scheduled task の持ち主が自分のスレッドであることを確かめてから、`--claim-conductor` で、上の表の指揮役が書く項目（`anomalies`・`needs_conductor_claim` を除く）と `subjects` を書き戻す。`inbox_offset` を落とすと 0 と読まれ、起こしが止まったままになりうる。元の記録が残っていなければ、GitHub・巡回記録・作業ログから作り直す
-- 正規パス（状態ファイル）とロックファイル（`<state>.lock`）が信頼できる通常ファイルでないときは、手順は中身を読まず写さず扱わない: `O_NOFOLLOW` で symlink をたどらず、`fstat` で通常ファイル・自己所有・リンク数 1 を確かめ、状態ファイルは巡回の read_ps と同じ 4 MiB 上限で 1 回だけ読み、そのバイト列を解析と unreadable の退避の両方に使う（二度読まない）。symlink・FIFO・デバイス・他人所有・巨大な正規パスは `state-untrusted` として種類だけ `anomalies` に記録し（退避コピーは作らない）、unreadable と同じ照合不能の扱いで `needs_conductor_claim` を立てて回復を待つ。ロックパスの不適合は失敗（終了コード 1）とする。sandbox 内の書き手が正規パスをホストのファイルへの symlink 等に差し替えても、その中身は `pelway/` 配下や正規パスに写り込まない
+- 正規パス（状態ファイル）とロックファイル（`<state>.lock`）が信頼できる通常ファイルでないときは、手順は中身を読まず写さず扱わない: `O_NOFOLLOW` で symlink をたどらず、`fstat` で通常ファイル・自己所有・リンク数 1 を確かめ、状態ファイルは巡回の read_ps と同じ 4 MiB 上限で 1 回だけ読み、そのバイト列を解析と unreadable の退避の両方に使う（二度読まない）。symlink・FIFO・デバイス・他人所有・巨大な正規パスは `state-untrusted` として種類だけ `anomalies` に記録し（退避コピーは作らない）、unreadable と同じ照合不能の扱いで `needs_conductor_claim` を立てて回復を待つ。ロックパスの不適合は失敗（終了コード 1）とする。見張りと同じユーザーのほかのプロセスが正規パスをホストのファイルへの symlink 等に差し替えても、その中身は `pelway/` 配下や正規パスに写り込まない
 - 親ディレクトリ（`pelway/`）は、手順が書き込むたびにその 1 つ上を基点として symlink をたどらずに開き直し、ディレクトリで自分の所有であることを確かめる（巡回の `open_ps_dir` と同じ検査）。ディレクトリの作成・ロック・正規パス・退避・一時ファイル・置き換えはすべてそのディレクトリの記述子を基準に行うため、巡回が確かめた後やロックを待っている間に `pelway/` が symlink に差し替えられても、リンク先には何も作らない・書かない。前の起動がロックの中で止まって残した一時ファイル（`.patrol-state-*.tmp`）は、ロックを取ったあとに消す（一時ファイルはロックの中でしか作らないため）。開けない・確かめられないときは何も書かず終了コード 1。通常ファイルを読めるはずなのに開く・読むのに失敗したとき（一時的な入出力エラーや権限）は、種類の不適合とは分けて、正規パスを保ったまま何も書かず終了コード 1 にする（読めなかった内容を空として書き直すと、持ち主・オフセット・未配送の指示が消えるため。次の書き込みは元の記録から再開する）。保護を通った書き戻す結果（末尾の改行を含む）が 4 MiB を超えるか整形できないときは、適用結果を書き込まずに元の記録を保つ（終了コード 4・5。巡回はこれを `reason=too-large`・`reason=unencodable` として報告する。指揮役スレッドの書き込みでも同じ）。拒否された書き込みは終了コード 3 で伝え、拒否の記録を足すと上限を超えるときも終了コード 3 になる（そのときは試みが記録されないまま元の記録を保つ）
 
 ### スレッド連絡の帳簿（`thread_contacts`）

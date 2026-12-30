@@ -57,7 +57,7 @@ body:
     id: size
     attributes:
       label: 規模の見積もり
-      description: 見込みの追加行数とファイルごとの内訳。800 行を超えるなら分割案
+      description: 見込みの追加行数の合計とファイルごとの内訳。合計が 800 行を超えるなら、子 Issue に分けてから起票する
     validations:
       required: true
   - type: textarea

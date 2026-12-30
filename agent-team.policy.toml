@@ -50,8 +50,9 @@ investigate = ["default"]
 review = ["normal", "high_risk", "sampling"]
 
 # ── 共有の必須制約（全開発者で共有）──────────────────────────────────
-# マージ等の共有規則で必須となる担当。agent-team.toml の use に無いときは
-# missing として報告され、高リスク・security=yes の着手やマージキューへの投入が止まる。
+# 高リスク・security=yes の仕事に着手するときに必須の担当。agent-team.toml の use に無いときは
+# missing として報告され、その仕事の割り当て・起動・再開が止まる（skill command-team の
+# references/assign.md）。マージの条件ではない。
 [constraints]
 required_agents = ["codex"]
 
