@@ -14,20 +14,16 @@ fail() { failures+=("$1"); }
 # has <名前> <出力> <含むはずの文>
 has() { [[ "$2" == *"$3"* ]] || fail "$1: 「$3」が出ない: $2"; }
 
-# ---- check: タグの版と package.json の版、公開するかどうか。
+# ---- check: タグの版と package.json の版。
 version="$(jq -r .version "$ROOT/client/apps/desktop/package.json")"
 check() { REF_TYPE="$1" REF_NAME="$2" DRY_RUN_TAG="$3" bash "$SCRIPT" check 2>&1; }
 
 out="$(check tag "desktop-v$version" "")" || fail "check: 版の合うタグで失敗した: $out"
-has "check: タグ" "$out" "publish=true"
 out="$(check branch main "")" || fail "check: ブランチの dry-run で失敗した: $out"
-has "check: dry-run" "$out" "publish=false"
 out="$(check branch main "desktop-v$version")" || fail "check: 版の合う dry_run_tag で失敗した: $out"
-has "check: dry_run_tag" "$out" "publish=false"
 for args in "tag desktop-v99.0.0 -" "branch main desktop-v99.0.0" "tag v$version -" "tag desktop-v$version-rc.1 -" "tag desktop-v$version desktop-v$version"; do
   read -r type name dry <<<"$args"
   if out="$(check "$type" "$name" "${dry#-}")"; then fail "check: 止まらない: $args: $out"; fi
-  [[ "$out" != *publish=* ]] || fail "check: 失敗したのに publish を出した: $args"
 done
 
 # ---- collect: 3 つの OS の配布物を 1 か所に集める。
@@ -64,27 +60,32 @@ mkdir "$tmp/bin"
 cat >"$tmp/bin/gh" <<'GH'
 #!/usr/bin/env bash
 case "$1 $2" in
-  "api repos/o/r/commits/"*) [[ -n "$FAKE_TAG_SHA" ]] && echo "$FAKE_TAG_SHA" ;;
+  "api repos/o/r/commits/"*)
+    # 添付の後の問い合わせでは、動いた後のタグを返せる。
+    [[ -s "$FAKE_CALLS" && -n "${FAKE_MOVED_SHA:-}" ]] && FAKE_TAG_SHA="$FAKE_MOVED_SHA"
+    [[ -n "$FAKE_TAG_SHA" ]] && echo "$FAKE_TAG_SHA" ;;
   "release view")
     [[ -n "$FAKE_DRAFT" ]] || { echo "release not found" >&2; exit 1; }
-    if [[ "$*" == *isDraft* ]]; then echo "$FAKE_DRAFT"; else
-      (cd "$FAKE_DIR" && ls); [[ -z "$FAKE_EXTRA" ]] || echo "$FAKE_EXTRA"
-    fi ;;
-  *) echo "$1 $2 $3 ${*: -1}" >>"$FAKE_CALLS" ;;
+    echo "$FAKE_DRAFT 42" ;;
+  "api --paginate")
+    [[ "$3" == repos/o/r/releases/42/assets ]] || exit 1
+    (cd "$FAKE_DIR" && sha256sum -- * | awk '{print $2, "sha256:" $1}') | sed "$FAKE_ASSETS" ;;
+  *) echo "$*" >>"$FAKE_CALLS" ;;
 esac
 GH
 chmod +x "$tmp/bin/gh"
 make_input; collect >/dev/null
-publish() { # $1 = タグの指すコミット、$2 = isDraft の値（空なら Release が無い）、$3 = 余分な添付
+publish() { # $1 = タグの指すコミット、$2 = isDraft の値（空なら Release が無い）、$3 = Release にある添付を変える sed の式
   : >"$tmp/calls"
-  PATH="$tmp/bin:$PATH" FAKE_TAG_SHA="$1" FAKE_DRAFT="$2" FAKE_EXTRA="$3" FAKE_DIR="$tmp/out" FAKE_CALLS="$tmp/calls" \
+  PATH="$tmp/bin:$PATH" FAKE_TAG_SHA="$1" FAKE_DRAFT="$2" FAKE_ASSETS="$3" FAKE_DIR="$tmp/out" FAKE_CALLS="$tmp/calls" \
     GITHUB_REPOSITORY=o/r GITHUB_SHA=abc TAG=desktop-v1.2.3 bash "$SCRIPT" publish "$tmp/out" 2>&1
 }
 
 out="$(publish abc true "")" || fail "publish: 失敗した: $out"
-[[ "$(cut -d' ' -f1-3 "$tmp/calls")" == $'release upload desktop-v1.2.3\nrelease edit desktop-v1.2.3' ]] \
+[[ "$(sed -E 's/ -.*//; s/^(release upload [^ ]+).*/\1/' "$tmp/calls" | head -n 1)" == "release upload desktop-v1.2.3" && "$(wc -l <"$tmp/calls")" == 2 ]] \
   || fail "publish: 添付してから公開、の順でない: $(cat "$tmp/calls")"
-has "publish: 公開" "$(tail -n 1 "$tmp/calls")" "--draft=false"
+has "publish: 初めに見た Release" "$(tail -n 1 "$tmp/calls")" "api --method PATCH repos/o/r/releases/42 "
+has "publish: 公開" "$(tail -n 1 "$tmp/calls")" "-F draft=false"
 
 for args in "abc|||下書きの Release が無い" "abc|false||下書きでない" "|true||タグ" "def|true||タグ"; do
   IFS='|' read -r sha draft extra want <<<"$args"
@@ -92,18 +93,24 @@ for args in "abc|||下書きの Release が無い" "abc|false||下書きでな�
   has "publish: $args" "$out" "$want"
   [[ ! -s "$tmp/calls" ]] || fail "publish: 止まる前に Release を変えた: $args: $(cat "$tmp/calls")"
 done
-out="$(publish abc true old.zip)" && fail "publish: 知らない添付が残っているのに通った"
-has "publish: 余分な添付" "$out" "old.zip"
-grep -q 'release edit' "$tmp/calls" && fail "publish: 添付が合わないのに公開した"
+for change in '$a old.zip sha256:0' '/a.dmg /d' '/a.exe /s/sha256:./sha256:x/'; do # 余分・欠け・中身の違い
+  out="$(publish abc true "$change")" && fail "publish: 添付が合わないのに通った: $change"
+  has "publish: $change" "$out" "そろわない"
+  grep -q PATCH "$tmp/calls" && fail "publish: 添付が合わないのに公開した: $change"
+done
+
+out="$(FAKE_MOVED_SHA=def publish abc true "")" && fail "publish: 添付の間にタグが動いたのに通った"
+has "publish: 動いたタグ" "$out" "今は def"
+grep -q PATCH "$tmp/calls" && fail "publish: 添付の間にタグが動いたのに公開した"
 
 # ---- workflow の配線: 書き込みの権限は公開のジョブだけが持ち、タグのときだけ動く。
 [[ "$(yq '.on | keys | join(",")' "$WF")" == workflow_dispatch ]] || fail "workflow: workflow_dispatch だけで始まらない"
 [[ "$(yq '.permissions.contents' "$WF")" == read ]] || fail "workflow: 既定の権限が contents: read でない"
 [[ "$(yq '[.jobs | to_entries[] | select(.value.permissions.contents == "write") | .key] | join(",")' "$WF")" == publish ]] \
   || fail "workflow: contents: write を持つのが publish だけでない"
-[[ "$(yq '.jobs.publish.if' "$WF")" == "needs.check.outputs.publish == 'true'" ]] || fail "workflow: publish の条件が違う"
+[[ "$(yq '.jobs.publish.if' "$WF")" == "startsWith(github.ref, 'refs/tags/desktop-v')" ]] || fail "workflow: publish の条件が違う"
 [[ "$(yq '.jobs.build.needs' "$WF")" == check ]] || fail "workflow: 版の検査より先に作る"
-grep -nE 'gh release create|git push|git tag|/git/refs' "$WF" "$SCRIPT" && fail "Release かタグを作る操作がある"
+grep -nE 'gh release (create|edit)|git push|git tag|/git/refs' "$WF" "$SCRIPT" && fail "Release かタグを作る操作がある"
 
 if [[ ${#failures[@]} -gt 0 ]]; then
   printf 'FAIL: %s\n' "${failures[@]}"

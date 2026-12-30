@@ -144,6 +144,7 @@ gh attestation verify <配布物> --repo hatai/Pelway --signer-workflow hatai/Pe
 
 - dry-run の配布物にも attestation が付く。リリースのものかは `--source-ref` がタグかどうかで見分ける。
 - 公開した Release の添付は変えられず、同じタグ名も使い直せない。取り下げの手順は [ADR 0014](../docs/adr/0014-desktop-client-electron.md) の「配布経路」。
+- 公開の実行が終わるまで、その Release とタグを手で変えない。確かめてから公開するまでの間に変えられると、防ぐ手段が GitHub に無い（タグが無いまま公開すると、GitHub がタグを作る）。
 - 途中で失敗した公開は、下書きのままなら、失敗したジョブをやり直せる。
 - SBOM は `mise run desktop:sbom` が、配布物ごとに `<配布物の名前>.cdx.json` として作る。
 

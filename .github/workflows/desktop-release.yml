@@ -31,8 +31,6 @@ jobs:
     name: check version
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    outputs:
-      publish: ${{ steps.check.outputs.publish }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -40,14 +38,11 @@ jobs:
           persist-credentials: false
 
       - name: Check tag and version
-        id: check
         env:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           DRY_RUN_TAG: ${{ inputs.dry_run_tag }}
-        # bash を明示すると pipefail が付き、検査の失敗を tee が隠さない。
-        shell: bash
-        run: bash scripts/desktop-release.sh check | tee -a "$GITHUB_OUTPUT"
+        run: bash scripts/desktop-release.sh check
 
   build:
     name: build (${{ matrix.os }})
@@ -166,8 +161,9 @@ jobs:
 
   publish:
     name: publish
-    needs: [check, attest]
-    if: needs.check.outputs.publish == 'true'
+    needs: attest
+    # 書き込みの権限を渡すかは、ブランチのコードの出力ではなく、GitHub が決める ref だけで決める。
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
