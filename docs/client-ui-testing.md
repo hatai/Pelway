@@ -6,7 +6,7 @@
 
 - 入口は `mise run client:verify`。依存と実行内容の正本は `mise.toml` の `client:verify` で、`mise run verify` からも同じ検査が回る。
 - `bun test` は `client/bunfig.toml` の `[test].preload` で `client/test/` の前処理を先に読む。個別のテストファイルで同じ初期化を繰り返さない。
-- 前処理の `client/test/hermetic.ts` が、試験を開発者の環境変数とホームから切り離す。消す変数の名前の決まりと理由はこのファイルだけに書く。試験に要る環境変数は、開発者の環境に頼らず試験の中で設定する。`env` を省いた Worker にも、切り離した後の環境変数が渡る。ただし前処理は Worker の中では動かないので、Worker の中の `os.homedir()` と、`env` を省いた `Bun.spawn`・`Bun.spawnSync` は、起動時のホームと環境変数を使う。Worker の中では、ホームを `process.env` の `HOME` から読み、子プロセスには `env` を明示する。
+- 前処理の `client/test/hermetic.ts` が、試験を開発者の環境変数とホームから切り離す。消す変数の名前の決まりと理由はこのファイルだけに書く。試験に要る環境変数は、開発者の環境に頼らず試験の中で設定する。Worker の中でも `client/test/hermetic-worker.ts` が入口より先に動くので、`env` を省いた Worker の環境変数と、その中の `os.homedir()`・`env` を省いた子プロセスも切り離される。`env` を明示した Worker の `process.env` には、指定した環境がそのまま渡る。
 - `client:verify` と `bun test` は Electron の実行ファイルを起動しない。ローカルの Pelway サーバーにも接続しない。起動の確認は `mise run client:dev` を動かす手順、端から端までの E2E は 5 節の `mise run client:e2e` で扱う。
 - 試験ファイルは対象のファイルの隣に置く（例外は、`packages/ui` の全部品をまとめて見る `client/test/ui-stories.test.ts`）。TypeScript は `*.test.ts`、Octane の部品は `*.test.tsx` を使う。
 

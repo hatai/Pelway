@@ -2,9 +2,9 @@
 // 秘密めいた環境変数を消し、HOME を一時ディレクトリに、TZ と LANG を決まった値にする。
 import { afterAll } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import { join } from "node:path";
+import { isolateRuntime } from "./hermetic-runtime";
 
 // 消す環境変数の名前の決まり。ここだけに置く。
 const REMOVED_NAMES = [
@@ -35,34 +35,4 @@ const home = mkdtempSync(join(os.tmpdir(), "pelway-client-test-home-"));
 afterAll(() => rmSync(home, { recursive: true, force: true }));
 Object.assign(process.env, { HOME: home, USERPROFILE: home, TZ: "UTC", LANG: "C.UTF-8" });
 
-// bun の os.homedir() は、起動した後に変えた HOME を見ない。
-os.homedir = () => home;
-syncBuiltinESMExports();
-
-// Bun.spawn と Bun.spawnSync は、env を省くと process.env ではなく起動時の環境を子に渡すので、消した秘密が戻る。
-function withTestEnv<T extends (...args: never[]) => unknown>(spawn: T): T {
-  const wrapped = (first: object, second?: object) =>
-    Reflect.apply(spawn, Bun, Array.isArray(first) ? [first, fillEnv(second)] : [fillEnv(first)]);
-  return wrapped as unknown as T;
-}
-
-function fillEnv(options: { env?: unknown } = {}): object {
-  return { ...options, env: options.env ?? visibleEnv() };
-}
-
-// 省いた env の代わりに、いま見えている環境を値のある変数だけで渡す。TZ と LANG は必ず固定した値を載せる（Windows の Bun は、省いたときに起動時の TZ を子へ渡すことがあるため）。
-function visibleEnv(): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [name, value] of Object.entries(process.env)) if (value !== undefined) env[name] = value;
-  env["TZ"] = process.env["TZ"] ?? "UTC";
-  env["LANG"] = process.env["LANG"] ?? "C.UTF-8";
-  return env;
-}
-
-Bun.spawn = withTestEnv(Bun.spawn);
-Bun.spawnSync = withTestEnv(Bun.spawnSync);
-
-// グローバルの Worker も、env を省くと起動時の環境を受け取る。node:worker_threads の Worker は process.env を受け取るので、包まない。
-globalThis.Worker = new Proxy(Worker, {
-  construct: (target, [url, options], newTarget) => Reflect.construct(target, [url, fillEnv(options)], newTarget),
-});
+isolateRuntime(home);
