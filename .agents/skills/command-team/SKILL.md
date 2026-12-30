@@ -80,6 +80,8 @@ PR の Draft の切り替え、main の取り込みと base の変更、Issue �
 
 割り当ての直前に runbook の「割り当て・停止・再開」の blocker の確認を通す。高リスクと security=yes の仕事は、割り当て・起動・再開の直前に `scripts/agent-team-config effective <login>` の JSON の `missing` も確かめる。`references/assign.md` に従う。
 
+新しい実装の割り当てでは、Issue 本文の規模の見積もりと `AGENTS.md` の決まりとの食い違いも確かめる。正本は runbook「4. 仕事の始め方」の「実装を始める」の手順 1。
+
 ### 実装のモデルと effort
 
 担当・モデル・effort は `references/assign.md` の表で決める。登録の値は、`agent-team.policy.toml` と `agent-team.toml` を合成した `effective` の結果から読む。選んだ担当は、`agent:working` を付ける前に runbook「4. 仕事の始め方」の「スレッドを立てる前の確認」に通す。
