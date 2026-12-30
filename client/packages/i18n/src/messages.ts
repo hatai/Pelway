@@ -36,6 +36,9 @@ const ja = {
   "recovery-retry": "もう一度起動する",
   "recovery-show-data": "フォルダを表示する",
   "recovery-quit": "終了する",
+  "sandbox-title": "安全に起動できないため、Pelway を終了します",
+  "sandbox-steps":
+    "画面を隔離するサンドボックスが使えません。OS の設定で非特権のユーザー名前空間（unprivileged user namespaces）を許可してから、起動し直してください。起動の引数に --no-sandbox があるときは外してください。",
   "rail-viewing-as": "{ $name }として表示",
   "rail-today": "今日",
   "ai-presence-waiting": "判断待ち",
@@ -217,6 +220,9 @@ const en = {
   "recovery-retry": "Start again",
   "recovery-show-data": "Show folder",
   "recovery-quit": "Quit",
+  "sandbox-title": "Pelway cannot start safely and will quit",
+  "sandbox-steps":
+    "The sandbox that isolates the app's pages is unavailable. Allow unprivileged user namespaces in your OS settings, then start Pelway again. If --no-sandbox is in the launch arguments, remove it.",
   "rail-viewing-as": "Viewing as { $name }",
   "rail-today": "Today",
   "ai-presence-waiting": "Awaiting decision",

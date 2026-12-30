@@ -39,11 +39,13 @@ import {
   type SafeStorageLike,
 } from "./server-token";
 import { beginStart } from "./start-attempts";
+import { windowIcon } from "./window-icon";
 import { WINDOW_SIZE } from "./window-size";
 
 interface CommandLineSwitches {
   appendSwitch(name: string, value?: string): void;
   removeSwitch(name: string): void;
+  hasSwitch(name: string): boolean;
 }
 
 interface AppLike {
@@ -57,6 +59,8 @@ interface AppLike {
   getVersion(): string;
   getLocale(): string;
   requestSingleInstanceLock(): boolean;
+  /** macOS だけにある。 */
+  dock?: { setIcon(path: string): void } | undefined;
 }
 
 interface BrowserWindowLike {
@@ -133,6 +137,7 @@ export function startMain(electron: MainElectron, env: EnvLike): Promise<void> {
   const devServerUrl = app.isPackaged ? undefined : env["ELECTRON_RENDERER_URL"];
   const trustedOrigin = (devServerUrl && originOf(devServerUrl)) || APP_ORIGIN;
   const rendererDir = join(import.meta.dirname, "../renderer");
+  const icon = windowIcon(import.meta.dirname, app.isPackaged);
   const localeOverride = devLocaleOverride(env, app.isPackaged);
   if (localeOverride !== undefined) app.commandLine.appendSwitch("lang", localeOverride);
   applyDebugPort(app.commandLine, env, app.isPackaged);
@@ -189,6 +194,7 @@ export function startMain(electron: MainElectron, env: EnvLike): Promise<void> {
       ...WINDOW_SIZE,
       // 枠を除いた大きさにしないと、3 列が並ぶ幅に足りなくなる。
       useContentSize: true,
+      icon,
       webPreferences: secureWebPreferences(join(import.meta.dirname, "../preload/index.cjs")),
     });
     // Windows のサインアウトや電源を切る操作では will-quit が来ない。
@@ -219,6 +225,19 @@ export function startMain(electron: MainElectron, env: EnvLike): Promise<void> {
   }
 
   const ready = app.whenReady().then(async () => {
+    // electron-builder の AppImage は、ユーザー名前空間が使えない Linux で黙って --no-sandbox を付ける。
+    // webPreferences の sandbox: true より強いので、配布版では画面を開かずに終わる（ADR 0014 の「Electron のセキュリティの既定」#4）。
+    if (app.isPackaged && app.commandLine.hasSwitch("no-sandbox")) {
+      log("error", "サンドボックスが切られているので起動しない");
+      const [text, detail] = [message(locale(), "sandbox-title"), message(locale(), "sandbox-steps")];
+      await dialog.showMessageBox({
+        type: "error",
+        message: text,
+        detail,
+        buttons: [message(locale(), "recovery-quit")],
+      });
+      return app.quit();
+    }
     // 既定のセッションを最初に読むこの行で、await を挟まずに辞書の一覧を空にする（動かさない）。
     disableSpellChecker(session.defaultSession);
     allowOnlyClipboardWrite(session.defaultSession, trustedOrigin);
@@ -249,6 +268,8 @@ export function startMain(electron: MainElectron, env: EnvLike): Promise<void> {
       const options = { dialog, locale: locale(), userDataDir, saveDiagnostics: exportDiagnostics, showInFolder };
       if (!(await showRecovery(options))) return app.quit();
     }
+    // macOS は窓のアイコンを使わない。配布版のアプリのアイコンは electron-builder が付ける。
+    if (!app.isPackaged) app.dock?.setIcon(icon);
     createWindow();
   });
 

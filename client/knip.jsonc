@@ -23,7 +23,7 @@
       "entry": [
         // bunfig.toml の lint plugin。
         "scripts/test-hygiene.ts",
-        "scripts/{canary-bun,dev,dev-drive,dev-stop,i18n-check,perf,type-ratchet,ui-foundation-check,ui-text-check}.ts",
+        "scripts/{canary-bun,dev,dev-drive,dev-stop,i18n-check,install-electron,perf,type-ratchet,ui-foundation-check,ui-text-check}.ts",
         "**/*.test.ts",
         "test/{happy-dom,hermetic,hermetic-worker,hermetic.probe,octane-plugin}.ts",
         "test/real-server/*.real.ts",
@@ -34,6 +34,8 @@
       // ここに書く理由は上の "." と同じ。
       "entry": [
         "{e2e,electron.vite}.config.ts",
+        "electron-builder.{config,signed.config}.ts",
+        "packaging/verify.ts",
         "src/{main,preload}/index.ts",
         // main.tsx は、それを読む index.html を書かないと検査されない。
         "src/renderer/index.html",

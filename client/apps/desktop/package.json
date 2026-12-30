@@ -22,9 +22,12 @@
   "devDependencies": {
     "@e2e-dev/electron": "catalog:",
     "@e2e-dev/web": "catalog:",
+    "@electron/asar": "catalog:",
+    "@electron/fuses": "catalog:",
     "decode-named-character-reference": "catalog:",
     "e2e": "catalog:",
     "electron": "catalog:",
+    "electron-builder": "catalog:",
     "electron-vite": "catalog:",
     "vite": "catalog:"
   }
