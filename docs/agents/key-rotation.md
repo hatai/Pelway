@@ -241,6 +241,20 @@ renew_age_key() {
     for cfg in "$@"; do
       sed "s|\"$old\"|\"$new\"|" "$cfg" >"$cfg.new" || exit 1
       names="$(awk -v p="provider = \"$provider\"" '
+        function strip_comment(line,    i, c, q, out) {
+          out = ""; q = ""
+          for (i = 1; i <= length(line); i++) {
+            c = substr(line, i, 1)
+            if (q == "") {
+              if (c == "\"" || c == "\047") q = c
+              else if (c == "#") break
+            } else if (q == "\"" && c == "\\") {
+              out = out c substr(line, i + 1, 1); i++; continue
+            } else if (c == q) q = ""
+            out = out c
+          }
+          return out
+        }
         /^\[/ {
           f = ($0 ~ /^\[secrets\]/)
           table_name = ""
@@ -249,15 +263,32 @@ renew_age_key() {
           }
           next
         }
-        f && index($0, p) { sub(/ *=.*/, ""); print }
-        table_name != "" && index($0, p) { print table_name }
+        { line = strip_comment($0) }
+        line == "" { next }
+        f && index(line, p) { sub(/ *=.*/, "", line); print line }
+        table_name != "" && index(line, p) { print table_name }
       ' "$cfg")" || exit 1
       name_count="$(printf '%s\n' "$names" | awk 'NF { count++ } END { print count + 0 }')"
       # 取り出しが食い違っても鍵だけが替わらないように、secrets の見出し（引用符付き・コメント付きを含む）の下にある
-      # この provider の印を広めに数え、取り出した値の数と違えば止める。コメント行は数えない
+      # この provider の印を広めに数え、取り出した値の数と違えば止める。コメントは数えないが、引用符の中の # はコメントではない
       provider_count="$(awk -v p="provider = \"$provider\"" '
-        { line = $0; sub(/[ \t]*#.*$/, "", line) }
-        /^[ \t]*\[/ {
+        function strip_comment(line,    i, c, q, out) {
+          out = ""; q = ""
+          for (i = 1; i <= length(line); i++) {
+            c = substr(line, i, 1)
+            if (q == "") {
+              if (c == "\"" || c == "\047") q = c
+              else if (c == "#") break
+            } else if (q == "\"" && c == "\\") {
+              out = out c substr(line, i + 1, 1); i++; continue
+            } else if (c == q) q = ""
+            out = out c
+          }
+          return out
+        }
+        { line = strip_comment($0) }
+        line == "" { next }
+        line ~ /^[ \t]*\[/ {
           secret_area = (line ~ /^[ \t]*\[secrets([.]|\])/ || line ~ /^[ \t]*\["secrets/)
           next
         }
