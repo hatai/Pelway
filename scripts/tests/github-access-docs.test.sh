@@ -94,7 +94,10 @@ check codex_review_decision_makers_rfa .agents/skills/implement-issue/references
   '`ready-for-agent`' \
   '指示に書く' \
   '`決定のコメント:` の行は「なし」と書く' \
-  '両方は要らない'
+  '両方は要らない' \
+  'Issue と PR のどちらのコメントにあっても' \
+  '作成者が `hatai` のものだけを渡す' \
+  '決定コメントは、PR のコメントに限る'
 check basis_pr_decision_command .agents/skills/review-pr/references/basis.md \
   '## PR のコメントの決定' \
   'repos/hatai/Pelway/issues/<PR 番号>/comments' \

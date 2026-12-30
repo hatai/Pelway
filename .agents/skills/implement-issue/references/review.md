@@ -33,8 +33,8 @@ Codex に頼むときは、次の 4 つを足す。
 - `delegate_task` に `runtimeMode: "auto"` を渡す。省くと親の `full-access` を引き継ぎ、管理設定（`/etc/codex/requirements.toml`）に `deny_read` のある PC では、Codex がフルアクセスを拒否して起動に失敗する。
 - 頼む前に、自分で `git fetch origin main <PR のブランチ>` を済ませる。Codex の sandbox の中では通信が切れていて、レビュー担当は自分で fetch できない。main の版と head の版は、手元の commit から読む（skill `review-pr` の「`gh` が通信できないとき」）。
 - 指示に `決定のコメント:` の行を足し、Issue と PR のコメントにある決定の URL と本文を書く。作成者と未編集を自分で確かめ、その同じ出力の `html_url` と `body` をそのまま写す。Issue のコメントには skill `review-pr` の `references/basis.md` の「Issue の決め方」のコマンド、PR のコメントには同じ文書の「PR のコメントの決定」のコマンドを使う。PR のコメントの決定は、同じ文書の「PR のコメントの決定」に当たる PR でだけ書く。無ければ「なし」と書く。Codex が使う MCP ツールの応答では、未編集かを確かめられない。
-- `agent-team.policy.toml` の `[external_participants]` や `[decision_makers]` に login を足す PR では、`references/basis.md` の「`[external_participants]` を変える PR」と「`[decision_makers]` に login を足す PR」の節の条件（marker の形、login ごとの件数、取り消し時点、一覧との一致）を自分で確め、確かめた結果を必ず渡す。決定の根拠は次のどちらかで、両方は要らない。
-  - PR のコメントにある hatai の決定コメント: `決定のコメント:` の行にその URL と本文を書く。
+- `agent-team.policy.toml` の `[external_participants]` や `[decision_makers]` に login を足す PR では、`references/basis.md` の「`[external_participants]` を変える PR」と「`[decision_makers]` に login を足す PR」の節の条件（marker の形、login ごとの件数、取り消し時点、一覧との一致）を自分で確め、確かめた結果を必ず渡す。決定の根拠は次のどちらかで、両方は要らない。`[external_participants]` に login を足す PR で渡す決定コメントは、PR のコメントに限る。
+  - その login を足すと書いた hatai の決定コメント: Issue と PR のどちらのコメントにあっても、`決定のコメント:` の行にその URL と本文を書く。`[decision_makers]` への追加では、作成者が `hatai` のものだけを渡す（「Issue の決め方」のコマンドは日常の判断者のコメントも出す）。
   - `[decision_makers]` への追加で、その login を足すと本文に書いた Issue に hatai が付けた `ready-for-agent`: 付けた人を skill `implement-issue` の `references/start.md`「Issue の読み方」のコマンドで確かめ、その結果（対象 Issue、ラベル、付けた人、時刻）を指示に書く。`決定のコメント:` の行は「なし」と書く。
 
 レビュー担当は、渡された確かめの結果を基準にする。
