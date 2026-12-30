@@ -130,7 +130,7 @@ PELWAY_DESKTOP_CHANNEL=production mise run desktop:package   # 本番の版。�
 - 検査が求める fuse の値は `apps/desktop/packaging/verify.ts` が設定とは別に持つ。fuse を変えるときは両方を直す。
 - fuse で有効にした asar の完全性の検査を、起動のときに実際に行うのは Windows と macOS だけで、Linux の Electron は行わない。
 - ライセンスの一覧は、配布物の `resources/licenses/` に入る。npm の分は、`apps/desktop/package.json` の `dependencies` から末端までたどって作る。`devDependencies` は入らないので、画面や main に含める依存は `dependencies` に書く。
-- AppImage の起動スクリプト（electron-builder が作る）は、ユーザー名前空間を使えない Linux では `--no-sandbox` を付けてアプリを起動する。
+- AppImage の起動スクリプト（electron-builder が作る）は、ユーザー名前空間を使えない Linux では `--no-sandbox` を付けてアプリを起動する。配布版はこのとき、理由を出して終わる（`apps/desktop/src/main/start-main.ts`）。
 
 ## 起動時間・メモリ・CPU を測る
 

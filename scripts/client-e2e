@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../client/apps/desktop"
 node node_modules/electron-vite/bin/electron-vite.js build
 # e2e の道具も Electron の本体を取ってくるが、一時的な失敗でやり直さない。ブラウザだけの試験では要らない。
-if [[ " $* " != *" --target "* || " $* " == *" electron "* ]]; then
+if [[ "$*" != *--target* || "$*" == *electron* ]]; then
   bun ../../scripts/install-electron.ts
 fi
 

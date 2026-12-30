@@ -55,6 +55,8 @@ interface Situation {
   /** false なら、HTML は読めても、画面の初期化が前回の終わり方を聞くところまで進まない。 */
   canRender?: boolean;
   isFirstInstance?: boolean;
+  /** AppImage の起動スクリプトなどが --no-sandbox を付けて起動した。 */
+  isSandboxDisabled?: boolean;
   /** 復旧の窓で押すボタン。 */
   recoveryAnswer?: "recovery-retry" | "recovery-quit";
 }
@@ -84,6 +86,7 @@ function fakeElectron(packaged: boolean, situation: Situation): { electron: Main
       commandLine: {
         appendSwitch: (name: string, value: string) => void registered.switches.set(name, value),
         removeSwitch: (name: string) => void registered.switches.delete(name),
+        hasSwitch: (name: string) => registered.switches.has(name),
       },
       on: (event: string, listener: () => void) => void registered.events.set(event, listener),
       whenReady: () => Promise.resolve(),
@@ -166,6 +169,7 @@ const ENV = {
 
 async function start(packaged: boolean, situation: Situation = {}): Promise<Registered> {
   const { electron, registered } = fakeElectron(packaged, situation);
+  if (situation.isSandboxDisabled) registered.switches.set("no-sandbox", "");
   // 起動手順は process へ記録のハンドラを足す。試験のプロセスの失敗を、それに飲み込ませない。
   const processOn = spyOn(process, "on").mockImplementation(() => process);
   const setTimer = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void) =>
@@ -198,6 +202,14 @@ test("配布版は同梱の画面を読み、その応答に、IPC で渡す接�
 test("macOS の Dock のアイコンは、開発版でだけ差し替える", async () => {
   expect((await start(false)).dockIcons).toHaveLength(1);
   expect((await start(true)).dockIcons).toEqual([]);
+});
+
+test("サンドボックスを切って起動された配布版は、理由を出して、画面を開かずに終わる", async () => {
+  const refused = await start(true, { isSandboxDisabled: true });
+  expect(refused.dialogs).toEqual([message("ja", "sandbox-title")]);
+  expect(refused.loaded).toEqual([]);
+  expect(refused.exits).toEqual(["quit"]);
+  expect((await start(false, { isSandboxDisabled: true })).loaded).toHaveLength(1);
 });
 
 test("宣言した invoke チャンネルそれぞれに main のハンドラがちょうど 1 つある", async () => {
