@@ -39,6 +39,7 @@ import {
   type SafeStorageLike,
 } from "./server-token";
 import { beginStart } from "./start-attempts";
+import { windowIcon } from "./window-icon";
 import { WINDOW_SIZE } from "./window-size";
 
 interface CommandLineSwitches {
@@ -57,6 +58,8 @@ interface AppLike {
   getVersion(): string;
   getLocale(): string;
   requestSingleInstanceLock(): boolean;
+  /** macOS だけにある。 */
+  dock?: { setIcon(path: string): void } | undefined;
 }
 
 interface BrowserWindowLike {
@@ -133,6 +136,7 @@ export function startMain(electron: MainElectron, env: EnvLike): Promise<void> {
   const devServerUrl = app.isPackaged ? undefined : env["ELECTRON_RENDERER_URL"];
   const trustedOrigin = (devServerUrl && originOf(devServerUrl)) || APP_ORIGIN;
   const rendererDir = join(import.meta.dirname, "../renderer");
+  const icon = windowIcon(import.meta.dirname, app.isPackaged);
   const localeOverride = devLocaleOverride(env, app.isPackaged);
   if (localeOverride !== undefined) app.commandLine.appendSwitch("lang", localeOverride);
   applyDebugPort(app.commandLine, env, app.isPackaged);
@@ -189,6 +193,7 @@ export function startMain(electron: MainElectron, env: EnvLike): Promise<void> {
       ...WINDOW_SIZE,
       // 枠を除いた大きさにしないと、3 列が並ぶ幅に足りなくなる。
       useContentSize: true,
+      icon,
       webPreferences: secureWebPreferences(join(import.meta.dirname, "../preload/index.cjs")),
     });
     // Windows のサインアウトや電源を切る操作では will-quit が来ない。
@@ -249,6 +254,8 @@ export function startMain(electron: MainElectron, env: EnvLike): Promise<void> {
       const options = { dialog, locale: locale(), userDataDir, saveDiagnostics: exportDiagnostics, showInFolder };
       if (!(await showRecovery(options))) return app.quit();
     }
+    // macOS は窓のアイコンを使わない。配布版のアプリのアイコンは electron-builder が付ける。
+    if (!app.isPackaged) app.dock?.setIcon(icon);
     createWindow();
   });
 

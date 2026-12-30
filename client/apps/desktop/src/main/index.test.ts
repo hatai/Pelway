@@ -30,6 +30,7 @@ interface Registered {
   opened: string[];
   isPermitted: ((contents: null, permission: string, origin: string) => boolean) | null;
   crashReporter: unknown[];
+  dockIcons: string[];
   events: Map<string, () => void>;
   menu: { label: string; submenu?: { click: () => void }[] }[];
   dialogs: string[];
@@ -69,6 +70,7 @@ function fakeElectron(packaged: boolean, situation: Situation): { electron: Main
     opened: [],
     isPermitted: null,
     crashReporter: [],
+    dockIcons: [],
     events: new Map(),
     menu: [],
     dialogs: [],
@@ -91,6 +93,7 @@ function fakeElectron(packaged: boolean, situation: Situation): { electron: Main
       getVersion: () => "0.0.0",
       getLocale: () => "ja",
       requestSingleInstanceLock: () => situation.isFirstInstance ?? true,
+      dock: { setIcon: (path: string) => void registered.dockIcons.push(path) },
     },
     BrowserWindow: class {
       on(event: string, listener: () => void) {
@@ -190,6 +193,11 @@ test("配布版は同梱の画面を読み、その応答に、IPC で渡す接�
   expect(registered.ipc.get(SERVER_CONFIG_CHANNEL)!({ senderFrame: { url: PAGE } })).toEqual({
     serverUrl: "http://127.0.0.1:9999",
   });
+});
+
+test("macOS の Dock のアイコンは、開発版でだけ差し替える", async () => {
+  expect((await start(false)).dockIcons).toHaveLength(1);
+  expect((await start(true)).dockIcons).toEqual([]);
 });
 
 test("宣言した invoke チャンネルそれぞれに main のハンドラがちょうど 1 つある", async () => {

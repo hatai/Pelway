@@ -387,7 +387,7 @@ run = "bun scripts/verify-plan.ts --dry-run"
 
 # client/（Electron と Octane の画面。ADR 0014）のタスク。手順は client/README.md。
 [tasks."client:bootstrap"]
-description = "client/ の依存を bun.lock どおりに入れる（Electron の本体は client:dev と client:e2e が取ってくる）"
+description = "client/ の依存を bun.lock どおりに入れる（Electron の本体は、使うタスクが取ってくる）"
 dir = "{{config_root}}/client"
 run = "bun install --frozen-lockfile"
 
@@ -395,8 +395,8 @@ run = "bun install --frozen-lockfile"
 description = "ローカルの Pelway サーバーと Electron の開発版を一緒に起動する（止めるとサーバーも止まる）"
 depends = ["client:bootstrap"]
 dir = "{{config_root}}/client"
-# electron-vite は Electron の本体が無いと取りに行かずに失敗するので、先に取ってくる（あれば何もしない）。
-run = ["node apps/desktop/node_modules/electron/install.js", "bun scripts/dev.ts"]
+# electron-vite は Electron の本体が無いと取りに行かずに失敗するので、先に取ってくる（あれば何もしない。一時的な失敗ではやり直す）。
+run = ["bun scripts/install-electron.ts", "bun scripts/dev.ts"]
 
 [tasks."client:stop"]
 description = "この worktree の client:dev を、記録した PID で止める（ほかの worktree の開発版は止めない）"
@@ -408,10 +408,26 @@ description = "ビルドしたアプリの起動時間・メモリ・CPU を測�
 depends = ["client:bootstrap"]
 dir = "{{config_root}}/client"
 run = [
-  "node apps/desktop/node_modules/electron/install.js",
+  "bun scripts/install-electron.ts",
   "cd apps/desktop && bun run build",
   "bun scripts/perf.ts measure",
 ]
+
+[tasks."desktop:package"]
+description = "この OS 向けの署名なしの配布物を client/apps/desktop/dist/<系統>/ に作る（系統は PELWAY_DESKTOP_CHANNEL。client/README.md）"
+depends = ["client:bootstrap"]
+dir = "{{config_root}}/client/apps/desktop"
+run = [
+  "bun ../../scripts/install-electron.ts",
+  "node node_modules/electron-vite/bin/electron-vite.js build",
+  "node node_modules/electron-builder/cli.js --config electron-builder.config.ts --publish never",
+]
+
+[tasks."desktop:verify-package"]
+description = "desktop:package で作った配布物の fuse・asar・ライセンスの一覧を検査し、sha256 を出す"
+depends = ["client:bootstrap"]
+dir = "{{config_root}}/client/apps/desktop"
+run = "bun packaging/verify.ts"
 
 [tasks."client:storybook"]
 description = "UI 部品のカタログ（Storybook）を開く。サーバーも Electron も要らない"

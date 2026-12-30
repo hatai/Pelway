@@ -52,7 +52,7 @@ typography の `--pw-type-*` は CSS の `font` shorthand なので、`font` プ
 リポジトリの直下で次を実行する。
 
 ```bash
-mise run client:bootstrap   # 依存を入れる（Electron の本体は client:dev と client:e2e が取ってくる）
+mise run client:bootstrap   # 依存を入れる（Electron の本体は、使うタスクが取ってくる）
 mise run client:dev         # ローカルの Pelway サーバーと Electron の開発版を一緒に起動する
 mise run client:stop        # この worktree の client:dev を止める
 mise run client:storybook   # UI 部品のカタログ（Storybook）を開く
@@ -60,6 +60,8 @@ mise run client:verify      # client/ の自動検査をまとめて回す（内
 mise run client:vrt         # カタログの全ストーリーを撮り、基準の画像と比べる
 mise run client:e2e         # ビルドしたアプリを Electron とブラウザで開いて試験する（docs/client-ui-testing.md の 5 節）
 mise run client:real-server # 通信層を、ビルドした本物のデモサーバーにつないで試験する
+mise run desktop:package    # この OS 向けの署名なしの配布物を作る（下の「配布物を作る」）
+mise run desktop:verify-package # 作った配布物を検査し、sha256 を出す
 ```
 
 デモ機の Windows で、まっさらな状態から起動する手順と実機での確認項目は [docs/testing/windows-client-dev.md](../docs/testing/windows-client-dev.md) にある。
@@ -113,6 +115,22 @@ bun client/scripts/dev-drive.ts click --role button --name 投稿 --write
 - 要素は、支援技術に見える役割と名前で指す。合う要素が無いときは、同じ役割の要素の名前を並べて失敗する。
 - `type` は `input` と `textarea` の末尾に文字を足す。いま入っている文字は消さない。
 - ポートは開いている間、この PC のどのプログラムからも操作できる。そのため普段の `client:dev` でも、パッケージにした版でも、起動引数で指定されても開かない（`apps/desktop/src/main/debug-port.ts`）。
+
+## 配布物を作る
+
+`mise run desktop:package` は、動かした OS 向けの配布物だけを `apps/desktop/dist/<系統>/` に作る。`mise run desktop:verify-package` は、その配布物の fuse・asar・ライセンスの一覧を確かめて sha256 を出し、外れがあれば失敗する。
+
+```bash
+mise run desktop:package && mise run desktop:verify-package
+PELWAY_DESKTOP_CHANNEL=production mise run desktop:package   # 本番の版。検査のときも同じ値を渡す
+```
+
+- 系統は `PELWAY_DESKTOP_CHANNEL` で選び、未設定なら試しの版になる。名前・アプリの ID・アイコンは `apps/desktop/packaging/channel.ts` で分ける。開発版（`client:dev`）のアイコンは `apps/desktop/src/main/window-icon.ts` が選ぶ。名前が違うので、ユーザーデータは系統ごとに分かれる。
+- 設定は `apps/desktop/electron-builder.config.ts`。署名はしない。署名して作るときの設定は `electron-builder.signed.config.ts` に分けてあり、まだどのタスクからも使わない。
+- 検査が求める fuse の値は `apps/desktop/packaging/verify.ts` が設定とは別に持つ。fuse を変えるときは両方を直す。
+- fuse で有効にした asar の完全性の検査を、起動のときに実際に行うのは Windows と macOS だけで、Linux の Electron は行わない。
+- ライセンスの一覧は、配布物の `resources/licenses/` に入る。npm の分は、`apps/desktop/package.json` の `dependencies` から末端までたどって作る。`devDependencies` は入らないので、画面や main に含める依存は `dependencies` に書く。
+- AppImage の起動スクリプト（electron-builder が作る）は、ユーザー名前空間を使えない Linux では `--no-sandbox` を付けてアプリを起動する。
 
 ## 起動時間・メモリ・CPU を測る
 
