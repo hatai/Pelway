@@ -10,3 +10,20 @@ export type AxeException = {
 };
 
 export const axeExceptions: readonly AxeException[] = [];
+
+export function withoutAxeExceptions<T extends { id: string }>(
+  violations: readonly T[],
+  story: string,
+  exceptions: readonly AxeException[] = axeExceptions,
+): T[] {
+  const allowed = new Set(
+    exceptions.filter((exception) => exception.story === story).map((exception) => exception.rule),
+  );
+  return violations.filter(({ id }) => !allowed.has(id));
+}
+
+export function incompleteAxeExceptions(exceptions: readonly AxeException[]): AxeException[] {
+  return exceptions.filter(
+    (exception) => exception.story.trim() === "" || exception.rule.trim() === "" || exception.reason.trim() === "",
+  );
+}

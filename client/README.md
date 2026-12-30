@@ -207,7 +207,7 @@ PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost
 - カタログの上のツールバーで、部品に出す言語と配色を切り替えられる。`locale` を受け取る部品には、ストーリーに書いた初期値ではなくツールバーで選んだ言語が渡る。
 - 言語だけが違うストーリーは足さない。英語で見たいときはツールバーを English にする。
 - 部品に状態や見た目を足す・変えるときは、その状態のストーリーも同じ変更で足す・直す。操作した後にだけ出る状態（失敗の表示など）は、`play` でその操作をして、表示が出るまで待つ。状態の抜けは検査では見つからないので、レビューで見る。
-- `test/ui-stories.test.ts` は、全ストーリーを `play` まで進めてから axe-core で調べ、違反があれば失敗する。許す例外が要るときは `client/test/axe-exceptions.ts` に理由を書いて足す。テストの中で個別に除外しない。
+- `test/ui-stories.test.ts` は、全ストーリーを `play` まで進めてから document 全体を axe-core で調べ、違反があれば失敗する。部品だけのカタログにはページの唯一の `<h1>` が無いのが普通なので `page-has-heading-one` だけ外し、landmark やページの題名などのページ単位のルールは残す。許す例外が要るときは `client/test/axe-exceptions.ts` に理由を書いて足す。テストの中で個別に除外しない。
 - meta の `component` には、見せる部品を `packages/ui/src/story.tsx` の `asReact` で包んで渡す。検査はこれで部品とストーリーを結び付ける。共通の見本は `story-fixtures.ts` にある。見本には架空のデータだけを書く。
 - callback には `storybook/test` の `fn()` を渡す。呼ばれた内容が Actions に出る。
 - Storybook は React 用のもので、`asReact` が Octane の部品を載せる（[Octane の公式の例](https://github.com/octanejs/octane/tree/main/examples/storybook)と同じ形）。React はストーリー（`*.stories.tsx`）・`src/story.tsx`・Storybook の設定（`.storybook/preview.ts`）だけが使い、製品のコードからの import は lint が止める。
@@ -216,7 +216,7 @@ PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost
 
 ## 部品の画像の比較（VRT）
 
-`mise run client:vrt` は、カタログの全ストーリーを Chromium で撮り、`packages/ui/vrt/stories.e2e.ts-snapshots/` の基準の画像と比べる。違えば失敗し、出力の `diff:` の行が、違う所を示す画像を指す。CI の画像は残らないので、手元で回して見る。
+`mise run client:vrt` は、カタログの全ストーリーを Chromium で撮り、`packages/ui/vrt/stories.e2e.ts-snapshots/` の基準の画像と比べる。言語だけが違うストーリーは足さないが、英語で撮る対象は `packages/ui/vrt/stories.e2e.ts` の `ENGLISH_TARGETS` が持ち、toolbar の English に切り替えて日本語とは別名の基準と比べる。違えば失敗し、出力の `diff:` の行が、違う所を示す画像を指す。CI の画像は残らないので、手元で回して見る。
 
 - 見た目を変える・ストーリーを足すときは、`mise run client:vrt -- -u` で基準を撮り直し、画像を見て確かめてから同じ変更でコミットする。PR では、GitHub の差分の画面で変更の前後を見比べる。
 - `-u` は、撮るたびに画像が変わるストーリーでも合格になる。撮り直した後に `mise run client:vrt -- --grep <ストーリーの id> --repeat-each 5` で比べ、毎回合うことを確かめる。id は基準の画像のファイル名の `-chromium-linux.png` より前の部分（例: `badge--info`）。会話がスクロールするストーリーで位置が 1px ずれることがあり、スクロールしない長さの内容にすると安定する。
