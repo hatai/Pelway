@@ -73,14 +73,18 @@ enum Op {
         blank: bool,
     },
     /// 本文の改訂。版をずらす・承認者以外・空本文をフラグで選ぶ。
+    /// `same_body` なら本文を変えない（版だけが進み、内容の条件と版の条件を分けられる）。
     Revise {
         card: usize,
         by: usize,
         stale_version: bool,
         empty_body: bool,
+        same_body: bool,
         body_variant: u8,
     },
     /// 疑似送信の承認。版・hash・送り方をずらすか、承認者以外かをフラグで選ぶ。
+    /// `use_historical` なら、改訂前に実際に表示されていた版と hash の組を使う
+    /// （未来の版や固定値でない、現実の失効の入力）。
     Approve {
         card: usize,
         by: usize,
@@ -88,6 +92,7 @@ enum Op {
         stale_version: bool,
         bad_hash: bool,
         wrong_route: bool,
+        use_historical: bool,
     },
     /// 外部への送信。`abort` なら予約だけして送信前に中止し、そうでなければ
     /// 開始を記録して `result`（0=Sent, 1=NotSent, 2=Unknown）で終える。
@@ -112,8 +117,8 @@ fn arb_op() -> impl Strategy<Value = Op> {
     prop_oneof![
         2 => (0..CARDS, 0..MEMBERS, any::<u8>()).prop_map(|(card, decider, body_variant)| Op::Create { card, decider, body_variant }),
         2 => (0..CARDS, 0..MEMBERS, any::<bool>()).prop_map(|(card, author, blank)| Op::Comment { card, author, blank }),
-        2 => (0..CARDS, 0..MEMBERS, any::<bool>(), any::<bool>(), any::<u8>())
-            .prop_map(|(card, by, stale_version, empty_body, body_variant)| Op::Revise { card, by, stale_version, empty_body, body_variant }),
+        2 => (0..CARDS, 0..MEMBERS, any::<bool>(), any::<bool>(), any::<bool>(), any::<u8>())
+            .prop_map(|(card, by, stale_version, empty_body, same_body, body_variant)| Op::Revise { card, by, stale_version, empty_body, same_body, body_variant }),
         3 => (
             0..CARDS,
             0..MEMBERS,
@@ -121,14 +126,16 @@ fn arb_op() -> impl Strategy<Value = Op> {
             any::<bool>(),
             any::<bool>(),
             any::<bool>(),
+            any::<bool>(),
         )
-            .prop_map(|(card, by, key, stale_version, bad_hash, wrong_route)| Op::Approve {
+            .prop_map(|(card, by, key, stale_version, bad_hash, wrong_route, use_historical)| Op::Approve {
                 card,
                 by,
                 key,
                 stale_version,
                 bad_hash,
                 wrong_route,
+                use_historical,
             }),
         3 => (0..CARDS, 0..KEYS, 0u8..3, any::<bool>())
             .prop_map(|(card, key, result, abort)| Op::LiveSend { card, key, result, abort }),
@@ -290,15 +297,52 @@ fn check_send_log(ledger: &ApprovalLedger, approved: &[(CardId, u64, String)]) {
     }
 }
 
+/// 承認要求の結び付き（冪等キーの比較単位）。`ApprovalBinding` と同じ構成で、
+/// 送り方は含めない（同じキー・同じ結び付きなら送り方の違う再送もリプレイになる）。
+fn binding_of(req: &ApproveRequest) -> (CardId, u64, String) {
+    (
+        req.card_id.clone(),
+        req.card_version,
+        req.snapshot_hash.clone(),
+    )
+}
+
+/// カードがいま見せている (版, hash) を履歴に残す。改訂前に実際に表示された
+/// 承認情報を、失効の検査の入力に使うため。
+fn record_history(
+    ledger: &ApprovalLedger,
+    history: &mut std::collections::HashMap<usize, Vec<(u64, String)>>,
+) {
+    for i in 0..CARDS {
+        if let Some(c) = ledger.card(&card_id(i)) {
+            let pairs = history.entry(i).or_default();
+            let pair = (c.card_version, c.snapshot_hash.clone());
+            if !pairs.contains(&pair) {
+                pairs.push(pair);
+            }
+        }
+    }
+}
+
 /// 生成した操作列を台帳に流す。状態が変わりうる境界（部分操作の前後）ごとに
 /// 遷移と不変条件を確かめ、エラーを返した操作については台帳が無変化であることを確かめる。
 fn run_ops(ops: &[Op]) {
     let mut ledger = ApprovalLedger::new();
     // 通った承認（begin_approve が予約を返した要求）の記録。
     let mut approved: Vec<(CardId, u64, String)> = Vec::new();
+    // 完了した冪等キー: キーの番号 → (そのときの要求, 最初の応答)。
+    // 再送は最初と同じ応答が返り、違う内容は拒否されることを確かめるのに使う。
+    let mut completed: std::collections::HashMap<
+        usize,
+        (ApproveRequest, pelway_contract::approval::ApproveOutcome),
+    > = std::collections::HashMap::new();
+    // カードごとの、かつて表示された (版, hash) の履歴。
+    let mut history: std::collections::HashMap<usize, Vec<(u64, String)>> =
+        std::collections::HashMap::new();
     for (step, op) in ops.iter().enumerate() {
         let context = format!("step {step}: {op:?}");
         let op_start = observe(&ledger);
+        record_history(&ledger, &mut history);
         let mut prev = op_start.clone();
         // 部分操作の境界。遷移と不変条件を確かめて観測を進める。
         macro_rules! boundary {
@@ -306,11 +350,13 @@ fn run_ops(ops: &[Op]) {
                 let cur = observe(&ledger);
                 check_boundary(&prev, &cur, false, &context);
                 prev = cur;
+                record_history(&ledger, &mut history);
             }};
             (composite) => {{
                 let cur = observe(&ledger);
                 check_boundary(&prev, &cur, true, &context);
                 prev = cur;
+                record_history(&ledger, &mut history);
             }};
         }
         // エラーを返した操作は台帳を変えない（複合操作の巻き戻しを含む）。
@@ -372,6 +418,7 @@ fn run_ops(ops: &[Op]) {
                 by,
                 stale_version,
                 empty_body,
+                same_body,
                 body_variant,
             } => {
                 let Some(current) = ledger.card(&card_id(*card)) else {
@@ -384,9 +431,14 @@ fn run_ops(ops: &[Op]) {
                 };
                 let body = if *empty_body {
                     " ".to_owned()
+                } else if *same_body {
+                    // 本文を変えない改訂。版だけが進むので、版と内容（hash）の
+                    // 条件を分けて確かめられる。
+                    current.payload.body.clone()
                 } else {
                     format!("直し {body_variant}")
                 };
+                let version_before = current.card_version;
                 let errored = ledger
                     .revise_body(
                         ReviseRequest {
@@ -398,6 +450,16 @@ fn run_ops(ops: &[Op]) {
                     )
                     .is_err();
                 boundary!(atomic);
+                if !errored {
+                    // 改訂の成功は版を 1 つだけ上げる。上がらなければ改訂前の承認が
+                    // 無効にならず、失効の仕組みそのものが崩れる。
+                    let after = ledger.card(&card_id(*card)).expect("改訂したカードが無い");
+                    assert_eq!(
+                        after.card_version,
+                        version_before + 1,
+                        "改訂で版が 1 つだけ上がらない: {context}"
+                    );
+                }
                 atomic_if_errored!(errored);
             }
             Op::Approve {
@@ -407,20 +469,38 @@ fn run_ops(ops: &[Op]) {
                 stale_version,
                 bad_hash,
                 wrong_route,
+                use_historical,
             } => {
                 let Some(current) = ledger.card(&card_id(*card)) else {
                     continue;
                 };
-                let version = if *stale_version {
-                    current.card_version.wrapping_add(1)
+                let current = current.clone();
+                // 改訂前に実際に表示されていた (版, hash) の組。失効の現実の入力。
+                let historical = if *use_historical {
+                    history.get(card).and_then(|pairs| {
+                        pairs
+                            .iter()
+                            .find(|(v, _)| *v < current.card_version)
+                            .cloned()
+                    })
                 } else {
-                    current.card_version
+                    None
                 };
-                let hash = if *bad_hash {
-                    "sha256:0000000000000000000000000000000000000000000000000000000000000000"
-                        .to_owned()
+                let (version, hash) = if let Some((v, h)) = historical {
+                    (v, h)
                 } else {
-                    current.snapshot_hash.clone()
+                    let version = if *stale_version {
+                        current.card_version.wrapping_add(1)
+                    } else {
+                        current.card_version
+                    };
+                    let hash = if *bad_hash {
+                        "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+                            .to_owned()
+                    } else {
+                        current.snapshot_hash.clone()
+                    };
+                    (version, hash)
                 };
                 let req = ApproveRequest {
                     card_id: card_id(*card),
@@ -438,12 +518,53 @@ fn run_ops(ops: &[Op]) {
                     && !wrong_route;
                 let is_decider = member(*by) == current.decider;
                 let sends_before = ledger.send_log().len();
+                let prior = completed.get(ki).cloned();
+                let same_binding = prior
+                    .as_ref()
+                    .map(|(orig_req, _)| binding_of(orig_req) == binding_of(&req))
+                    .unwrap_or(false);
                 // 公開の合成操作 approve() をそのまま呼ぶ。予約・送り方の検査・
                 // 疑似送信・巻き戻しを内側で一気に行うので、外からは 1 つの
                 // 境界（macro）として観測する。内部を真似て再実装すると、
                 // approve() 自身の検査（送り方の相違など）を試験できない。
-                let errored = ledger.approve(req.clone(), &member(*by)).is_err();
+                let result = ledger.approve(req.clone(), &member(*by));
                 boundary!(composite);
+                match result {
+                    Ok(outcome) => {
+                        if let Some((_, orig_outcome)) = &prior {
+                            assert!(same_binding, "同じキーで違う内容が通った: {context}");
+                            // 完了済みの再送: 最初と同じ応答で、送信は増えず台帳は変わらない。
+                            assert_eq!(
+                                &outcome, orig_outcome,
+                                "リプレイの応答が最初と違う: {context}"
+                            );
+                            assert_eq!(
+                                ledger.send_log().len(),
+                                sends_before,
+                                "リプレイで送信が増えた: {context}"
+                            );
+                            assert_eq!(
+                                op_start,
+                                observe(&ledger),
+                                "リプレイで台帳が変わった: {context}"
+                            );
+                        } else {
+                            // 新規の完了は、版・hash・送り方が今のカードと一致し、
+                            // 操作者が承認者のときだけ。
+                            assert!(correct && is_decider, "不正な承認が通った: {context}");
+                            completed.insert(*ki, (req.clone(), outcome));
+                        }
+                    }
+                    Err(_) => {
+                        // 完了済みと同じ内容の再送を承認者が出せば、必ず最初の結果が返る。
+                        // エラーにする回帰はここで拾う。
+                        assert!(
+                            !(same_binding && is_decider),
+                            "完了済みの再送がエラーになった: {context}"
+                        );
+                        atomic_if_errored!(true);
+                    }
+                }
                 // 送信が増えるのは、版・hash・送り方のすべてが今のカードと一致し、
                 // 操作者が承認者のときだけ（内容固定・失効・身元）。不正な入力や
                 // 他人の操作で送られることは、完了済みキーの再送でも起きない。
@@ -459,7 +580,6 @@ fn run_ops(ops: &[Op]) {
                         req.snapshot_hash.clone(),
                     ));
                 }
-                atomic_if_errored!(errored);
             }
             Op::LiveSend {
                 card,
@@ -478,10 +598,42 @@ fn run_ops(ops: &[Op]) {
                     idempotency_key: key(*ki),
                 };
                 let decider = current.decider.clone();
+                let prior = completed.get(ki).cloned();
+                let same_binding = prior
+                    .as_ref()
+                    .map(|(orig_req, _)| binding_of(orig_req) == binding_of(&req))
+                    .unwrap_or(false);
+                let sends_before = ledger.send_log().len();
                 match ledger.begin_approve(&req, &decider) {
-                    Err(_) => atomic_if_errored!(true),
-                    Ok(BeginApproval::Replay(_)) => boundary!(atomic),
+                    Err(_) => {
+                        // 完了済みと同じ内容の再送は、必ず最初の結果が返る。
+                        assert!(!same_binding, "完了済みの再送がエラーになった: {context}");
+                        atomic_if_errored!(true);
+                    }
+                    Ok(BeginApproval::Replay(outcome)) => {
+                        // リプレイは最初と同じ応答で、送信は増えず台帳は変わらない。
+                        if let Some((_, orig_outcome)) = &prior {
+                            assert_eq!(
+                                &outcome, orig_outcome,
+                                "リプレイの応答が最初と違う: {context}"
+                            );
+                        }
+                        assert_eq!(
+                            ledger.send_log().len(),
+                            sends_before,
+                            "リプレイで送信が増えた: {context}"
+                        );
+                        assert_eq!(
+                            op_start,
+                            observe(&ledger),
+                            "リプレイで台帳が変わった: {context}"
+                        );
+                        boundary!(atomic);
+                    }
                     Ok(BeginApproval::Reserved(ticket)) => {
+                        // 予約が通るのはキーに記録が無いときだけ。完了済みなら
+                        // 同じ内容はリプレイに、違う内容は冪等キーの検査で断られる。
+                        assert!(prior.is_none(), "完了済みのキーで予約が通った: {context}");
                         approved.push((
                             req.card_id.clone(),
                             req.card_version,
@@ -510,18 +662,96 @@ fn run_ops(ops: &[Op]) {
                                     reason: "timeout".to_owned(),
                                 },
                             };
+                            let operation_id = format!("op-{step}");
+                            let attempts_before = ledger
+                                .card(&card_id(*card))
+                                .map(|c| c.send_attempts.len())
+                                .unwrap_or(0);
                             let started = ledger.start_send(
                                 ticket,
-                                format!("op-{step}").as_str().into(),
+                                operation_id.as_str().into(),
                                 SendRouteKind::Live,
                                 100,
                             );
                             match started {
                                 Err(_) => boundary!(atomic),
                                 Ok(started) => {
-                                    let _ = ledger.finish_send(started, send_result);
+                                    // 開始の成功の直後: 送信中のままで、結果の無い
+                                    // 試行が 1 件増えて記録されている。
+                                    let during =
+                                        ledger.card(&card_id(*card)).expect("開始したカードが無い");
+                                    assert_eq!(
+                                        during.state,
+                                        TaskState::Sending,
+                                        "開始の直後に送信中でない: {context}"
+                                    );
+                                    assert_eq!(
+                                        during.send_attempts.len(),
+                                        attempts_before + 1,
+                                        "開始で試行が 1 件増えない: {context}"
+                                    );
+                                    let attempt = during.send_attempts.last().expect("試行が無い");
+                                    assert!(
+                                        attempt.result.is_none(),
+                                        "開始の直後に結果がある: {context}"
+                                    );
+                                    assert_eq!(
+                                        attempt.operation_id.as_str(),
+                                        operation_id,
+                                        "試行の operation_id が違う: {context}"
+                                    );
+                                    assert_eq!(
+                                        attempt.route,
+                                        Some(SendRouteKind::Live),
+                                        "試行の送り方が違う: {context}"
+                                    );
+                                    boundary!(atomic);
+                                    let version_before_finish = during.card_version;
+                                    let finished = ledger.finish_send(started, send_result.clone());
                                     // 終了の境界: 送信中 → 結果に応じた状態。
                                     boundary!(atomic);
+                                    if let Ok(outcome) = finished {
+                                        // 与えた結果が要求する状態と記録:
+                                        // Sent→送信済み・顧客回答待ち、NotSent→送信承認待ち、
+                                        // Unknown→結果不明（人の確定を待つ。確定はまだ無い）。
+                                        let expected_state = match &send_result {
+                                            SendResult::Sent { .. } => TaskState::SentAwaitingReply,
+                                            SendResult::NotSent { .. } => {
+                                                TaskState::AwaitingSendApproval
+                                            }
+                                            SendResult::Unknown { .. } => TaskState::OutcomeUnknown,
+                                        };
+                                        assert_eq!(
+                                            outcome.state, expected_state,
+                                            "応答の状態が結果と不整合: {context}"
+                                        );
+                                        let after = ledger
+                                            .card(&card_id(*card))
+                                            .expect("終えたカードが無い");
+                                        assert_eq!(
+                                            after.state, expected_state,
+                                            "結果に応じた状態でない: {context}"
+                                        );
+                                        assert_eq!(
+                                            after.card_version,
+                                            version_before_finish + 1,
+                                            "終了で版が 1 つだけ上がらない: {context}"
+                                        );
+                                        let attempt =
+                                            after.send_attempts.last().expect("試行が無い");
+                                        assert_eq!(
+                                            attempt.result.as_ref(),
+                                            Some(&send_result),
+                                            "試行に与えた結果が記録されていない: {context}"
+                                        );
+                                        if matches!(send_result, SendResult::Unknown { .. }) {
+                                            assert!(
+                                                attempt.confirmation.is_none(),
+                                                "結果不明なのに確定がある: {context}"
+                                            );
+                                        }
+                                        completed.insert(*ki, (req.clone(), outcome));
+                                    }
                                 }
                             }
                         }
@@ -549,16 +779,17 @@ fn run_ops(ops: &[Op]) {
                 } else {
                     MemberKind::Human
                 };
+                let confirm_result = if *sent {
+                    ConfirmedResult::Sent
+                } else {
+                    ConfirmedResult::NotSent
+                };
                 let errored = ledger
                     .confirm_outcome(
                         ConfirmOutcomeRequest {
                             card_id: card_id(*card),
                             card_version: version,
-                            result: if *sent {
-                                ConfirmedResult::Sent
-                            } else {
-                                ConfirmedResult::NotSent
-                            },
+                            result: confirm_result,
                             basis: if *empty_basis {
                                 " ".to_owned()
                             } else {
@@ -571,6 +802,19 @@ fn run_ops(ops: &[Op]) {
                     )
                     .is_err();
                 boundary!(atomic);
+                if !errored {
+                    // 確定の成功は、選んだ結果が要求する状態へ移す
+                    // （Sent→送信済み・顧客回答待ち、NotSent→送信承認待ち）。
+                    let after = ledger.card(&card_id(*card)).expect("確定したカードが無い");
+                    let expected_state = match confirm_result {
+                        ConfirmedResult::Sent => TaskState::SentAwaitingReply,
+                        ConfirmedResult::NotSent => TaskState::AwaitingSendApproval,
+                    };
+                    assert_eq!(
+                        after.state, expected_state,
+                        "確定の結果に応じた状態でない: {context}"
+                    );
+                }
                 atomic_if_errored!(errored);
             }
         }
