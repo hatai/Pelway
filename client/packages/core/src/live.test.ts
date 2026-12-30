@@ -244,7 +244,7 @@ describe("投稿", () => {
     const { server, session, bodies, draft } = setup();
     await session.refresh();
     // GET の応答を保留し、POST が保留した取り直しの完了を待つことを確かめる。
-    // 要求を受けた時点の一覧を写し取ってから、取り直しの完了を待って返す。
+    // 要求を受けた時点の一覧を写し取ってから、releaseMessages が解放されるまで応答を保留する。
     const listed = Promise.withResolvers<void>();
     const releaseMessages = Promise.withResolvers<void>();
     server.responder = async (request, serve) => {
