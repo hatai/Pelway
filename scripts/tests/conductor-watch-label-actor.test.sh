@@ -96,7 +96,7 @@ start_watch() {
   MOCK_COMMENTS_FAIL="${MOCK_COMMENTS_FAIL:-}" \
   XDG_STATE_HOME="$ROOT/state" PATH="$ROOT/bin:$PATH" \
   PELWAY_PATROL_STATE="$ROOT/state/pelway/patrol-state.json" \
-  PELWAY_BOARD_SNAPSHOT="" \
+  PELWAY_BOARD_QUEUE_DIR="$ROOT/queue" PELWAY_BOARD_SNAPSHOT="" \
     bash "$ROOT/repo/scripts/conductor-watch.sh" >>"$ROOT/out.log" 2>&1 &
   WPID=$!
 }
@@ -136,6 +136,14 @@ T0="2026-11-17T01:00:00Z"       # イベントの時刻
 T1H="2026-11-17T00:00:00Z"      # 1 時間前（裏付けになる窓の中）
 T48H="2026-11-15T01:00:00Z"     # 48 時間前（窓の外）
 TAFT="2026-11-17T02:00:00Z"     # イベントの後（裏付けにならない）
+
+# 呼び出し元のキュー（本物の場所と同じ渡し方）に置いた要求は、試験の巡回に取られない（Issue #1386）。
+OUTER_QUEUE="$ROOT/outer-queue"
+mkdir -p "$OUTER_QUEUE"
+echo '{"probe": true}' > "$OUTER_QUEUE/probe.json"
+PELWAY_BOARD_QUEUE_DIR="$OUTER_QUEUE" run_cycles 2
+check "a caller's board queue is not drained by the test watcher" \
+  eq "$(ls "$OUTER_QUEUE")" "probe.json"
 
 # 1. 初回観測は基準化だけ（過去のイベントを遡って報告しない。#188 の遡及処理は対象外）
 mock_events "$(jarr "$(lev 1 unlabeled needs-human pelway-dev[bot] 188 "$T0")")"

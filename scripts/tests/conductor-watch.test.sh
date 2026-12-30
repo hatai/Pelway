@@ -93,7 +93,7 @@ EOF
 start_watch() {
   MOCK="$MOCK" SLEEP_MAX="${SLEEP_MAX:-}" MOCK_ISSUE_FAIL="${MOCK_ISSUE_FAIL:-}" \
   MOCK_PR_FAIL="${MOCK_PR_FAIL:-}" XDG_STATE_HOME="$ROOT/state" PATH="$ROOT/bin:$PATH" \
-  T3_BIN="${T3_BIN:-$ROOT/bin/t3}" PELWAY_BOARD_SNAPSHOT="" \
+  T3_BIN="${T3_BIN:-$ROOT/bin/t3}" PELWAY_BOARD_QUEUE_DIR="$ROOT/queue" PELWAY_BOARD_SNAPSHOT="" \
     bash "$ROOT/repo/scripts/conductor-watch.sh" >>"$ROOT/out.log" 2>&1 &
   WPID=$!
 }
@@ -169,6 +169,14 @@ cat > "$ROOT/state/pelway/patrol-state.json" <<'EOF'
 EOF
 
 # --- ここから巡回の動作（Issue 11 と PR 101 を追う） ---
+
+# 呼び出し元のキュー（本物の場所と同じ渡し方）に置いた要求は、試験の巡回に取られない（Issue #1386）。
+OUTER_QUEUE="$ROOT/outer-queue"
+mkdir -p "$OUTER_QUEUE"
+echo '{"probe": true}' > "$OUTER_QUEUE/probe.json"
+PELWAY_BOARD_QUEUE_DIR="$OUTER_QUEUE" run_cycles 2
+check "a caller's board queue is not drained by the test watcher" \
+  eq "$(ls "$OUTER_QUEUE")" "probe.json"
 
 # 0. agent:working で PR がまだ無い → 実装担当の作業待ち
 mock_issues "$(jarr "$(iss 11 OPEN agent:working)")"
