@@ -23,23 +23,37 @@ import {
 const trusted = { senderFrame: { url: "pelway://app/index.html" } };
 const untrusted = { senderFrame: { url: "https://evil.example/" } };
 
+function fakeEncryptedBytes(text: string, tag = "v11") {
+  return Buffer.concat([Buffer.from(tag, "utf8"), Buffer.from(text, "utf8").reverse()]);
+}
+
 function fakeSafeStorage(available = true) {
-  let encryptionAvailable = available;
   const encrypted: string[] = [];
   return {
     encrypted,
-    setAvailable(value: boolean) {
-      encryptionAvailable = value;
-    },
-    isEncryptionAvailable: () => encryptionAvailable,
-    encryptString(text: string) {
+    isAsyncEncryptionAvailable: async () => available,
+    async encryptStringAsync(text: string) {
       encrypted.push(text);
-      return Buffer.from(text, "utf8").reverse();
+      return fakeEncryptedBytes(text);
     },
-    decryptString(encryptedBuffer: Buffer) {
-      return Buffer.from(encryptedBuffer).reverse().toString("utf8");
+    async decryptStringAsync(encryptedBuffer: Buffer) {
+      const tag = encryptedBuffer.subarray(0, 3).toString("utf8");
+      return {
+        result: Buffer.from(encryptedBuffer.subarray(3)).reverse().toString("utf8"),
+        shouldReEncrypt: tag !== "v11",
+      };
     },
   };
+}
+
+async function withPlatform<T>(platform: typeof process.platform, run: () => Promise<T>): Promise<T> {
+  const original = process.platform;
+  Object.defineProperty(process, "platform", { value: platform });
+  try {
+    return await run();
+  } finally {
+    Object.defineProperty(process, "platform", { value: original });
+  }
 }
 
 function temporaryDirectory() {
@@ -67,7 +81,7 @@ describe("トークンの保存ファイル", () => {
     const bytes = readFileSync(file);
     expect(bytes.length).toBeGreaterThan(0);
     expect(bytes.toString("utf8")).not.toContain(secret);
-    expect(bytes.equals(Buffer.from(secret, "utf8").reverse())).toBe(true);
+    expect(bytes.equals(fakeEncryptedBytes(secret))).toBe(true);
   });
 
   test.skipIf(process.platform === "win32")("POSIX では保存ファイルの権限は owner だけにする", async () => {
@@ -93,11 +107,11 @@ describe("トークンの保存ファイル", () => {
     expect(await store.load()).toBeNull();
   });
 
-  test("safeStorage.encryptString の失敗は、トークンの入った元の文を外へ出さない", async () => {
+  test("safeStorage.encryptStringAsync の失敗は、トークンの入った元の文を外へ出さない", async () => {
     using scratch = temporaryDirectory();
     const safeStorage = fakeSafeStorage();
     const secret = "test-token-canary";
-    safeStorage.encryptString = () => {
+    safeStorage.encryptStringAsync = async () => {
       throw new Error(`cannot encrypt ${secret}`);
     };
     const store = createServerTokenStore(scratch.directory, safeStorage);
@@ -106,7 +120,7 @@ describe("トークンの保存ファイル", () => {
     expect(existsSync(join(scratch.directory, SERVER_TOKEN_FILE_NAME))).toBe(false);
   });
 
-  test("safeStorage.isEncryptionAvailable() が偽なら保存を拒み、ファイルを作らない", async () => {
+  test("safeStorage.isAsyncEncryptionAvailable() が偽なら保存を拒み、ファイルを作らない", async () => {
     using scratch = temporaryDirectory();
     const safeStorage = fakeSafeStorage(false);
     const store = createServerTokenStore(scratch.directory, safeStorage);
@@ -116,19 +130,82 @@ describe("トークンの保存ファイル", () => {
     expect(existsSync(join(scratch.directory, SERVER_TOKEN_FILE_NAME))).toBe(false);
   });
 
-  test("暗号化に使えない状態では読み出しも拒み、壊れたファイルは不明な失敗にする", async () => {
+  test("Linux で PosixKeyProvider の v10 bytes なら保存を拒み、ファイルを作らない", async () => {
+    using scratch = temporaryDirectory();
+    const safeStorage = fakeSafeStorage();
+    safeStorage.encryptStringAsync = async (text: string) => {
+      safeStorage.encrypted.push(text);
+      return fakeEncryptedBytes(text, "v10");
+    };
+    const store = createServerTokenStore(scratch.directory, safeStorage);
+
+    await withPlatform("linux", async () => {
+      await expect(store.save("test-token-canary")).rejects.toThrow(/^server token storage failed$/);
+    });
+
+    expect(existsSync(join(scratch.directory, SERVER_TOKEN_FILE_NAME))).toBe(false);
+  });
+
+  test("Linux でも秘密ストアの v11 bytes なら保存する", async () => {
+    using scratch = temporaryDirectory();
+    const store = createServerTokenStore(scratch.directory, fakeSafeStorage());
+    const secret = "test-token-canary";
+    const file = join(scratch.directory, SERVER_TOKEN_FILE_NAME);
+
+    await withPlatform("linux", async () => {
+      await store.save(secret);
+    });
+
+    expect(readFileSync(file).equals(fakeEncryptedBytes(secret))).toBe(true);
+  });
+
+  test("Linux 以外では v10 bytes を保存する", async () => {
+    using scratch = temporaryDirectory();
+    const safeStorage = fakeSafeStorage();
+    safeStorage.encryptStringAsync = async (text: string) => {
+      safeStorage.encrypted.push(text);
+      return fakeEncryptedBytes(text, "v10");
+    };
+    const store = createServerTokenStore(scratch.directory, safeStorage);
+    const secret = "test-token-canary";
+
+    await withPlatform("darwin", async () => {
+      await store.save(secret);
+    });
+
+    expect(
+      readFileSync(join(scratch.directory, SERVER_TOKEN_FILE_NAME)).equals(fakeEncryptedBytes(secret, "v10")),
+    ).toBe(true);
+  });
+
+  test("既存ファイルの bytes を decryptStringAsync にそのまま渡して復号する", async () => {
     using scratch = temporaryDirectory();
     const safeStorage = fakeSafeStorage();
     const store = createServerTokenStore(scratch.directory, safeStorage);
     const file = join(scratch.directory, SERVER_TOKEN_FILE_NAME);
-    await store.save("test-token-canary");
+    const bytes = Buffer.from("v11existing-opaque-bytes", "utf8");
+    const secret = "test-token-existing";
+    const seen: Buffer[] = [];
+    safeStorage.decryptStringAsync = async (encryptedBuffer: Buffer) => {
+      seen.push(Buffer.from(encryptedBuffer));
+      return { result: secret, shouldReEncrypt: false };
+    };
 
-    safeStorage.setAvailable(false);
-    await expect(store.load()).rejects.toThrow(/^server token storage failed$/);
+    writeFileSync(file, bytes);
 
-    safeStorage.setAvailable(true);
+    expect(await store.load()).toBe(secret);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.equals(bytes)).toBe(true);
+  });
+
+  test("壊れたファイルは不明な失敗にする", async () => {
+    using scratch = temporaryDirectory();
+    const safeStorage = fakeSafeStorage();
+    const store = createServerTokenStore(scratch.directory, safeStorage);
+    const file = join(scratch.directory, SERVER_TOKEN_FILE_NAME);
+
     writeFileSync(file, Buffer.from("not encrypted by the test double"));
-    safeStorage.decryptString = () => {
+    safeStorage.decryptStringAsync = async () => {
       throw new Error("backend cannot decrypt test-token-canary");
     };
     await expect(store.load()).rejects.toThrow(/^server token storage failed$/);
@@ -138,7 +215,7 @@ describe("トークンの保存ファイル", () => {
     using scratch = temporaryDirectory();
     const safeStorage = fakeSafeStorage();
     const store = createServerTokenStore(scratch.directory, safeStorage);
-    safeStorage.encryptString = () => Buffer.alloc(0);
+    safeStorage.encryptStringAsync = async () => Buffer.alloc(0);
 
     await expect(store.save("test-token-canary")).rejects.toThrow(/^server token storage failed$/);
 
@@ -155,8 +232,59 @@ describe("トークンの保存ファイル", () => {
     await expect(store.load()).rejects.toThrow(/^server token storage failed$/);
 
     writeFileSync(file, Buffer.from("encrypted-bytes"));
-    safeStorage.decryptString = () => "";
+    safeStorage.decryptStringAsync = async () => ({ result: "", shouldReEncrypt: false });
     await expect(store.load()).rejects.toThrow(/^server token storage failed$/);
+  });
+
+  test("shouldReEncrypt が真なら読み出したトークンを今の鍵で暗号化し直す", async () => {
+    using scratch = temporaryDirectory();
+    const safeStorage = fakeSafeStorage();
+    const store = createServerTokenStore(scratch.directory, safeStorage);
+    const file = join(scratch.directory, SERVER_TOKEN_FILE_NAME);
+    const secret = "test-token-roundtrip";
+    writeFileSync(file, fakeEncryptedBytes(secret, "v10"));
+
+    expect(await store.load()).toBe(secret);
+
+    expect(safeStorage.encrypted).toEqual([secret]);
+    expect(readFileSync(file).equals(fakeEncryptedBytes(secret))).toBe(true);
+  });
+
+  test("再暗号化が拒否されても読み出しは返し、ファイルを残す", async () => {
+    using scratch = temporaryDirectory();
+    const safeStorage = fakeSafeStorage();
+    safeStorage.encryptStringAsync = async (text: string) => {
+      safeStorage.encrypted.push(text);
+      return fakeEncryptedBytes(text, "v10");
+    };
+    const store = createServerTokenStore(scratch.directory, safeStorage);
+    const file = join(scratch.directory, SERVER_TOKEN_FILE_NAME);
+    const secret = "test-token-roundtrip";
+    const legacy = fakeEncryptedBytes(secret, "v10");
+    writeFileSync(file, legacy);
+
+    await withPlatform("linux", async () => {
+      expect(await store.load()).toBe(secret);
+    });
+
+    expect(safeStorage.encrypted).toEqual([secret]);
+    expect(readFileSync(file).equals(legacy)).toBe(true);
+  });
+
+  test("再暗号化の例外は読み出しを失敗させない", async () => {
+    using scratch = temporaryDirectory();
+    const safeStorage = fakeSafeStorage();
+    const store = createServerTokenStore(scratch.directory, safeStorage);
+    const file = join(scratch.directory, SERVER_TOKEN_FILE_NAME);
+    const secret = "test-token-roundtrip";
+    const legacy = fakeEncryptedBytes(secret, "v10");
+    writeFileSync(file, legacy);
+    safeStorage.encryptStringAsync = async () => {
+      throw new Error(`backend cannot encrypt ${secret}`);
+    };
+
+    expect(await store.load()).toBe(secret);
+    expect(readFileSync(file).equals(legacy)).toBe(true);
   });
 
   test("保存のあとに受け付けた消去は、保存の残りを待ってからファイルを消す", async () => {
@@ -286,7 +414,7 @@ describe("トークンの IPC ハンドラ", () => {
 
     try {
       await expect(save(trusted, { token: secret })).resolves.toEqual({ saved: true });
-      safeStorage.encryptString = () => {
+      safeStorage.encryptStringAsync = async () => {
         throw new Error(`cannot encrypt ${secret}`);
       };
       await expect(save(trusted, { token: secret })).resolves.toEqual({

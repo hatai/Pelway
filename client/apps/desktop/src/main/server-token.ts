@@ -21,9 +21,9 @@ export const SERVER_TOKEN_FILE_NAME = "server-token.enc";
 
 /** Electron の safeStorage のうち、この保存だけが使う面。 */
 export interface SafeStorageLike {
-  isEncryptionAvailable(): boolean;
-  encryptString(plainText: string): Buffer;
-  decryptString(encrypted: Buffer): string;
+  isAsyncEncryptionAvailable(): Promise<boolean>;
+  encryptStringAsync(plainText: string): Promise<Buffer>;
+  decryptStringAsync(encrypted: Buffer): Promise<{ result: string; shouldReEncrypt: boolean }>;
 }
 
 export interface ServerTokenStore {
@@ -40,6 +40,10 @@ function isNotFound(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "ENOENT";
 }
 
+function isLinuxFixedKeyCiphertext(encrypted: Buffer): boolean {
+  return process.platform === "linux" && encrypted.subarray(0, 3).toString("utf8") === "v10";
+}
+
 /** 同じディレクトリに一時ファイルを作ってから rename し、途中で止まったときに読み出す側が半分のファイルを見ないようにする。 */
 async function writeFileAtomically(file: string, contents: Buffer): Promise<void> {
   await mkdir(dirname(file), { recursive: true, mode: 0o700 });
@@ -52,12 +56,38 @@ async function writeFileAtomically(file: string, contents: Buffer): Promise<void
   }
 }
 
+async function encryptToken(safeStorage: SafeStorageLike, token: string): Promise<Buffer> {
+  let available: boolean;
+  try {
+    available = await safeStorage.isAsyncEncryptionAvailable();
+  } catch {
+    throw storageError();
+  }
+  if (!available) throw storageError();
+  let encrypted: Buffer;
+  try {
+    encrypted = await safeStorage.encryptStringAsync(token);
+  } catch {
+    throw storageError();
+  }
+  if (encrypted.length === 0 || isLinuxFixedKeyCiphertext(encrypted)) throw storageError();
+  return encrypted;
+}
+
 /**
  * ユーザーデータの直下の `server-token.enc` を読み書きする保存場所を作る。
  * 平文は safeStorage と読み出しの返り値にだけ出し、ファイル・エラーの文・保存の返り値には書かない。
  */
 export function createServerTokenStore(userDataDirectory: string, safeStorage: SafeStorageLike): ServerTokenStore {
   const file = join(userDataDirectory, SERVER_TOKEN_FILE_NAME);
+  const writeToken = async (token: string): Promise<void> => {
+    const encrypted = await encryptToken(safeStorage, token);
+    try {
+      await writeFileAtomically(file, encrypted);
+    } catch {
+      throw storageError();
+    }
+  };
   let queue = Promise.resolve();
   const enqueue = <T>(operation: () => Promise<T>): Promise<T> => {
     const result = queue.then(operation);
@@ -70,19 +100,7 @@ export function createServerTokenStore(userDataDirectory: string, safeStorage: S
   return {
     async save(token) {
       await enqueue(async () => {
-        if (!safeStorage.isEncryptionAvailable()) throw storageError();
-        let encrypted: Buffer;
-        try {
-          encrypted = safeStorage.encryptString(token);
-        } catch {
-          throw storageError();
-        }
-        if (encrypted.length === 0) throw storageError();
-        try {
-          await writeFileAtomically(file, encrypted);
-        } catch {
-          throw storageError();
-        }
+        await writeToken(token);
       });
     },
     async load() {
@@ -95,14 +113,15 @@ export function createServerTokenStore(userDataDirectory: string, safeStorage: S
           throw storageError();
         }
         if (encrypted.length === 0) throw storageError();
-        if (!safeStorage.isEncryptionAvailable()) throw storageError();
+        let decrypted: { result: string; shouldReEncrypt: boolean };
         try {
-          const token = safeStorage.decryptString(encrypted);
-          if (token === "") throw storageError();
-          return token;
+          decrypted = await safeStorage.decryptStringAsync(encrypted);
         } catch {
           throw storageError();
         }
+        if (decrypted.result === "") throw storageError();
+        if (decrypted.shouldReEncrypt) await writeToken(decrypted.result).catch(() => undefined);
+        return decrypted.result;
       });
     },
     async clear() {
