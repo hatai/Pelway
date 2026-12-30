@@ -371,7 +371,7 @@ T3 は、起動元より広い権限のスレッドの起動と、そのスレ�
    - 規模と決まりの確認: 割り当ての直前に Issue 本文の「規模の見積もり」・受け入れ条件・採用する方式を読む。次のどれかに当たれば割り当てない
      - 見積もりの合計が追加 800 行を超える（幅で書かれていれば上の値で見る）
      - ファイルごとの内訳が無い
-     - 受け入れ条件か採用する方式が、skill `write-issue` の手順 6 のゲートで確かめる `AGENTS.md` の hard rules（少なくとも「LLM judges」）と食い違う。hard rules か defaults か分からない決まりは、hard rules として扱う。defaults からの外れは食い違いに数えない（`AGENTS.md`「Rules and defaults」。hatai が `ready-for-agent` を付けた本文の指示に従う）。hard rules との食い違いは hatai の判断を待つ
+     - 受け入れ条件か採用する方式が、skill `write-issue` の手順 6 のゲートで確かめる `AGENTS.md` の hard rules（少なくとも「LLM judges」）と食い違う。hard rules か defaults か分からない決まりは、hard rules として扱う。hard rules との食い違いは hatai の判断を待つ。defaults からの外れは、`AGENTS.md`「Rules and defaults」が認める場合（hatai の直接の指示、hatai の未編集の決定コメント、hatai が `ready-for-agent` を付けた Issue 本文）に限って食い違いに数えず、その指示に従う。それ以外の defaults からの外れ（hatai 以外が `ready-for-agent` を付けた本文を含む）は、defaults に従うべき内容なので食い違いに数える
    - 割り当てなかった Issue には、指揮役が当たった項目と子 Issue への分割案（子ごとの範囲・受け持つ受け入れ条件・見積もり行数）をコメントし、`needs-human` を付けて「7. エスカレーションと停滞」の「エスカレーション」で人間の判断に回す。分けなくても直せるとき（内訳が無いだけ、決まりとの食い違いだけなど）は、分割案の代わりに本文の直し方の案を書く。分ける境目が決まらず案を書けないときは、決まらない点をコメントして `needs-decision` を付ける。どちらかのラベルが付いている間は割り当てず、同じコメントを重ねない
 2. 実装スレッドを立てる
 

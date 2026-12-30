@@ -245,7 +245,7 @@ Issue 本文は、実装担当のエージェントが読んで動く文書で�
 - [ ] 手順 1 で `research` の方法で調べた事実に頼るとき、その調査文書が main にある
 - [ ] 未決事項が「未決事項」に集まっていて、手順 5 のどちらかを済ませている
 - [ ] 本文の「規模の見積もり」に合計とファイルごとの内訳がある。合計が追加 800 行を超えるときは、起票の時点で子 Issue に分けてあり、着手後に上限を超えてから PR を分けることを前提にしていない（すべての Issue に当てる）
-- [ ] 受け入れ条件と採用する方式を `AGENTS.md` の決まりと読み比べ、hard rules との食い違いが無い。少なくとも「LLM judges」は毎回確かめる（自然言語の意味や事実の正しさで決まる判定を、キーワードや正規表現で行う形になっていない）。defaults からの外れは、hatai が `ready-for-agent` を付けた本文に書いてあれば食い違いに数えない（`AGENTS.md`「Rules and defaults」）。hard rules か defaults か分からない決まりは、hard rules として読み比べる
+- [ ] 受け入れ条件と採用する方式を `AGENTS.md` の決まりと読み比べ、hard rules との食い違いが無い。少なくとも「LLM judges」は毎回確かめる（自然言語の意味や事実の正しさで決まる判定を、キーワードや正規表現で行う形になっていない）。defaults からの外れは、`AGENTS.md`「Rules and defaults」が認める場合（hatai の直接の指示、hatai の未編集の決定コメント、hatai が `ready-for-agent` を付けた本文）に限って食い違いに数えない。それ以外の defaults からの外れ（hatai 以外が `ready-for-agent` を付けた本文を含む）は食い違いに数え、defaults に従って書き直す。hard rules との食い違いは、hatai の判断を待つ。hard rules か defaults か分からない決まりは、hard rules として読み比べる
 - [ ] 慣れない機能なら「採用する方式」が埋まっている
 
 ### 7. 差し戻されたら
