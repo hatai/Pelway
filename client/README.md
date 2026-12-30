@@ -132,6 +132,22 @@ PELWAY_DESKTOP_CHANNEL=production mise run desktop:package   # 本番の版。�
 - ライセンスの一覧は、配布物の `resources/licenses/` に入る。npm の分は、`apps/desktop/package.json` の `dependencies` から末端までたどって作る。`devDependencies` は入らないので、画面や main に含める依存は `dependencies` に書く。
 - AppImage の起動スクリプト（electron-builder が作る）は、ユーザー名前空間を使えない Linux では `--no-sandbox` を付けてアプリを起動する。配布版はこのとき、理由を出して終わる（`apps/desktop/src/main/start-main.ts`）。
 
+### リリースの配布物を作る
+
+`.github/workflows/desktop-release.yml` が、3 つの OS の配布物を同じコミットから作り、`SHA256SUMS`・SBOM・artifact attestation を付ける。始めるのは手動か、ほかの workflow からの `workflow_dispatch` だけ。
+
+```bash
+gh workflow run desktop-release.yml --ref <ブランチ>          # dry-run。配布物は実行の成果物に残り、Release とタグには触れない
+gh workflow run desktop-release.yml --ref desktop-vX.Y.Z      # 公開。タグと、そのタグの下書きの Release が先に要る
+gh attestation verify <配布物> --repo hatai/Pelway --signer-workflow hatai/Pelway/.github/workflows/desktop-release.yml --source-ref refs/tags/desktop-vX.Y.Z
+```
+
+- dry-run の配布物にも attestation が付く。リリースのものかは `--source-ref` がタグかどうかで見分ける。
+- 公開した Release の添付は変えられず、同じタグ名も使い直せない。取り下げの手順は [ADR 0014](../docs/adr/0014-desktop-client-electron.md) の「配布経路」。
+- 公開の実行が終わるまで、その Release とタグを手で変えない。確かめてから公開するまでの間に変えられると、防ぐ手段が GitHub に無い（タグが無いまま公開すると、GitHub がタグを作る）。
+- 途中で失敗した公開は、下書きのままなら、失敗したジョブをやり直せる。
+- SBOM は `mise run desktop:sbom` が、配布物ごとに `<配布物の名前>.cdx.json` として作る。
+
 ## 起動時間・メモリ・CPU を測る
 
 変更の前と後で 1 回ずつ測り、結果の差を出す。測れるのは Linux だけで、窓を出せる環境が要る。1 回の測定はビルドを除いて約 1 分かかる。

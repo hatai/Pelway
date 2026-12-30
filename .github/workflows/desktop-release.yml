@@ -1,0 +1,187 @@
+# デスクトップアプリのリリース（ADR 0014）。3 つの OS の配布物を同じコミットから作り、sha256・SBOM・artifact attestation を付ける。
+# - desktop-vX.Y.Z のタグを ref に指定して始めると、そのタグの下書きの Release に添付し、最後に公開する。
+# - ブランチを ref に指定して始めると dry-run になる。配布物は実行の成果物にだけ残り、Release とタグには触れない。
+# タグの push では始めない。GITHUB_TOKEN で作ったタグの push では workflow が始まらず、手で push したタグと動きが変わるため。
+# Release もタグも、この workflow は作らない（手順は client/README.md の「リリースの配布物を作る」）。
+
+name: desktop-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run_tag:
+        description: "dry-run で版の検査に使うタグ名（空なら package.json の版から決める）。タグを ref にしたときは空にする"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# リリースは 1 つずつ順に進め、待っている実行も取り消さない。dry-run どうしは並べて動かす。
+concurrency:
+  group: desktop-release-${{ github.ref_type == 'tag' && 'tag' || github.run_id }}
+  queue: max
+
+env:
+  # 理由は verify.yml の env の説明を参照
+  MISE_SKILLS_FETCH: "false"
+
+jobs:
+  check:
+    name: check version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check tag and version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          DRY_RUN_TAG: ${{ inputs.dry_run_tag }}
+        run: bash scripts/desktop-release.sh check
+
+  build:
+    name: build (${{ matrix.os }})
+    needs: check
+    strategy:
+      matrix:
+        include:
+          - os: linux
+            runner: ubuntu-latest
+          - os: windows
+            runner: windows-latest
+          - os: macos
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.8.0
+        with:
+          version: v2026.12.21
+          install: true
+          install_args: --locked node bun
+          cache: false
+
+      - name: Assert mise version
+        run: bash scripts/assert-mise-version.sh 2026.12.21
+
+      - name: Trust project config
+        run: mise trust
+
+      - name: Package
+        env: &package-env
+          PELWAY_DESKTOP_CHANNEL: production
+          # Setup で入れた node と bun だけを使う。ほかの道具は Windows と macOS 向けが mise.lock に無いものがある。
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+        run: mise run desktop:package
+
+      - name: Verify package
+        env: *package-env
+        run: mise run desktop:verify-package
+
+      - name: SBOM
+        env: *package-env
+        run: mise run desktop:sbom
+
+      - name: Upload
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: build-${{ matrix.os }}
+          path: |
+            client/apps/desktop/dist/production/SHA256SUMS
+            client/apps/desktop/dist/production/*.cdx.json
+            client/apps/desktop/dist/production/*.AppImage
+            client/apps/desktop/dist/production/*.exe
+            client/apps/desktop/dist/production/*.dmg
+            client/apps/desktop/dist/production/*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  attest:
+    name: collect and attest
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: build-*
+          path: in
+
+      - name: Collect
+        run: |
+          bash scripts/desktop-release.sh collect in out
+          cat out/SHA256SUMS
+
+      - name: Attest
+        uses: actions/attest@v4.2.2
+        with:
+          subject-checksums: out/SHA256SUMS
+
+      # 国内ホストが配る前に見るのと同じこと（この workflow が、この ref とコミットから作ったこと）を、ここでも確かめる。
+      - name: Verify attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          while read -r _ file; do
+            gh attestation verify "out/$file" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/desktop-release.yml" \
+              --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA"
+          done <out/SHA256SUMS
+
+      - name: Upload
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: desktop-release
+          path: out
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    name: publish
+    needs: attest
+    # 書き込みの権限を渡すかは、ブランチのコードの出力ではなく、GitHub が決める ref だけで決める。
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: desktop-release
+          path: out
+
+      - name: Upload to draft and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: bash scripts/desktop-release.sh publish out
