@@ -175,6 +175,21 @@ if [[ "$1" == "container" && "$2" == "inspect" ]]; then
       # イメージから引き継いだ label は、信頼する peer の根拠にならない。
       printf '[{"Id":"id-sandbox2","Config":{"Labels":{"pelway.egress.role":"trusted-peer"}},"NetworkSettings":{"Networks":{"pelway-sandbox-internal":{"NetworkID":"net-1"}}}}]\n'
       ;;
+    id-peer-external | id-gateway-external)
+      printf '[{"Id":"%s","NetworkSettings":{"Networks":{"pelway-sandbox-internal":{},"pelway-egress-external":{}}}}]\n' "$3"
+      ;;
+    id-peer-app)
+      printf '[{"Id":"id-peer-app","NetworkSettings":{"Networks":{"pelway-sandbox-internal":{},"app":{}}}}]\n'
+      ;;
+    id-gateway-app)
+      printf '[{"Id":"id-gateway-app","NetworkSettings":{"Networks":{"pelway-sandbox-internal":{},"pelway-egress-external":{},"app":{}}}}]\n'
+      ;;
+    id-empty-networks)
+      printf '[{"Id":"id-empty-networks","NetworkSettings":{"Networks":{}}}]\n'
+      ;;
+    id-by-network-id)
+      printf '[{"Id":"id-by-network-id","NetworkSettings":{"Networks":{"alias":{"NetworkID":"netid-pelway-sandbox-internal"}}}}]\n'
+      ;;
     id-created-by-id)
       printf '[{"Id":"id-created-by-id","NetworkSettings":{"Networks":{"netid-pelway-sandbox-internal":{"NetworkID":""}}}}]\n'
       ;;
@@ -295,13 +310,14 @@ check_sandbox_case() {
   [[ -z "$text" ]] || expect_contains "${name}_err" "$TMP/$name.err" "$text"
 }
 
-# 同じ内部 network には、--trusted-peer で渡したコンテナだけが同居できる。
+# 同じ内部 network には、--trusted-peer か --egress-gateway で渡したコンテナだけが同居できる。
 # それ以外は、停止中でも、信頼する peer を名乗る label があっても、2 つ目の task sandbox として数える。
 : > "$FAKE_LOG"
 check_sandbox_case check_sandbox_trusted_peer 0 'id-good id-gateway' '' --trusted-peer gateway-name
 expect_contains check_sandbox_lists_stopped "$FAKE_LOG" 'ps --all '
 check_sandbox_case check_sandbox_unlisted_peer 1 'id-good id-gateway' 'id-gateway'
 check_sandbox_case check_sandbox_shared 1 'id-good id-gateway id-sandbox2' 'id-sandbox2' --trusted-peer gateway-name
+check_sandbox_case check_sandbox_shared_by_network_id 1 'id-good id-by-network-id' 'id-by-network-id'
 check_sandbox_case check_sandbox_shared_by_id 1 'id-good id-created-by-id' 'id-created-by-id'
 check_sandbox_case check_sandbox_shared_by_prefix 1 'id-good id-created-by-prefix' 'id-created-by-prefix'
 check_sandbox_case check_sandbox_created_ambiguous 1 'id-good id-created-ambiguous' 'netid-pelway-'
@@ -315,6 +331,25 @@ check_sandbox_case check_sandbox_shares_gateway 1 'id-good id-gateway id-shares-
 check_sandbox_case check_sandbox_shares_unknown 1 'id-good id-shares-id-gone' 'id-gone'
 check_sandbox_case check_sandbox_self_trusted 1 'id-good' '検査対象' --trusted-peer good-sandbox
 check_sandbox_case check_sandbox_trusted_unknown 1 'id-good' 'no-such-peer' --trusted-peer no-such-peer
+
+# 外部 network に接続してよいのは、--egress-gateway で渡したコンテナだけ。
+check_sandbox_case check_sandbox_peer_external 1 'id-good id-peer-external' 'pelway-egress-external' --trusted-peer id-peer-external
+check_sandbox_case check_sandbox_gateway 0 'id-good id-gateway-external' '' --egress-gateway id-gateway-external
+check_sandbox_case check_sandbox_gateway_and_peer 0 'id-good id-gateway-external id-gateway' '' --egress-gateway id-gateway-external --trusted-peer gateway-name
+check_sandbox_case check_sandbox_both_roles 1 'id-good id-gateway-external' 'pelway-egress-external' --egress-gateway id-gateway-external --trusted-peer id-gateway-external
+check_sandbox_case check_sandbox_self_gateway 1 'id-good' '検査対象' --egress-gateway good-sandbox
+# 信頼する peer は、internal network なら管理 label の無いものにも接続できる。gateway は管理 label のある内部 network に限る。
+printf 'internal=true\nscope=none\n' > "$FAKE_STATE/networks/app"
+check_sandbox_case check_sandbox_peer_unlabeled_internal 0 'id-good id-peer-app' '' --trusted-peer id-peer-app
+check_sandbox_case check_sandbox_gateway_extra 1 'id-good id-gateway-app' 'network app' --egress-gateway id-gateway-app
+printf 'internal=false\nscope=none\n' > "$FAKE_STATE/networks/app"
+check_sandbox_case check_sandbox_peer_other_external 1 'id-good id-peer-app' 'app' --trusted-peer id-peer-app
+rm "$FAKE_STATE/networks/app"
+# 渡したコンテナの接続を読めないときは合格にしない。
+check_sandbox_case check_sandbox_trusted_unreadable 1 'id-good id-no-networks' 'id-no-networks' --trusted-peer id-no-networks
+check_sandbox_case check_sandbox_trusted_empty 1 'id-good id-empty-networks' 'id-empty-networks' --trusted-peer id-empty-networks
+check_sandbox_case check_sandbox_trusted_network_gone 1 'id-good id-peer-app' 'no such network' --trusted-peer id-peer-app
+check_sandbox_case check_sandbox_gateway_unreadable 1 'id-good id-no-networks' 'id-no-networks' --egress-gateway id-no-networks
 
 # 名前の似た別の network や、runtime の network を使わないコンテナは、同居とみなさない。
 check_sandbox_case check_sandbox_elsewhere 0 'id-good id-elsewhere id-slirp id-shares-id-elsewhere' ''
