@@ -13,6 +13,7 @@ skill `review-pr` の手順 2 で読む。「手順 N」は `SKILL.md` の手順
 | 差分が触れる領域 | 読むスキル |
 |---|---|
 | Rust のコード（`*.rs`） | `coding-guidelines`、`m06-error-handling` |
+| 後始末が必要な Rust のコード（子プロセスの回収など） | `m12-lifecycle`（早期リターンや巻き戻しでも後始末が実行されるか、drop guard になっているか） |
 | スレッド・`async`・チャネル・ロック | `m07-concurrency` |
 | Rust のテスト | `rust-testing` |
 | `unsafe`・FFI | `unsafe-checker`（security-review と併せて） |
