@@ -9,6 +9,9 @@ use crate::parse::parse_utc_epoch;
 /// 実行中のまま更新がないとき `stalled` にするまでの秒数。
 pub const NO_ACTIVITY_SECS: i64 = 45 * 60;
 
+/// 承認・入力の待ちに答えがないとき `stalled` にするまでの秒数。
+pub const WAITING_UNANSWERED_SECS: i64 = 15 * 60;
+
 /// JSON の値を、文字列なら `Some`、それ以外（欠落・null・数値など）は `None` にする。
 /// `createdBy` の型が変わっても一覧・詳細の読み取り自体は失敗させず、立て手不明に倒すため。
 fn as_opt_string<'de, D>(d: D) -> Result<Option<String>, D::Error>
@@ -44,6 +47,8 @@ pub struct ThreadDetail {
     pub model: String,
     pub link: String,
     pub run_count: u32,
+    /// 答えを待っている利用者への質問・権限の承認の件数。委託の子の完了待ちは T3 が
+    /// `pendingBackgroundTasks` に分けて返すので、この件数には入らない。
     pub pending_requests: u32,
     pub last_assistant_text: Option<String>,
     /// `ListedThread::created_by` と同じ項目を詳細からも読む（無い・読めないときは `None`）。
@@ -59,6 +64,13 @@ pub struct ThreadMemo {
     pub pending_requests: u32,
     /// `no-activity` を送ったときの `updated_at`。同じ停滞を 2 回送らないため。
     pub stalled_for: Option<String>,
+    /// いまの待ち（`pending_requests` が 0 でない間）が始まった時刻（UNIX 秒）。待ちが無ければ `None`。
+    /// この項目の無い更新前の版の状態では、待ちを次に見た時刻から数える。
+    #[serde(default)]
+    pub waiting_since: Option<i64>,
+    /// いまの待ちについて `waiting-unanswered` を送ったか。同じ待ちで 2 回送らないため。
+    #[serde(default)]
+    pub waiting_unanswered_sent: bool,
 }
 
 /// 状態ファイルに保存する内容。
@@ -185,6 +197,7 @@ impl State {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StallReason {
     NoActivity,
+    WaitingUnanswered,
     CiFailedTwice,
     PatrolStateTooLarge,
     PatrolStateUnreadable,
@@ -225,6 +238,8 @@ pub fn needs_detail(state: &State, listed: &ListedThread) -> bool {
             memo.status != listed.status
                 || memo.updated_at != listed.updated_at
                 || listed.status == "running"
+                // 待ちの間は更新が無くても見る（件数は一覧に無く、見ないと答えの有無と経過を判定できないため）
+                || memo.pending_requests > 0
         }
     }
 }
@@ -291,6 +306,22 @@ pub fn step(
             stalled_for = Some(d.updated_at.clone());
         }
 
+        // 待ちの始まり。続きの待ちでは前回の記録を引き継ぎ、件数が 0 に戻ったら消す
+        let waiting_since = (d.pending_requests > 0).then(|| {
+            prev.as_ref()
+                .filter(|p| p.pending_requests > 0)
+                .and_then(|p| p.waiting_since)
+                .unwrap_or(now)
+        });
+        let mut waiting_unanswered_sent =
+            waiting_since.is_some() && prev.as_ref().is_some_and(|p| p.waiting_unanswered_sent);
+        if !waiting_unanswered_sent
+            && waiting_since.is_some_and(|t| now - t >= WAITING_UNANSWERED_SECS)
+        {
+            out.push((Event::Stalled(StallReason::WaitingUnanswered), d.clone()));
+            waiting_unanswered_sent = true;
+        }
+
         state.threads.insert(
             d.id.clone(),
             ThreadMemo {
@@ -299,6 +330,8 @@ pub fn step(
                 run_count: d.run_count,
                 pending_requests: d.pending_requests,
                 stalled_for,
+                waiting_since,
+                waiting_unanswered_sent,
             },
         );
     }
@@ -632,5 +665,118 @@ mod tests {
         let saved = serde_json::to_string(&state).unwrap();
         assert!(saved.contains(r#""next_send_at":1000"#), "{saved}");
         assert_eq!(serde_json::from_str::<State>(&saved).unwrap(), state);
+    }
+
+    const WAIT: i64 = WAITING_UNANSWERED_SECS;
+
+    /// `T0` から `secs` 秒後に、承認待ちが `pending` 件のスレッド a を見た周回のイベント。
+    fn see_waiting(state: &mut State, secs: i64, pending: u32) -> Vec<Event> {
+        let out = step(
+            state,
+            &[detail("a", "waiting", T0, 1, pending)],
+            &[listed("a", "waiting", T0)],
+            now_after(T0, secs),
+        );
+        out.into_iter().map(|(e, _)| e).collect()
+    }
+
+    const UNANSWERED: Event = Event::Stalled(StallReason::WaitingUnanswered);
+
+    #[test]
+    fn waiting_unanswered_after_15_minutes() {
+        let mut state = initialized(&[("a", memo("running", T0, 1))]);
+        assert_eq!(see_waiting(&mut state, 5, 1), vec![Event::Waiting]);
+        assert!(see_waiting(&mut state, 5 + 15 * 60 - 1, 1).is_empty());
+        assert_eq!(see_waiting(&mut state, 5 + 15 * 60, 1), vec![UNANSWERED]);
+    }
+
+    #[test]
+    fn answered_waiting_is_silent() {
+        let mut state = initialized(&[("a", memo("running", T0, 1))]);
+        see_waiting(&mut state, 0, 1);
+        assert!(see_waiting(&mut state, WAIT - 1, 0).is_empty());
+        assert!(see_waiting(&mut state, WAIT, 0).is_empty());
+        assert!(see_waiting(&mut state, WAIT * 3, 0).is_empty());
+        // 答えが済んだ後の新しい待ちは、前の待ちの時刻を引き継がない
+        assert_eq!(see_waiting(&mut state, WAIT * 4, 1), vec![Event::Waiting]);
+    }
+
+    #[test]
+    fn waiting_unanswered_once_per_wait() {
+        let mut state = initialized(&[("a", memo("running", T0, 1))]);
+        see_waiting(&mut state, 0, 1);
+        assert_eq!(see_waiting(&mut state, WAIT, 1), vec![UNANSWERED]);
+        // 件数が増減しても、0 に戻るまでは同じ待ち
+        assert!(see_waiting(&mut state, WAIT + 30, 2).is_empty());
+        assert!(see_waiting(&mut state, WAIT * 3, 1).is_empty());
+        // 0 に戻ってから始まった待ちは、その待ちの始まりから数え直す
+        assert!(see_waiting(&mut state, WAIT * 4, 0).is_empty());
+        let start = WAIT * 5;
+        assert_eq!(see_waiting(&mut state, start, 1), vec![Event::Waiting]);
+        assert!(see_waiting(&mut state, start + WAIT - 1, 1).is_empty());
+        assert_eq!(see_waiting(&mut state, start + WAIT, 1), vec![UNANSWERED]);
+    }
+
+    #[test]
+    fn needs_detail_while_waiting() {
+        let mut state = initialized(&[("a", memo("running", T0, 1))]);
+        let l = listed("a", "waiting", T0);
+        see_waiting(&mut state, 0, 1);
+        assert!(needs_detail(&state, &l));
+        see_waiting(&mut state, WAIT, 1);
+        assert!(needs_detail(&state, &l));
+        see_waiting(&mut state, WAIT * 2, 0);
+        assert!(!needs_detail(&state, &l));
+    }
+
+    #[test]
+    fn waiting_since_survives_restart() {
+        let reload = |s: &State| -> State {
+            serde_json::from_str(&serde_json::to_string(s).unwrap()).unwrap()
+        };
+        let mut state = initialized(&[("a", memo("running", T0, 1))]);
+        see_waiting(&mut state, 0, 1);
+        let mut state = reload(&state);
+        assert_eq!(see_waiting(&mut state, WAIT, 1), vec![UNANSWERED]);
+        // 送ったことも残る
+        let mut state = reload(&state);
+        assert!(see_waiting(&mut state, WAIT + 30, 1).is_empty());
+
+        // 更新前の版の状態（開始時刻が無い）は、読んだ時刻から数える
+        let mut old: State = serde_json::from_str(&format!(
+            r#"{{"initialized":true,"threads":{{"a":{{"status":"waiting","updated_at":"{T0}",
+              "run_count":1,"pending_requests":1,"stalled_for":null}}}},"ci_notified":{{}}}}"#
+        ))
+        .unwrap();
+        let read_at = WAIT * 10;
+        assert!(see_waiting(&mut old, read_at, 1).is_empty());
+        assert!(see_waiting(&mut old, read_at + WAIT - 1, 1).is_empty());
+        assert_eq!(see_waiting(&mut old, read_at + WAIT, 1), vec![UNANSWERED]);
+    }
+
+    /// 委託の子の完了を待つスレッドの `t3 thread show --json`（実際の出力の形。値は伏せた）。
+    fn delegate_wait_json(pending: u32) -> String {
+        format!(
+            r#"{{"thread":{{"threadId":"a","status":"waiting","updatedAt":"{T0}","runCount":1,
+              "pendingRequestCount":{pending},"pendingBackgroundTasks":[{{"taskId":"t","runId":"r",
+              "kind":"subagent","description":"d","childThreadId":"c"}}]}},"messages":[],"error":null}}"#
+        )
+    }
+
+    #[test]
+    fn delegate_wait_is_not_unanswered() {
+        let l = [listed("a", "waiting", T0)];
+        let run = |pending: u32| -> Vec<Event> {
+            let mut state = initialized(&[("a", memo("running", T0, 1))]);
+            let d = [crate::t3::parse_show(&delegate_wait_json(pending)).unwrap()];
+            [0, WAIT, WAIT * 4]
+                .into_iter()
+                .flat_map(|secs| step(&mut state, &d, &l, now_after(T0, secs)))
+                .map(|(e, _)| e)
+                .collect()
+        };
+        assert!(run(0).is_empty());
+        // 委託の待ちの間でも、答えの要る要求が残っていれば知らせる
+        assert_eq!(run(1), vec![Event::Waiting, UNANSWERED]);
     }
 }

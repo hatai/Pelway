@@ -3524,3 +3524,44 @@ fn dry_run_sends_no_heartbeat() {
     assert!(sb.read_fake("fnox-calls").is_empty());
     assert!(!stderr(&out).contains("heartbeat"), "{}", stderr(&out));
 }
+
+/// 答えられない承認待ちが、15 分後に受信箱へ書かれ、指揮役を起こす。
+/// スレッドは `running` でなく更新時刻も変わらないので、待ちの間は詳細を取り直すことも確かめる。
+#[test]
+fn waiting_unanswered_is_written_and_wakes() {
+    let sb = Sandbox::new("waiting-unanswered");
+    let updated = "2026-11-10T16:10:00Z";
+    sb.fake(
+        "list.json",
+        &list_with_creator("mcp:d", "waiting", updated, "agent"),
+    );
+    sb.fake("show-mcp_d.json", &show("mcp:d", "waiting", updated, 1));
+    fs::write(sb.state_file(), state_one_running("mcp:d")).unwrap();
+    sb.conductor("mcp:conductor-1");
+    sb.patrol_state(r#"{"inbox_offset":0}"#);
+
+    let out = sb.run_with(&["--once"]);
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    let events = inbox_events(&sb);
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0]["event"], "waiting");
+    assert_eq!(sends(&sb), 1);
+
+    // 時刻を進める代わりに、待ちの始まりを 15 分前に戻す。指揮役は 1 行目まで読んだ
+    let mut state = read_state(&sb);
+    let since = state["threads"]["mcp:d"]["waiting_since"]
+        .as_i64()
+        .expect("waiting_since is recorded");
+    state["threads"]["mcp:d"]["waiting_since"] = (since - 15 * 60).into();
+    write_state(&sb, &state);
+    sb.patrol_state(r#"{"inbox_offset":1}"#);
+
+    let out = sb.run_with(&["--once"]);
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    let events = inbox_events(&sb);
+    assert_eq!(events.len(), 2, "{events:?}");
+    assert_eq!(events[1]["event"], "stalled");
+    assert_eq!(events[1]["stall_reason"], "waiting-unanswered");
+    assert_eq!(events[1]["thread_id"], "mcp:d");
+    assert_eq!(sends(&sb), 2);
+}
