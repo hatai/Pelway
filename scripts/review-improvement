@@ -187,6 +187,10 @@ def closed_pull_requests(gh, repo, issue_numbers):
     return result
 def positive_int(value):
     return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+def validate_week_schemas_for_archive(week):
+    extract_schema = week["extract"].get("schema_version")
+    class_schema = week["classification"].get("schema_version")
+    if extract_schema == 3 and class_schema != 3: die(f"classification schema_version must be 3 when extraction schema_version is 3: {week['name']}")
 def validate_extraction(extract, label):
     version = extract.get("schema_version")
     if not isinstance(version, int) or isinstance(version, bool) or version not in (2, 3): die(f"extraction schema_version must be an integer 2 or 3: {label}")
@@ -329,6 +333,7 @@ def week_from_record_payload(record):
     if not isinstance(record.get("extract"), dict) or not isinstance(record.get("classification"), dict): die("weekly record is missing extract or classification")
     validate_extraction(record["extract"], f"weekly record {record['start']}-{record['end']}")
     week = {"start": start, "end": end, "extract": record["extract"], "classification": record["classification"], "name": f"{record['start']}-{record['end']}", "record": record}
+    validate_week_schemas_for_archive(week)
     digest_data([week])
     for row in classification_rows(week): parse_ts(row.get("submitted_at", ""))
     for verdict in [item for pr in week["extract"].get("prs", []) for item in pr.get("qa_verdicts", [])]: parse_ts(verdict.get("commented_at", ""))
@@ -366,7 +371,7 @@ def archived_weeks(gh, repo, state_issue):
         rows.sort(key=lambda group: group["order"])
         canonical = rows[0]["record"]
         for group in rows[1:]:
-            if not same_record_identity(canonical, group["record"]): die(f"conflicting complete weekly records for {key[0].isoformat()}..{key[1].isoformat()}")
+            if not stored_record_identity(canonical, group["record"]): die(f"conflicting complete weekly records for {key[0].isoformat()}..{key[1].isoformat()}")
         weeks[key] = week_from_record_payload(canonical)
     return weeks, incomplete
 def write_text_no_follow(dir_fd, name, text):
@@ -398,11 +403,30 @@ def canonical_json(value):
 def positive_finding_ids(record):
     rows = record.get("classification", {}).get("classifications", [])
     return sorted(row.get("finding_id") for row in rows if isinstance(row, dict) and isinstance(row.get("finding_id"), str))
+def stored_record_identity(first_record, second_record):
+    return (
+        canonical_json(first_record.get("classification")) == canonical_json(second_record.get("classification"))
+        and positive_finding_ids(first_record) == positive_finding_ids(second_record)
+        and canonical_json(first_record.get("extract", {}).get("outcomes")) == canonical_json(second_record.get("extract", {}).get("outcomes"))
+    )
+def classification_matches_archived(local, archived):
+    for key in ("classifications", "non_findings", "escapees", "non_escapees"):
+        if canonical_json(local.get(key)) != canonical_json(archived.get(key)): return False
+    if archived.get("schema_version") != 3: return True
+    return (
+        local.get("schema_version") == 3
+        and canonical_json(local.get("outcome_rubric_version")) == canonical_json(archived.get("outcome_rubric_version"))
+        and canonical_json(local.get("outcome_judgments")) == canonical_json(archived.get("outcome_judgments"))
+    )
+def outcomes_match_archived(local_record, archived_record):
+    archived_extract = archived_record.get("extract", {})
+    if "outcomes" not in archived_extract: return True
+    return canonical_json(local_record.get("extract", {}).get("outcomes")) == canonical_json(archived_extract.get("outcomes"))
 def same_record_identity(local_record, archived_record):
     return (
-        canonical_json(local_record.get("classification")) == canonical_json(archived_record.get("classification"))
+        classification_matches_archived(local_record.get("classification", {}), archived_record.get("classification", {}))
         and positive_finding_ids(local_record) == positive_finding_ids(archived_record)
-        and canonical_json(local_record.get("extract", {}).get("outcomes")) == canonical_json(archived_record.get("extract", {}).get("outcomes"))
+        and outcomes_match_archived(local_record, archived_record)
     )
 def sync_weekly_records(args, local_weeks, cache_fd=None, report_archived=False):
     archived, incomplete = archived_weeks(args.gh, args.repo, args.state_issue)
@@ -412,11 +436,12 @@ def sync_weekly_records(args, local_weeks, cache_fd=None, report_archived=False)
         for week in archived.values(): write_archived_cache(cache_fd, week)
     for week in local_weeks:
         key = (week["start"], week["end"])
+        if args.apply or report_archived: validate_week_schemas_for_archive(week)
         if key in archived:
             if report_archived:
                 action = {"action": "already-archived", "week": f"{week['start'].isoformat()}..{week['end'].isoformat()}"}
                 if not same_record_identity(machine_week(week), archived[key]["record"]):
-                    action.update({"action": "archive-conflict", "reason": "local classification, finding ids, or outcomes differ from the archived weekly record"})
+                    action.update({"action": "archive-conflict", "reason": "local classification, finding ids, outcomes, or outcome judgments differ from the archived weekly record"})
                 actions.append(action)
             continue
         combined[key] = week
@@ -529,7 +554,7 @@ def classification_rows(week):
     if not isinstance(class_version, int) or isinstance(class_version, bool) or class_version not in (2, 3): die(f"classification schema_version must be an integer 2 or 3: {week['name']}")
     if class_version == 3:
         rubric_version = week["classification"].get("outcome_rubric_version")
-        if not isinstance(rubric_version, int) or isinstance(rubric_version, bool): die(f"outcome_rubric_version must be an integer: {week['name']}")
+        if not isinstance(rubric_version, int) or isinstance(rubric_version, bool) or rubric_version != 1: die(f"outcome_rubric_version must be 1: {week['name']}")
         outcome_rows = week["classification"].get("outcome_judgments")
         if not isinstance(outcome_rows, list): die(f"classification.outcome_judgments must be a list: {week['name']}")
         outcomes = week["extract"].get("outcomes")

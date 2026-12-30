@@ -209,6 +209,34 @@ check "archive materializes prior classifications for a new worktree" test -f "$
 check "archive preserves outcome candidates and replay case identifiers" bash -c 'grep -q "outcome-candidate-revert-pr-151" "$1" && grep -q "outcome-revert-pr-150" "$1" && grep -q "remediation-events-in-period" "$1"' _ "$FIXTURE/created-comments.json"
 check "archive preserves outcome judgments and rubric version" jq -e 'any(.[]; .issue == 1023 and (.body | contains("outcome_judgments")) and (.body | contains("outcome_rubric_version")) and (.body | contains("本文が PR #150 への rollback を示す")) and (.body | contains("\"schema_version\":3")))' "$FIXTURE/created-comments.json" >/dev/null
 check "archive cache preserves outcome extraction and classification" bash -c 'jq -e ".outcomes.candidates[0].id == \"outcome-candidate-revert-pr-151\" and .outcomes.replay_case_candidates[0].id == \"outcome-revert-pr-150\"" "$1/review-digest-archive/2026-10-16-2026-10-22/extract.json" >/dev/null && jq -e ".schema_version == 3 and .outcome_rubric_version == 1 and .outcome_judgments[0].judgment == \"revert\"" "$1/review-digest-archive/2026-10-16-2026-10-22/classification.json" >/dev/null' _ "$DIGEST/.."
+python3 - "$FIXTURE/created-comments.json" "$DIGEST/2026-10-16-2026-10-22/extract.json" "$DIGEST/2026-10-16-2026-10-22/classification.json" <<'PYWEEKRECORD'
+import json, pathlib, re, sys
+comments_path, extract_path, classification_path = [pathlib.Path(x) for x in sys.argv[1:]]
+parts = []
+for row in json.loads(comments_path.read_text(encoding="utf-8")):
+    if row.get("issue") != 1023: continue
+    first, sep, payload = (row.get("body") or "").partition("\n")
+    if not sep or "start=2026-10-16" not in first or "end=2026-10-22" not in first: continue
+    marker = re.search(r"part=(\d+)/(\d+)", first)
+    if marker is None: raise SystemExit("weekly record part marker is missing")
+    parts.append((int(marker.group(1)), int(marker.group(2)), payload[:-1] if payload.endswith("\n") else payload))
+if not parts: raise SystemExit("weekly record for 2026-10-16 is missing")
+total = parts[0][1]
+if sorted(part for part, _total, _payload in parts) != list(range(1, total + 1)): raise SystemExit("weekly record parts are incomplete")
+payload = "".join(payload for _part, _total, payload in sorted(parts))
+record = json.loads(payload)
+extract = json.loads(extract_path.read_text(encoding="utf-8"))
+classification = json.loads(classification_path.read_text(encoding="utf-8"))
+def require(condition, message):
+    if not condition: raise SystemExit(message)
+require(record["extract"]["outcomes"] == extract["outcomes"], "archived outcomes differ from the extraction")
+require(record["classification"]["outcome_rubric_version"] == classification["outcome_rubric_version"], "archived outcome rubric version differs")
+require(record["classification"]["outcome_judgments"] == classification["outcome_judgments"], "archived outcome judgments differ")
+require(record["classification"]["outcome_judgments"][0]["cause_prs"] == [150], "archived outcome cause PRs differ")
+require(record["extract"]["outcomes"]["replay_case_candidates"][0]["id"] == "outcome-revert-pr-150", "archived replay case id differs")
+PYWEEKRECORD
+rc=$?
+check "archive preserves exact outcome extraction judgments causes and replay cases" test "$rc" -eq 0
 # 2. 候補スキャン: 既存候補には追記し、別パターンは新規起票する。閾値未満は起票しない。
 run_tool candidates --digest-dir "$DIGEST" --through 2026-12-03 --apply
 rc=$?
@@ -262,12 +290,38 @@ check "archive-only restore keeps legacy weeks without outcomes" jq -e '.schema_
 check "archive-only restore replaces a hardlink without rewriting its other link" bash -c 'test "$(jq -r .outcomes.merged_pr_count "$1")" = 999 && test "$(jq -r .outcomes.merged_pr_count "$2/2026-10-16-2026-10-22/extract.json")" = 10' _ "$ROOT/external-extract.json" "$RESTORE"
 python3 -I "$REPO/scripts/review-digest" --extraction "$RESTORE/2026-10-16-2026-10-22/extract.json" --classification "$RESTORE/2026-10-16-2026-10-22/classification.json" --classes "$REPO/docs/agents/review-finding-classes.md" --prior-classification-dir "$RESTORE/../review-digest-archive" >"$ROOT/restored-digest.md" 2>"$ROOT/restored-digest.err"
 rc=$?
-check "restored schema 3 week renders a digest" bash -c 'test "$1" -eq 0 && test "$(sed -n "1p" "$2")" = "### 週次ダイジェスト 2026-10-16〜2026-10-22（UTC）"' _ "$rc" "$ROOT/restored-digest.md"
+check "restored schema 3 week renders a digest" bash -c 'test "$1" -eq 0 && test "$(sed -n "1p" "$2")" = "### 週次ダイジェスト 2026-10-16〜2026-10-22（UTC）" && grep -Fq "[revert PR #151](https://github.com/hatai/Pelway/pull/151)" "$2" && grep -Fq "PR #150、case \`outcome-revert-pr-150\`" "$2"' _ "$rc" "$ROOT/restored-digest.md"
 OUTCOME_CONFLICT="$ROOT/outcome-conflict/digest"; mkdir -p "$OUTCOME_CONFLICT/2026-10-16-2026-10-22"
 cp "$DIGEST/2026-10-16-2026-10-22/extract.json" "$DIGEST/2026-10-16-2026-10-22/classification.json" "$OUTCOME_CONFLICT/2026-10-16-2026-10-22/"
 jq '.outcomes.merged_pr_count = 999' "$OUTCOME_CONFLICT/2026-10-16-2026-10-22/extract.json" >"$OUTCOME_CONFLICT/extract.next" && mv "$OUTCOME_CONFLICT/extract.next" "$OUTCOME_CONFLICT/2026-10-16-2026-10-22/extract.json"
 run_tool archive --digest-dir "$OUTCOME_CONFLICT" --apply; rc=$?
 check "divergent outcomes stop archive as a conflict" bash -c 'test "$1" -eq 1 && jq -e ".actions[] | select(.action == \"archive-conflict\" and (.reason | contains(\"outcomes\")))" "$2" >/dev/null' _ "$rc" "$ROOT/out.json"
+JUDGMENT_CONFLICT="$ROOT/judgment-conflict/digest"; mkdir -p "$JUDGMENT_CONFLICT/2026-10-16-2026-10-22"
+cp "$DIGEST/2026-10-16-2026-10-22/extract.json" "$DIGEST/2026-10-16-2026-10-22/classification.json" "$JUDGMENT_CONFLICT/2026-10-16-2026-10-22/"
+jq '.outcome_judgments[0].judgment = "fix_forward"' "$JUDGMENT_CONFLICT/2026-10-16-2026-10-22/classification.json" >"$JUDGMENT_CONFLICT/classification.next" && mv "$JUDGMENT_CONFLICT/classification.next" "$JUDGMENT_CONFLICT/2026-10-16-2026-10-22/classification.json"
+run_tool archive --digest-dir "$JUDGMENT_CONFLICT" --apply; rc=$?
+check "divergent outcome judgments stop archive as a conflict" bash -c 'test "$1" -eq 1 && jq -e ".actions[] | select(.action == \"archive-conflict\" and (.reason | contains(\"outcome judgments\")))" "$2" >/dev/null' _ "$rc" "$ROOT/out.json"
+LEGACY_COMPAT="$ROOT/legacy-compat/digest"
+mkdir -p "$LEGACY_COMPAT/2026-10-09-2026-10-15"
+cp "$DIGEST/2026-10-09-2026-10-15/extract.json" "$DIGEST/2026-10-09-2026-10-15/classification.json" "$LEGACY_COMPAT/2026-10-09-2026-10-15/"
+python3 - "$LEGACY_COMPAT/2026-10-09-2026-10-15" <<'PYLEGACYCOMPAT'
+import json, pathlib, sys
+week = pathlib.Path(sys.argv[1])
+extract_path = week / "extract.json"
+classification_path = week / "classification.json"
+extract = json.loads(extract_path.read_text(encoding="utf-8"))
+classification = json.loads(classification_path.read_text(encoding="utf-8"))
+extract["schema_version"] = 3
+extract["outcomes"] = {"rules_version": 2, "counting": "llm-judged-remediation-events-in-period", "candidate_extraction": "broad-signals-not-counted", "fix_forward_window_days": 3, "merged_pr_count": 1, "candidates": [{"id": "outcome-candidate-fix-pr-20", "candidate_type": "fix_forward", "pr": 20, "candidate_cause_prs": [19]}], "replay_case_candidates": [{"id": "outcome-fix-pr-19", "type": "fix_forward", "cause_pr": 19, "event_pr": 20, "candidate_id": "outcome-candidate-fix-pr-20"}]}
+classification["schema_version"] = 3
+classification["outcome_rubric_version"] = 1
+classification["outcome_judgments"] = [{"candidate_id": "outcome-candidate-fix-pr-20", "judgment": "fix_forward", "cause_prs": [19], "basis": "再抽出では PR #20 が PR #19 の修正に見える"}]
+extract_path.write_text(json.dumps(extract, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+classification_path.write_text(json.dumps(classification, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+PYLEGACYCOMPAT
+run_tool archive --digest-dir "$LEGACY_COMPAT" --apply
+rc=$?
+check "schema 3 re-extract of a legacy archived week stays already archived" bash -c 'test "$1" -eq 0 && jq -e ".actions[] | select(.action == \"already-archived\" and .week == \"2026-10-09..2026-10-15\")" "$2" >/dev/null && ! jq -e ".actions[] | select(.action == \"archive-conflict\")" "$2" >/dev/null' _ "$rc" "$ROOT/out.json"
 REPO_MISMATCH="$ROOT/repo-mismatch/digest"; mkdir -p "$REPO_MISMATCH/2026-11-27-2026-12-03"
 cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$DIGEST/2026-11-27-2026-12-03/classification.json" "$REPO_MISMATCH/2026-11-27-2026-12-03/"
 jq '.repo = "hatai/Private"' "$REPO_MISMATCH/2026-11-27-2026-12-03/extract.json" >"$REPO_MISMATCH/extract.next" && mv "$REPO_MISMATCH/extract.next" "$REPO_MISMATCH/2026-11-27-2026-12-03/extract.json"
@@ -627,7 +681,7 @@ classification = {"schema_version": 3, "outcome_rubric_version": 1, "outcome_jud
 (week / "extract.json").write_text(json.dumps(extract, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 (week / "classification.json").write_text(json.dumps(classification, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PYOUTCOMEBASE
-for bad_case in missing unknown duplicate bad-cause empty-basis bad-judgment; do
+for bad_case in missing unknown duplicate bad-cause empty-basis bad-judgment bad-rubric; do
   BAD_OUTCOME="$ROOT/outcome-bad-$bad_case/digest"
   mkdir -p "$BAD_OUTCOME"
   cp -R "$OUTCOME_BAD_BASE/2027-03-01-2027-03-07" "$BAD_OUTCOME/"
@@ -641,6 +695,7 @@ elif case == "duplicate": row["outcome_judgments"].append(dict(row["outcome_judg
 elif case == "bad-cause": row["outcome_judgments"][0]["cause_prs"] = [-1]
 elif case == "empty-basis": row["outcome_judgments"][0]["basis"] = "  "
 elif case == "bad-judgment": row["outcome_judgments"][0]["judgment"] = "maybe"
+elif case == "bad-rubric": row["outcome_rubric_version"] = 2
 path.write_text(json.dumps(row, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PYOUTCOMEBAD
   run_tool archive --digest-dir "$BAD_OUTCOME" --apply
@@ -669,7 +724,7 @@ PYOUTCOMEEXTRACTBAD
   check "invalid outcome extraction $bad_extract_case is rejected by archive" test "$rc" -ne 0
 done
 
-# 8. extraction schema 3 の週も、移行期の archive・candidates・measurements が schema 不一致で止まらない。
+# 8. extraction schema 3 と classification schema 2 の不整合は archive が拒否し、candidates・measurements は従来どおり読める。
 SCHEMA3="$ROOT/schema3/digest"
 mkdir -p "$SCHEMA3/2027-02-01-2027-02-07"
 python3 - "$SCHEMA3/2027-02-01-2027-02-07" <<'PYSCHEMA3'
@@ -680,8 +735,7 @@ week = pathlib.Path(sys.argv[1])
 PYSCHEMA3
 run_tool archive --digest-dir "$SCHEMA3" --apply
 rc=$?
-check "schema 3 extraction does not stop archive" test "$rc" -eq 0
-check "schema 3 extraction with schema 2 classification archives outcome candidates without judgments" jq -e 'any(.[]; .issue == 1023 and (.body | contains("start=2027-02-01")) and (.body | contains("outcome-candidate-revert-pr-701")) and (.body | contains("outcome-revert-pr-700")) and ((.body | contains("outcome_judgments")) | not))' "$FIXTURE/created-comments.json" >/dev/null
+check "schema 3 extraction with schema 2 classification is rejected by archive" bash -c 'test "$1" -ne 0 && grep -q "classification schema_version must be 3 when extraction schema_version is 3" "$2"' _ "$rc" "$ROOT/stderr"
 run_tool candidates --digest-dir "$SCHEMA3" --through 2027-02-07
 check "schema 3 extraction does not stop candidates" test "$?" -eq 0
 run_tool measurements --digest-dir "$SCHEMA3" --today 2027-02-08
