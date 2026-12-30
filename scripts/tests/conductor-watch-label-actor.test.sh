@@ -299,6 +299,43 @@ check "human decision distinguishes needs-human removal from human-wait-only cas
 # 警告が無いだけでは、コメントの取得に失敗して判定を次の巡回へ回した場合と区別できない
 check "human-decision-backed removal is judged, not deferred" event_seen 81
 
+# 10c. 1 行目が <!-- で始まる機械の記録（手順に未定義の印も含む）と /trunk merge だけのコメントは裏付けにしない（Issue #1827）。
+# 例外は 1 行目が <!-- grokbot-human-decision --> で始まる人間の判断の記録だけ。
+rec_n=520 rec_events=()
+declare -A rec_names rec_want
+record_case() {  # <名前> <backs|unbacked> <コメントの JSON の配列>
+  rec_n=$((rec_n + 1))
+  rec_names[$rec_n]="$1" rec_want[$rec_n]="$2"
+  mock_comments "$rec_n" "$3"
+  rec_events+=("$(lev "$rec_n" unlabeled needs-human hatai "$rec_n" "$T0")")
+}
+ASSIGN=$'<!-- conductor-assign issue=1 -->\n新規実装を割り当てます。'
+one() { jarr "$(lc hatai "$T1H" "$1")"; }
+record_case "conductor-assign record" unbacked "$(one "$ASSIGN")"
+record_case "claim record" unbacked "$(one $'<!-- claim branch=agent/1-x -->\n着手: claude')"
+record_case "implementer-record" unbacked "$(one $'<!-- implementer-record issue=1 round=1 -->\n## 実装者メモ')"
+record_case "ai-review record" unbacked "$(one $'<!-- ai-review round=1 -->\n指摘なし')"
+record_case "record with an undefined mark" unbacked "$(one $'<!-- some-new-record -->\n記録')"
+record_case "record quoting the human-decision mark below line 1" unbacked "$(one "$ASSIGN"$'\n<!-- grokbot-human-decision -->')"
+record_case "bare /trunk merge" unbacked "$(one '/trunk merge')"
+record_case "bare /trunk merge with surrounding whitespace" unbacked "$(one $'/trunk merge\r\n')"
+record_case "human-decision record" backs "$(one "$HUM")"
+record_case "unmarked instruction next to records" backs \
+  "$(jarr "$(lc hatai "$T1H" "$ASSIGN")" "$(lc hatai "$T1H" "/trunk merge")" "$(lc hatai "$T1H" "外してよい")")"
+record_case "instruction mentioning a mark and /trunk merge in its text" backs \
+  "$(one $'外してよい。その後 /trunk merge で入れる。\n<!-- 補足 -->')"
+mock_events "$(jarr "${rec_events[@]}")"
+: > "$ROOT/out.log"
+run_cycles 2
+for n in $(printf '%s\n' "${!rec_names[@]}" | sort -n); do
+  if [[ "${rec_want[$n]}" == backs ]]; then
+    check "${rec_names[$n]} backs" nhas "$ROOT/out.log" "#$n"
+    check "${rec_names[$n]}: removal is judged, not deferred" event_seen "$n"
+  else
+    check "${rec_names[$n]} does not back" has "$ROOT/out.log" "issue #$n at=$T0 by=hatai"
+  fi
+done
+
 # 11. 日常の判断者（agent-team.policy.toml の [decision_makers].daily）だけが裏付けになる（Issue #1478）
 write_policy '["hatai", "second"]'
 mock_comments 601 "$(jarr "$(lc second "$T1H" "外してよい")")"
@@ -387,6 +424,11 @@ check "runbook: backing rule excludes grokbot escalations" \
   sec_has_all "$backing_rule" '`<!-- grokbot-escalation -->`' 'おすすめ・ほかの案の見出しとスレッドのリンク'
 check "runbook: LABEL unbacked triage excludes grokbot escalations" \
   sec_has_all "$unbacked_triage" '`<!-- grokbot-escalation -->`' 'おすすめ・ほかの案の見出しとスレッドのリンク'
+for section in backing_rule unbacked_triage; do
+  check "runbook: $section excludes machine records and bare /trunk merge" \
+    sec_has_all "${!section}" '1 行目が `<!--` で始まるコメント' '本文が `/trunk merge` だけのコメント' \
+    '1 行目が `<!-- grokbot-human-decision -->` で始まる人間の判断の記録'
+done
 check "runbook: escalation comments carry a grokbot marker" \
   has "$RUNBOOK" '1 行目は `<!-- grokbot-escalation -->` とし'
 check "runbook: wait resolution uses the actually labeled target" \

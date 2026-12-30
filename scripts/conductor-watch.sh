@@ -253,8 +253,8 @@ def daily_deciders():
     return set(v) if isinstance(v, list) and v and all(isinstance(x, str) and x for x in v) else None
 # Grok Bot も人間の名義で書くので、needs-human の解除では Grok Bot 自身の決定のコメントを裏付けに数えない（Issue #602）
 GROKBOT_DECISION_MARK = "<!-- grokbot-decision -->"
-HUMAN_WAIT_MARK = "<!-- human-wait"
-# 見張り自身の格上げのコメントも、見張りを動かす人の名義になるので裏付けに数えない
+# エージェントは人間の名義で操作記録も残すので、1 行目が <!-- で始まるコメントは印の種類を問わず裏付けに数えない。例外は人間の判断の記録だけ（Issue #1827）
+HUMAN_DECISION_MARK = "<!-- grokbot-human-decision -->"
 ESCALATION_MARK = "<!-- conductor-watch-escalation -->"
 GROKBOT_ESCALATION_MARK = "<!-- grokbot-escalation -->"
 GROKBOT_ESC_REC = re.compile(r"^(?:[-*+]\s+|\d+[.)]\s+)?(?:\*{1,2}|_{1,2})?(?:チームの)?おすすめ(?:\*{1,2}|_{1,2})?\s*[:：]")
@@ -600,7 +600,7 @@ if levs is not None:
         print("LABEL deciders " + ("unreadable" if deciders is None else "recovered"), flush=True)
     comments_cache = {}
     def human_backed(num, t, skip_mark=None):
-        # num の Issue・PR のコメントから t の前 LABEL_BACKUP_HOURS 時間〜t の日常の判断者の未編集のコメント（指示の記録。判断待ち記録・格上げのコメント・skip_mark を除く）を探す。取得失敗は None（判定の延期）
+        # num の Issue・PR のコメントから t の前 LABEL_BACKUP_HOURS 時間〜t の日常の判断者の未編集のコメント（指示の記録。機械の記録・/trunk merge だけのもの・エスカレーション・skip_mark を除く）を探す。取得失敗は None（判定の延期）
         if deciders is None: return None
         if num not in comments_cache:
             cs = gh_json("api", f"/repos/hatai/Pelway/issues/{num}/comments?per_page=100&sort=created&direction=desc")
@@ -610,7 +610,8 @@ if levs is not None:
         for c in cs:
             if (c.get("user") or {}).get("login") not in deciders: continue
             body = c.get("body") or ""
-            if (body.splitlines() or [""])[0].startswith((HUMAN_WAIT_MARK, ESCALATION_MARK)): continue
+            if body.startswith("<!--") and not body.startswith(HUMAN_DECISION_MARK): continue
+            if body.strip() == "/trunk merge": continue
             if GROKBOT_ESCALATION_MARK in body or grokbot_escalation(body): continue
             if skip_mark and skip_mark in body: continue
             if c.get("updated_at") != c.get("created_at"): continue  # 作成後に編集されたコメントは、解除の時点の指示か確かめられない
