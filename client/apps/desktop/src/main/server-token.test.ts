@@ -183,12 +183,13 @@ describe("トークンの保存ファイル", () => {
     const safeStorage = fakeSafeStorage();
     const store = createServerTokenStore(scratch.directory, safeStorage);
     const file = join(scratch.directory, SERVER_TOKEN_FILE_NAME);
-    const bytes = Buffer.from("v11existing-opaque-bytes", "utf8");
     const secret = "test-token-existing";
+    const bytes = fakeEncryptedBytes(secret, "v11");
     const seen: Buffer[] = [];
+    const decryptStringAsync = safeStorage.decryptStringAsync;
     safeStorage.decryptStringAsync = async (encryptedBuffer: Buffer) => {
       seen.push(Buffer.from(encryptedBuffer));
-      return { result: secret, shouldReEncrypt: false };
+      return decryptStringAsync(encryptedBuffer);
     };
 
     writeFileSync(file, bytes);

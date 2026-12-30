@@ -21,11 +21,19 @@
 
 ## 既存ファイルの互換性
 
-Electron の breaking changes は、同期 API で暗号化したデータは同じ platform ごとの key store を使う `decryptStringAsync` で復号できると書いている（<https://github.com/electron/electron/blob/main/docs/breaking-changes.md>）。Electron 45.8.2 の safeStorage 仕様試験にも、同期 API で暗号化した値を `decryptStringAsync` で復号する試験と、逆方向の試験がある（<https://github.com/electron/electron/blob/v45.8.2/spec/api-safe-storage.spec.ts>）。したがって、既存の `server-token.enc` は、同じ OS の鍵が引き続き使える環境では読み出せると判断した。keyring が消えた・鍵が一時的に開かない・ファイルが壊れた場合は復号できず、この判断の対象外。
+Electron の breaking changes は、同期 API で暗号化したデータは同じ platform ごとの key store を使う `decryptStringAsync` で復号できると書いている（<https://github.com/electron/electron/blob/main/docs/breaking-changes.md>）。Electron 45.8.2 の safeStorage 仕様試験にも、同期 API で暗号化した値を `decryptStringAsync` で復号する試験と、逆方向の試験がある（<https://github.com/electron/electron/blob/v45.8.2/spec/api-safe-storage.spec.ts>）。ただしレビューで確かめたとおり、この記述は Linux の全 backend に当てはまらない。環境ごとの判断は次のとおり。
 
-単体試験は Electron を起動しないため OS の鍵そのものは確かめられないが、ファイルから読んだ bytes を変えずに `decryptStringAsync` へ渡すことを「既存ファイルの bytes を decryptStringAsync にそのまま渡して復号する」で確かめる。
+- Windows・macOS: 同期 API と非同期 API は同じ OS の鍵の仕組みを使う。OS の鍵が残っている環境では読み出せる見込み。
+- Linux の libsecret / Secret Service: 通常は読み出せる見込み。同期 API と非同期 API はどちらも application 属性にアプリ名を使う。ただし同期 API の libsecret 検索は全 collection を対象にし（<https://gnome.pages.gitlab.gnome.org/libsecret/method.Service.search_sync.html>）、非同期 API は default collection を読む（<https://github.com/chromium/chromium/blob/main/components/os_crypt/async/browser/freedesktop_secret_key_provider.cc>）。利用者が鍵の item を default collection の外へ移した場合は、同期 API で読めた鍵を非同期 API が見つけられない。
+- Linux の KWallet: 読み出せない。同期 API は `Chromium Keys` / `Chromium Safe Storage` を使い、非同期 API は `<アプリ名> Keys` / `<アプリ名> Safe Storage` を使う。どちらの暗号文も `v11` tag だが鍵が違うため、`decryptStringAsync` は同期 API が書いた bytes を復号できない。上流にも未解決の報告がある（<https://github.com/electron/electron/issues/55760>）。根拠は Electron 45.8.2 の `revert_oscrypt_remove_sync_backend.patch`、`browser_process_impl.cc`、`refactor_allow_customizing_config_in_freedesktopsecretkeyprovider.patch`。
 
-`shouldReEncrypt` の扱いは、読み出した平文を `encryptStringAsync` で現在の鍵へ暗号化し直し、atomic に同じファイルへ書き戻す方式にした。Electron 45.8.2 の型定義と文書には「`decryptStringAsync` をもう一度呼ぶ」とあるが、Chromium の `Encryptor::DecryptFlags` は「re-encrypted with a call to Encrypt」と説明しており、文書側は誤記と判断した。再暗号化が失敗したとき、または Linux で再暗号化結果が固定 key の `v10` だったときは、読み出したトークンを返し、ファイルは変えない。
+したがって、既存の `server-token.enc` は環境によって読み出せるとは限らないと判断する。KDE と、Secret Service の鍵が default collection に無い環境では、読み出しは不明な失敗になり、トークンの再入力が要る。keyring が消えた・鍵が一時的に開かない・ファイルが壊れた場合も復号できず、この判断の対象外。
+
+同期 API へ一時的に戻って読み、非同期 API で書き直す移行は入れない。デスクトップの Release はまだ無く、head の画面から `saveServerToken` を呼ぶ経路も無いので、実利用者の既存ファイルを移す必要は今は発生しない。同期 API への依存を残すと Electron 46 へ上げる目的に反する。将来、同期 API で書いた実利用者のファイルができる Release を出すときは、Electron 46 へ上げる前に移行を別途扱う。
+
+単体試験は Electron を起動しないため OS の鍵そのものは確かめられない。ファイルから読んだ bytes を変えずに `decryptStringAsync` へ渡し、fake の暗号化形式で復号できることを「既存ファイルの bytes を decryptStringAsync にそのまま渡して復号する」で確かめる。この試験は OS backend 間の互換性を示すものではない。
+
+`shouldReEncrypt` の扱いは、読み出した平文を `encryptStringAsync` で現在の鍵へ暗号化し直し、atomic に同じファイルへ書き戻す方式にした。Electron 45.8.2 の型定義と文書には「`decryptStringAsync` をもう一度呼ぶ」とあるが、Chromium の `Encryptor::DecryptFlags` は「re-encrypted with a call to Encrypt」と説明しており、文書側は誤記と判断した。再暗号化が失敗したとき、または Linux で再暗号化結果が固定 key の `v10` だったときは、読み出したトークンを返し、ファイルは変えない。KWallet のように復号そのものが失敗する既存ファイルでは `shouldReEncrypt` が返らないので、この再暗号化は移行の手段にならない。
 
 ## 実装中の記録（round 1）
 
@@ -35,6 +43,12 @@ Electron の breaking changes は、同期 API で暗号化したデータは同
 - 緑（同期 API の不使用）: `rg 'isEncryptionAvailable|encryptString\(|decryptString\(' client/apps/desktop/src/main/server-token.ts` は一致なし。
 - 緑（整形・型・lint）: `cd client && bun fmt --check` は exit 0、`bun check` は exit 0。`node scripts/canary-bun.ts lint` は exit 0。lint 出力には既存の warning が残るが、この差分の server-token に関する warning は無い。
 - verify: `mise run verify` は exit 0（mode=targeted, checks=hk-check,typos-check,doc-links-check,media-dirs-check,client:verify,script-test）。
+
+## 実装中の記録（round 2）
+
+- レビュー: Claude と Codex の 1 回目は、既存ファイルの互換性の判断が Linux KWallet で成り立たないことを指摘した。Electron 45.8.2 の patch と上流 Issue を確かめ、作業ログの結論を環境ごとに直した。
+- 分類: 互換性の記述の誤りは受け入れ条件を満たさないのでこの PR で直す。同期 API へ戻す移行と実 OS keyring を使う回帰試験は、現在の Release と利用経路が無く、同期 API への依存を残すため、この PR では入れないと判断した。
+- 試験: 既存ファイルの試験が固定の平文を返すだけにならないよう、fake の暗号化形式で往復する bytes を使うように直した。
 
 ## 失敗の筋（最終）
 
