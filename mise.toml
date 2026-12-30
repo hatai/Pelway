@@ -418,6 +418,7 @@ description = "この OS 向けの署名なしの配布物を client/apps/deskto
 depends = ["client:bootstrap"]
 dir = "{{config_root}}/client/apps/desktop"
 run = [
+  "bun packaging/verify.ts --forget",
   "node ../../scripts/install-electron.ts",
   "node node_modules/electron-vite/bin/electron-vite.js build",
   "node node_modules/electron-builder/cli.js --config electron-builder.config.ts --publish never",

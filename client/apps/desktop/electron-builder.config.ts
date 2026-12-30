@@ -1,4 +1,4 @@
-// electron-builder の設定（ADR 0014）。署名はしない。署名して作るときは electron-builder.signed.config.ts を使う。
+// electron-builder の設定（ADR 0014）。証明書による署名はしない（macOS は ad-hoc の署名だけを付ける）。署名して作るときは electron-builder.signed.config.ts を使う。
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Configuration } from "electron-builder";

@@ -8,7 +8,7 @@ import { extractFile, listPackage, statFile } from "@electron/asar";
 import { FuseState, FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
 import { currentChannel } from "./channel";
 import { listShippedPackages, npmLicensesText } from "./licenses";
-import { recordedAppDirs, verifiedChecksums } from "./sums";
+import { forgetArtifacts, recordedAppDirs, verifiedChecksums } from "./sums";
 
 /** 配布物で決まっていなければならない fuse の値（ADR 0014 の「Electron のセキュリティの既定」#19）。 */
 const FUSES = [
@@ -103,6 +103,8 @@ async function main(): Promise<void> {
   const desktop = join(import.meta.dirname, "..");
   const channel = currentChannel(process.env);
   const dir = join(desktop, channel.outputDir);
+  // desktop:package が最初に呼ぶ。この後のどこで失敗しても、前のビルドのものを検査して通さない。
+  if (process.argv.includes("--forget")) return forgetArtifacts(dir);
   const sums = verifiedChecksums(dir);
   const packages = listShippedPackages(desktop);
   const workDir = mkdtempSync(join(tmpdir(), "pelway-verify-package-"));
