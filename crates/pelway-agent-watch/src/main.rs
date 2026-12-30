@@ -13,6 +13,7 @@
 //! - 状態は起動時に 1 回だけ読み、以降はメモリに持つ。保存に失敗しても同じイベントを繰り返し作らない
 //! - webhook に送れなかった payload は状態の送信待ちの列に残し、古い順に送り直す。直らない失敗
 //!   （HTTP 400・404・413）は列から外し、送り直せる失敗が続く間は間隔を空ける（`outbox::flush`）
+//! - 最初の周回と、その後 30 分ごとに heartbeat を webhook に送る（Issue #512）。受信箱と送信待ちの列には入れない
 //! - `~/.config/pelway-agent-notify/agent-watch-signal`（環境変数 `PELWAY_AGENT_WATCH_SIGNAL` を優先）が
 //!   `shadow` なら、T3 の OTel の記録を受け取り、見つけた変化と比べた結果をログに出す。通知は変えない
 //! - ログは標準エラーに 1 行ずつ。秘密と返答の本文は出さない
@@ -34,7 +35,7 @@ use pelway_agent_watch::inbox::{
     parse_patrol_state,
 };
 use pelway_agent_watch::outbox::{self, Outcome};
-use pelway_agent_watch::payload::{build_payload, event_name};
+use pelway_agent_watch::payload::{build_heartbeat, build_payload, event_name};
 use pelway_agent_watch::signal::{Mode, parse_mode};
 use pelway_agent_watch::watch::{Event, StallReason, State, ThreadDetail, needs_detail, step};
 use serde_json::Value;
@@ -42,8 +43,10 @@ use serde_json::Value;
 const DEFAULT_POLL_SECS: u64 = 30;
 /// 起こしの最短間隔の既定（秒）。`PELWAY_AGENT_WATCH_WAKE_COOLDOWN_SECS` で変えられる（Issue #839）。
 const DEFAULT_WAKE_COOLDOWN_SECS: i64 = 5 * 60;
+/// heartbeat の間隔の既定。`PELWAY_AGENT_WATCH_HEARTBEAT_SECS` で変えられる（`off` なら送らない。Issue #512）。
+const DEFAULT_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30 * 60);
 const CI_INTERVAL: Duration = Duration::from_secs(5 * 60);
-/// 1 周の webhook の送信の期限。期限が残る間は次の知らせを送り始め、秘密を読む fnox・curl・送り直しの待ちは
+/// 1 周の知らせの送信の期限（heartbeat は、同じ長さの別の期限で送る）。期限が残る間は次の知らせを送り始め、秘密を読む fnox・curl・送り直しの待ちは
 /// 期限で止める（`io::send`）ので、1 周の送信は列の長さによらず 45 秒以内に収まる。期限までに送れなかった知らせは列に残る。
 const SEND_DEADLINE: Duration = Duration::from_secs(40);
 const USAGE: &str =
@@ -178,6 +181,19 @@ fn wake_cooldown_secs() -> i64 {
         .unwrap_or(DEFAULT_WAKE_COOLDOWN_SECS)
 }
 
+/// `PELWAY_AGENT_WATCH_HEARTBEAT_SECS` の値から決める heartbeat の間隔。`off` は送らない（`None`）。
+/// 読めない値は既定にする（書き間違いで heartbeat が止まらないように）。
+fn heartbeat_interval(value: Option<&str>) -> Option<Duration> {
+    match value {
+        Some("off") => None,
+        Some(s) => Some(
+            s.parse()
+                .map_or(DEFAULT_HEARTBEAT_INTERVAL, Duration::from_secs),
+        ),
+        None => Some(DEFAULT_HEARTBEAT_INTERVAL),
+    }
+}
+
 struct Watcher {
     opts: Options,
     /// 共有の git dir の `pelway/`（受信箱 `conductor-inbox.jsonl` と補助記録 `patrol-state.json` の置き場）。
@@ -186,6 +202,10 @@ struct Watcher {
     state_path: PathBuf,
     state: State,
     last_ci: Option<Instant>,
+    /// heartbeat の間隔。送らないときは `None`。
+    heartbeat_every: Option<Duration>,
+    /// 最後に heartbeat を送ろうとした時刻。状態ファイルには残さない（起動し直したら最初の周回で送る）。
+    last_heartbeat: Option<Instant>,
     /// OTel の合図との比較。受け取らないときは `None`。
     comparator: Option<Arc<Mutex<Comparator>>>,
 }
@@ -272,6 +292,12 @@ fn main() {
         state_path,
         state,
         last_ci: None,
+        heartbeat_every: heartbeat_interval(
+            std::env::var("PELWAY_AGENT_WATCH_HEARTBEAT_SECS")
+                .ok()
+                .as_deref(),
+        ),
+        last_heartbeat: None,
         pelway_dir,
         comparator: if opts.dry_run { None } else { start_signals() },
         opts,
@@ -280,6 +306,7 @@ fn main() {
     let mut done = 0u64;
     loop {
         w.cycle();
+        w.heartbeat();
         w.log_comparison();
         done += 1;
         if w.opts.cycles.is_some_and(|n| done >= n) {
@@ -310,6 +337,31 @@ impl Watcher {
         for line in lines {
             eprintln!("agent-watch: {line}");
         }
+    }
+
+    /// 間隔が来ていれば heartbeat を webhook に送る。`cycle` が途中で終わった周（`skip cycle`）でも、
+    /// 送信待ちの列が詰まっていても送れるように、`cycle` とは別に、別の送信の期限で動く。
+    /// 送れなくても列に積まず、次の間隔まで待つ（古い heartbeat が後から届いても意味が無い）。
+    fn heartbeat(&mut self) {
+        let Some(every) = self.heartbeat_every else {
+            return;
+        };
+        if self.opts.dry_run || self.last_heartbeat.is_some_and(|t| t.elapsed() < every) {
+            return;
+        }
+        let payload = build_heartbeat(&self.host, &format_utc(now_epoch()));
+        let started = Instant::now();
+        self.last_heartbeat = Some(started);
+        let why = match io::send(&payload, &self.opts.project, started + SEND_DEADLINE) {
+            io::SendResult::Sent(code) => {
+                eprintln!("agent-watch: event=heartbeat mode=send http={code}");
+                return;
+            }
+            io::SendResult::Rejected(code) => format!("http={code}"),
+            io::SendResult::Failed(why) => why,
+            io::SendResult::DryRunNoSecret => "no-secret".to_string(),
+        };
+        eprintln!("agent-watch: event=heartbeat mode=send-failed reason={why}");
     }
 
     /// 1 周: 一覧 → 変わったものだけ詳細 → 判定 → CI 確認 → 送信待ちの列に積む → 送る → 保存。
@@ -844,6 +896,8 @@ mod tests {
             state_path: PathBuf::new(),
             state: State::default(),
             last_ci: None,
+            heartbeat_every: None,
+            last_heartbeat: None,
             comparator: None,
         }
     }
@@ -856,6 +910,15 @@ mod tests {
             stable,
             before_write: [1, 2, 3, 4, 5],
         }
+    }
+
+    #[test]
+    fn heartbeat_sent_every_30_minutes_by_default() {
+        let half_hour = Some(Duration::from_secs(1800));
+        assert_eq!(heartbeat_interval(None), half_hour);
+        assert_eq!(heartbeat_interval(Some("30m")), half_hour);
+        assert_eq!(heartbeat_interval(Some("2")), Some(Duration::from_secs(2)));
+        assert_eq!(heartbeat_interval(Some("off")), None);
     }
 
     #[test]

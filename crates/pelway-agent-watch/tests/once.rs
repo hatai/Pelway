@@ -221,6 +221,8 @@ done
             .env("PELWAY_AGENT_WATCH_POLL_SECS", "0")
             // 起こしの最短間隔は既定で 0（間隔の試験だけが値を変える）
             .env("PELWAY_AGENT_WATCH_WAKE_COOLDOWN_SECS", "0")
+            // heartbeat は既定で止める（知らせの送信の回数・本文・時間を確かめる試験に混ぜない。heartbeat の試験だけが動かす）
+            .env("PELWAY_AGENT_WATCH_HEARTBEAT_SECS", "off")
             .env("PATH", path)
             .env("FAKE_DIR", self.root.join("fake"))
             // 起こしに使う t3 は偽物に向ける（この PC で動いている本物の T3 サーバーを呼ばない）
@@ -3336,4 +3338,150 @@ fn shadow_logs_no_payload() {
     assert!(!child.log().contains("secret-marker"), "{}", child.log());
     let state = fs::read_to_string(sb.state_file()).unwrap();
     assert!(!state.contains("secret-marker"), "{state}");
+}
+
+// ---- heartbeat（Issue #512） ----
+
+/// heartbeat を `secs` 秒ごと（`None` なら既定の間隔）に送る設定で走らせる。
+fn run_heartbeat(sb: &Sandbox, args: &[&str], secs: Option<&str>) -> Output {
+    let mut cmd = sb.command(args);
+    match secs {
+        Some(s) => cmd.env("PELWAY_AGENT_WATCH_HEARTBEAT_SECS", s),
+        None => cmd.env_remove("PELWAY_AGENT_WATCH_HEARTBEAT_SECS"),
+    };
+    let out = cmd.output().unwrap();
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    out
+}
+
+/// webhook（偽の curl）に渡った payload のうち heartbeat だけ（送り直しも 1 回と数える）。
+fn heartbeats(sb: &Sandbox) -> Vec<serde_json::Value> {
+    sb.read_fake("curl-bodies")
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+        .filter(|v| v["event"] == "heartbeat")
+        .collect()
+}
+
+/// webhook が 200 を返す、スレッドの無い sandbox。
+fn quiet_sandbox(name: &str) -> Sandbox {
+    let sb = Sandbox::new(name);
+    sb.fake("list.json", "[]");
+    sb.fake("fnox-ok", "");
+    sb.fake("curl-code", "200");
+    sb
+}
+
+/// `occurred_at`（`YYYY-MM-DDTHH:MM:SSZ`）の、その日の 0 時からの秒数。
+fn second_of_day(v: &serde_json::Value) -> i64 {
+    let t = v["occurred_at"].as_str().unwrap();
+    let n = |r: std::ops::Range<usize>| t[r].parse::<i64>().unwrap();
+    n(11..13) * 3600 + n(14..16) * 60 + n(17..19)
+}
+
+#[test]
+fn heartbeat_sent_every_30_minutes() {
+    // 既定の間隔では、続けて周回しても最初の周回の 1 件だけ
+    let sb = quiet_sandbox("heartbeat-default");
+    let out = run_heartbeat(&sb, &["--cycles", "3"], None);
+    assert_eq!(heartbeats(&sb).len(), 1, "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains("agent-watch: event=heartbeat mode=send http=200"),
+        "{}",
+        stderr(&out)
+    );
+
+    // 間隔を 2 秒に縮め、1 秒おきに 5 周（4 秒以上）動かす: 2 件目が出て、どの 2 件の間も 2 秒以上空く
+    let sb = quiet_sandbox("heartbeat-interval");
+    let out = sb
+        .command(&["--cycles", "5"])
+        .env("PELWAY_AGENT_WATCH_POLL_SECS", "1")
+        .env("PELWAY_AGENT_WATCH_HEARTBEAT_SECS", "2")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", stderr(&out));
+    let at: Vec<i64> = heartbeats(&sb).iter().map(second_of_day).collect();
+    assert!(at.len() >= 2, "{at:?} {}", stderr(&out));
+    assert!(
+        at.windows(2).all(|w| (w[1] - w[0]).rem_euclid(86_400) >= 2),
+        "{at:?}"
+    );
+}
+
+#[test]
+fn heartbeat_not_in_inbox_and_no_wake() {
+    let sb = quiet_sandbox("heartbeat-inbox");
+    sb.conductor("mcp:conductor-1");
+    sb.patrol_state(r#"{"inbox_offset":0}"#);
+    run_heartbeat(&sb, &["--once"], None);
+    assert_eq!(heartbeats(&sb).len(), 1);
+    assert!(!sb.inbox().exists());
+    assert_eq!(sends(&sb), 0);
+
+    // ほかの知らせがある周回でも、受信箱に入るのはその知らせだけで、起こしは 1 回
+    one_event(&sb);
+    run_heartbeat(&sb, &["--once"], None);
+    assert_eq!(heartbeats(&sb).len(), 2);
+    let events = inbox_events(&sb);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["event"], "finished");
+    assert_eq!(sends(&sb), 1);
+}
+
+#[test]
+fn heartbeat_failure_is_not_queued() {
+    for (code, reason) in [
+        ("500", "http=500 curl_exit=0"),
+        ("404", "http=404"),
+        ("no-secret", "no-secret"),
+    ] {
+        let sb = quiet_sandbox(&format!("heartbeat-fails-{code}"));
+        if code == "no-secret" {
+            fs::remove_file(sb.root.join("fake/fnox-ok")).unwrap();
+        } else {
+            sb.fake("curl-code", code);
+        }
+        let err = stderr(&run_heartbeat(&sb, &["--cycles", "2"], None));
+        let logged: Vec<&str> = err
+            .lines()
+            .filter(|l| l.contains("event=heartbeat"))
+            .collect();
+        let want = format!("agent-watch: event=heartbeat mode=send-failed reason={reason}");
+        assert_eq!(logged, [want.as_str()], "{err}");
+        assert!(outbox_threads(&sb).is_empty(), "{code}: {err}");
+        assert!(!err.contains("fake-secret"), "{err}");
+    }
+}
+
+#[test]
+fn heartbeat_sent_while_outbox_is_stuck() {
+    let sb = quiet_sandbox("heartbeat-stuck");
+    queue(&sb, &["mcp:a"]);
+    sb.fake("curl-code-by-thread", "mcp:a 500\n");
+    // 1 回目は列の送信が失敗した周回、2 回目は列が次の送信まで間隔を空けている周回
+    for n in 1..=2 {
+        let err = stderr(&run_heartbeat(&sb, &["--once"], None));
+        assert_eq!(heartbeats(&sb).len(), n, "{err}");
+        assert!(err.contains("event=heartbeat mode=send http=200"), "{err}");
+        assert_eq!(outbox_threads(&sb), ["mcp:a"], "{err}");
+    }
+}
+
+#[test]
+fn heartbeat_sent_on_skipped_cycle() {
+    let sb = quiet_sandbox("heartbeat-skip");
+    sb.fake("t3-fail", "");
+    let err = stderr(&run_heartbeat(&sb, &["--once"], None));
+    assert!(err.contains("skip cycle"), "{err}");
+    assert_eq!(heartbeats(&sb).len(), 1, "{err}");
+}
+
+#[test]
+fn dry_run_sends_no_heartbeat() {
+    let sb = quiet_sandbox("heartbeat-dry-run");
+    let out = run_heartbeat(&sb, &["--once", "--dry-run"], None);
+    assert!(out.stdout.is_empty());
+    assert!(sb.read_fake("curl-bodies").is_empty());
+    assert!(sb.read_fake("fnox-calls").is_empty());
+    assert!(!stderr(&out).contains("heartbeat"), "{}", stderr(&out));
 }
