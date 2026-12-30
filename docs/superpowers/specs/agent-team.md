@@ -154,12 +154,12 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 4. 下の「再投入の前の確認」を満たすことを確かめ、PR に記録を投稿する
 5. コメントと「再投入の前の確認」を読み直す。自分の記録が最も古い記録で、確認をすべて満たすときだけ、`/trunk merge` を投稿する。満たさなければ投稿せず、先に別の記録があればその投稿者に任せ、ほかは人の判断に回す
 
-正規の投入は、次のどちらかである。記録より後かどうかは、記録の `created_at` と比べる。
+正規の投入は、次のどちらかである。手順 1 では、記録より後のものだけを数える（記録の `created_at` と比べる）。「再投入の前の確認」では、外れた回の後のものを数える。
 
 - 書き込み権限のある人が投稿した、本文が `/trunk merge` だけのコメント
 - チェックボックスからの投入: `trunk-io[bot]` のコメントの編集履歴（GraphQL の `userContentEdits`）の一番新しい `Submitted to Merge` の `editedAt` が、記録の `created_at` より後（チェックボックスからの投入は `/trunk merge` のコメントを残さないため）
 
-`trunk-io[bot]` のコメントが処理中と示すとは、本文の先頭の絵文字と空白を除いた部分が、`Submitted to Merge`・`Waiting to start tests`・`Running tests`・`Re-running tests`・`Returned to waiting`・`Pull request will be merged soon` のどれかで始まることである（例: `🧪 Running tests on this pull request`）。外れた回（`This pull request was removed from the merge queue`・`could not start testing`）と `Merged successfully` は処理中ではない。投入者は、マージできた後の本文の `Submitted by …` で読む。外れた回の本文には現れない。
+`trunk-io[bot]` のコメントが処理中と示すとは、本文の先頭の絵文字と空白を除いた部分が、`Submitted to Merge`・`Waiting to start tests`・`Running tests`・`Re-running tests`・`Returned to waiting`・`Pull request will be merged soon` のどれかで始まることである（例: `🧪 Running tests on this pull request`）。外れた回（`This pull request was removed from the merge queue`・`could not start testing`）と `Merged successfully` は処理中ではない。投入者は、マージできた後の本文の `Submitted by …` で読む。外れた回の本文には現れない。`Submitted to Merge` の表示のまま進まず `gh api repos/hatai/Pelway/pulls/<N> --jq .mergeable` が `false` のときは、main と競合しているので、結果を待たずに人の判断に回す。
 
 記録や `/trunk merge` の投稿結果が分からないときは、投稿し直さず、GitHub のコメントとキューの状態（`trunk-io[bot]` のコメント）を読み直して確かめる。それでも投稿できたと確かめられなければ、人の判断に回す。
 
