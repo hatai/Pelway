@@ -104,6 +104,12 @@ const captures: Capture[] = [
   })),
 ];
 
+test("英語の基準名はストーリーと重なっていない", () => {
+  const ids = new Set(stories.map(({ id }) => id));
+  // 重なると同じ名前の基準画像を 2 つの状態で比べる。言語だけが違うストーリーは足さず、ENGLISH_TARGETS に写す。
+  expect(Object.keys(ENGLISH_TARGETS).filter((name) => ids.has(name))).toEqual([]);
+});
+
 for (const capture of captures) {
   test(capture.name, async ({ app, browser, catalog, screen }) => {
     const query = new URLSearchParams({ viewMode: "story", id: capture.storyId });
