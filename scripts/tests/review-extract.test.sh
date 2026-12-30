@@ -209,6 +209,9 @@ notify_days = {
     "2026-11-15": [
         workflow_run(7004, "2026-11-15T09:30:04Z", "agent/123-test", "c" * 40, title="notify #123 synchronize"),
     ],
+    "2026-11-18": [
+        workflow_run(8101, "2026-11-18T10:00:00Z", "agent/test-push-only", "d" * 39 + "d1", title="notify #291 synchronize"),
+    ],
 }
 write_runs("notify-runs.json", notify_days)
 pulls = [
@@ -250,6 +253,9 @@ pulls = [
     pull(169, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-169"), pull(170, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-170"),
     pull(171, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-171"), pull(172, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-172"),
     pull(173, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-173"), pull(174, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-174"), pull(175, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-175"), pull(176, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-176"),
+    pull(289, "2026-11-18T12:00:00Z", created="2026-10-20T09:00:00Z", branch="agent/test-review-only"),
+    pull(290, "2026-11-18T12:00:00Z", created="2026-10-20T09:00:00Z", branch="agent/test-qa-only"),
+    pull(291, "2026-11-18T12:00:00Z", created="2026-10-20T09:00:00Z", branch="agent/test-push-only"),
 ]
 def outcome_pull(number, merged, title, body="", head=None, labels=()):
     return pull(number, merged, body=body, merged=merged, title=title, head=head, labels=labels)
@@ -397,6 +403,18 @@ write("comments-127.json", [
     comment(127, 902, DEV_BOT, "2026-11-17T08:00:00Z", round1),
     comment(127, 903, DEV_BOT, "2026-11-17T09:00:00Z", round2, updated="2026-11-17T09:30:00Z"),
 ])
+write("reviews-289.json", [
+    review(289, 3001, REVIEW_BOT, "APPROVED", "2026-11-18T10:00:00Z", "e" * 40, VBMIN),
+])
+write("comments-289.json", [])
+write("reviews-290.json", [])
+write("comments-290.json", [
+    comment(290, 3002, QA_BOT, "2026-11-18T11:00:00Z", qa_pass),
+])
+write("reviews-291.json", [])
+write("comments-291.json", [])
+for number in (289, 290, 291):
+    write(f"timeline-{number}.json", [])
 for number in (135, 136, 137, 138, 139, 140, 141, 142, 144, 145, 146, 147, 148, 149, 150, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288):
     write(f"reviews-{number}.json", [])
     write(f"comments-{number}.json", [])
@@ -550,7 +568,7 @@ run_extract_range 2026-11-10 2026-11-30 "$ROOT/out-prestart.json"
 prestart_rc=$?
 check "extract exits 0" test "$rc" -eq 0
 check "pre-start extraction exits 0" test "$prestart_rc" -eq 0
-check "selects PRs created, pushed, reviewed or QAed in the range" jqok '.prs | map(.number) == [123,124,125,126,127,128,129,130,131,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,153,154,155,156,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,250,251,252,253,254,255,256,257,258,259,261,262,263,264,265,266,267,268,269,270,271,272,273,274,275,276,277,279,280,281,282,283,284,285,286,287,288]'
+check "selects PRs created, pushed, reviewed or QAed in the range" jqok '.prs | map(.number) == [123,124,125,126,127,128,129,130,131,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,153,154,155,156,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,250,251,252,253,254,255,256,257,258,259,261,262,263,264,265,266,267,268,269,270,271,272,273,274,275,276,277,279,280,281,282,283,284,285,286,287,288,289,290,291]'
 check "excludes PRs with activity only outside the period" jqok '([.prs[].number] | index(132) == null) and ([.prs[].number] | index(133) == null)'
 check "marks out-of-period reviews and QA in a mixed PR" jqok '.prs[] | select(.number == 134) | .rounds[0].reviews[0].in_period == true and .qa_verdicts[0].in_period == true'
 check "does not count out-of-period activity in a mixed PR" jqok '.prs[] | select(.number == 134) | .in_period_round_count == 1 and ([.rounds[].reviews[] | select(.in_period == false)] | length == 1) and ([.qa_verdicts[] | select(.in_period == false)] | length == 1)'
@@ -610,6 +628,9 @@ check "keeps a push returning to the creation head when a preceding notify moved
 check "does not dedupe a verify run across an intervening notify with a different sha" jqok '.prs[] | select(.number == 155) | .synchronize_events | map(.run_id) == [7441,7442,6450]'
 check "does not treat a fast first push within two minutes as the opening run" jqok '.prs[] | select(.number == 149) | .synchronize_events | map(.run_id) == [6420,6421] and .[0].opening_ambiguous == true and .[0].head_sha == ("x" * 39 + "x1")'
 check "includes a PR created in the range without reviews or QA" jqok '.prs[] | select(.number == 150) | .rounds == [] and .created_at == "2026-11-17T09:00:00Z"'
+check "selects a pre-period PR only through an in-period review" jqok '([.prs[] | select(.number == 289)][0]) as $pr | $pr.created_at == "2026-10-20T09:00:00Z" and $pr.synchronize_events == [] and $pr.qa_verdicts == [] and ($pr.rounds | length == 1) and ($pr.rounds[0].reviews | length == 1) and $pr.rounds[0].reviews[0].in_period == true'
+check "selects a pre-period PR only through in-period QA" jqok '([.prs[] | select(.number == 290)][0]) as $pr | $pr.created_at == "2026-10-20T09:00:00Z" and $pr.synchronize_events == [] and $pr.rounds == [] and ($pr.qa_verdicts | length == 1) and $pr.qa_verdicts[0].in_period == true'
+check "selects a pre-period PR only through an in-period push" jqok '([.prs[] | select(.number == 291)][0]) as $pr | $pr.created_at == "2026-10-20T09:00:00Z" and $pr.rounds == [] and $pr.qa_verdicts == [] and ($pr.synchronize_events | length == 1) and $pr.synchronize_events[0].in_period == true'
 check "keeps the extraction schema version at 3" jqok '.schema_version == 3'
 check "keeps a push returning to an earlier head (B C B) with overlapping verify runs" jqok '.prs[] | select(.number == 145) | .synchronize_events | map(.run_id) == [7401,6403,6404]'
 check "excludes only the verify run overlapping the exact notify event" jqok '(.prs[] | select(.number == 145) | [.synchronize_events[].run_id] | index(6402) == null) and (.prs[] | select(.number == 145) | .synchronize_events[0].source == "notify-workflow-run" and .synchronize_events[1].source == "verify-workflow-run" and .synchronize_events[2].source == "verify-workflow-run")'
