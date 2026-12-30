@@ -96,11 +96,14 @@ enum Op {
     },
     /// 外部への送信。`abort` なら予約だけして送信前に中止し、そうでなければ
     /// 開始を記録して `result`（0=Sent, 1=NotSent, 2=Unknown）で終える。
+    /// `retry` なら、キーに完了済みの要求があればそれをそのまま再提出する
+    /// （終了で版が上がるので、現行版から組み立てるだけでは再送にならない）。
     LiveSend {
         card: usize,
         key: usize,
         result: u8,
         abort: bool,
+        retry: bool,
     },
     /// 結果不明の確定。版をずらす・承認者以外・Bot・空の根拠をフラグで選ぶ。
     Confirm {
@@ -137,8 +140,8 @@ fn arb_op() -> impl Strategy<Value = Op> {
                 wrong_route,
                 use_historical,
             }),
-        3 => (0..CARDS, 0..KEYS, 0u8..3, any::<bool>())
-            .prop_map(|(card, key, result, abort)| Op::LiveSend { card, key, result, abort }),
+        3 => (0..CARDS, 0..KEYS, 0u8..3, any::<bool>(), any::<bool>())
+            .prop_map(|(card, key, result, abort, retry)| Op::LiveSend { card, key, result, abort, retry }),
         2 => (0..CARDS, 0..MEMBERS, any::<bool>(), any::<bool>(), any::<bool>(), any::<bool>()).prop_map(
             |(card, by, sent, stale_version, as_bot, empty_basis)| Op::Confirm {
                 card,
@@ -533,6 +536,9 @@ fn run_ops(ops: &[Op]) {
                     Ok(outcome) => {
                         if let Some((_, orig_outcome)) = &prior {
                             assert!(same_binding, "同じキーで違う内容が通った: {context}");
+                            // 成功は承認者にだけ起きる。身元の検査は冪等キーの検査より
+                            // 先なので、再送でも承認者でなければ断られる。
+                            assert!(is_decider, "承認者でない人の再送が通った: {context}");
                             // 完了済みの再送: 最初と同じ応答で、送信は増えず台帳は変わらない。
                             assert_eq!(
                                 &outcome, orig_outcome,
@@ -586,24 +592,37 @@ fn run_ops(ops: &[Op]) {
                 key: ki,
                 result,
                 abort,
+                retry,
             } => {
                 let Some(current) = ledger.card(&card_id(*card)) else {
                     continue;
                 };
-                let req = ApproveRequest {
+                let prior = completed.get(ki).cloned();
+                // retry で完了済みの要求があれば、それをそのまま再提出する。
+                // 外部送信の完了は版を上げるので、現行版から組み立てるだけでは
+                // 同じ結び付きの再送は決して生成されない。
+                let stored = if *retry {
+                    prior.as_ref().map(|(orig_req, _)| orig_req.clone())
+                } else {
+                    None
+                };
+                let req = stored.unwrap_or_else(|| ApproveRequest {
                     card_id: card_id(*card),
                     card_version: current.card_version,
                     snapshot_hash: current.snapshot_hash.clone(),
                     send_route: SendRouteKind::Live,
                     idempotency_key: key(*ki),
-                };
-                let decider = current.decider.clone();
-                let prior = completed.get(ki).cloned();
+                });
                 let same_binding = prior
                     .as_ref()
                     .map(|(orig_req, _)| binding_of(orig_req) == binding_of(&req))
                     .unwrap_or(false);
                 let sends_before = ledger.send_log().len();
+                // 操作者は要求の対象カードの承認者（再提出は別のカードのことがある）。
+                let Some(req_card) = ledger.card(&req.card_id) else {
+                    continue;
+                };
+                let decider = req_card.decider.clone();
                 match ledger.begin_approve(&req, &decider) {
                     Err(_) => {
                         // 完了済みと同じ内容の再送は、必ず最初の結果が返る。
@@ -611,6 +630,12 @@ fn run_ops(ops: &[Op]) {
                         atomic_if_errored!(true);
                     }
                     Ok(BeginApproval::Replay(outcome)) => {
+                        // リプレイは同じ結び付きだけに返る。違う結び付きに最初の
+                        // 応答を返すのは冪等キーの検査の崩れ。
+                        assert!(
+                            same_binding,
+                            "結び付きの違う要求に最初の応答を返した: {context}"
+                        );
                         // リプレイは最初と同じ応答で、送信は増えず台帳は変わらない。
                         if let Some((_, orig_outcome)) = &prior {
                             assert_eq!(
@@ -674,7 +699,10 @@ fn run_ops(ops: &[Op]) {
                                 100,
                             );
                             match started {
-                                Err(_) => boundary!(atomic),
+                                // カードは予約で存在が確定し、保存先はメモリ台帳なので、
+                                // この経路で開始は必ず成功する。状態を変えずエラーを
+                                // 返す回帰は、送信中に留まるだけでは見抜けない。
+                                Err(e) => panic!("開始が予期せずエラー: {e:?}: {context}"),
                                 Ok(started) => {
                                     // 開始の成功の直後: 送信中のままで、結果の無い
                                     // 試行が 1 件増えて記録されている。
@@ -710,6 +738,11 @@ fn run_ops(ops: &[Op]) {
                                     let finished = ledger.finish_send(started, send_result.clone());
                                     // 終了の境界: 送信中 → 結果に応じた状態。
                                     boundary!(atomic);
+                                    // 開始と同じく、この経路で終了は必ず成功する。
+                                    // エラーを返して記録を残さない回帰を見逃さない。
+                                    if let Err(e) = &finished {
+                                        panic!("終了が予期せずエラー: {e:?}: {context}");
+                                    }
                                     if let Ok(outcome) = finished {
                                         // 与えた結果が要求する状態と記録:
                                         // Sent→送信済み・顧客回答待ち、NotSent→送信承認待ち、
