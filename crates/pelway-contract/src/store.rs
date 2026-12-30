@@ -2295,6 +2295,7 @@ mod tests {
             "example.com:8080/a/@ハル",
             "youtube.com/@m-sato/@ハル",
             "taro@m-sato.example",
+            "noah@m-sato.example",
             "taro.@m-sato",
             "taro_@m-sato",
             "taro%@m-sato",
