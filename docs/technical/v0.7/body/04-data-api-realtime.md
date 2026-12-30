@@ -52,7 +52,7 @@
 | POST /v1/integrations/{id}/events | 将来の受信口。署名・再送検証とinbox永続化のみでACK。初期ローカルは公開しない |
 | GET /v1/bots/{id}/removal-preview | オーナーだけ。数える前に役割を確かめ、ほかの人は拒否する。止まるものの種類ごとの件数と、現在の所属の世代。一つでも数えられなければ失敗を返す |
 | POST /v1/bots/{id}/remove | expected_generation。オーナーだけ。状態と世代の更新をcommitし、止めた件数を返す。提供元の失効の結果は後から同期で届く |
-| POST /v1/bots/{id}/restore | expected_generation。オーナーだけ、戻せる期限内だけ。接続、承認、ルーティンの再開は含まない |
+| POST /v1/bots/{id}/restore | expected_generation。オーナーだけ、戻せる期限内だけ。接続、承認、ルーティンの再開は含まない。チャンネルへの参加は戻す時点の `channel_members` と権限を確かめ直し、消えたものと確かめられないものは戻さない |
 | GET /v1/sync?since= | 権限付き差分またはresync_requiredとsnapshot watermark |
 
 オフライン中の承認・外部dispatch・権限変更をキューへ積まない。通常メッセージの未送信draftのみ送信キューへ保存し、再接続後に自動送信しない案とし、各メッセージの未送信表示と「送る／破棄」を出す。一括送信を入れるなら件数/宛先channelを確認する。UI提案であり正式決定は08の未決。
