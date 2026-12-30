@@ -322,6 +322,18 @@ PYLEGACYCOMPAT
 run_tool archive --digest-dir "$LEGACY_COMPAT" --apply
 rc=$?
 check "schema 3 re-extract of a legacy archived week stays already archived" bash -c 'test "$1" -eq 0 && jq -e ".actions[] | select(.action == \"already-archived\" and .week == \"2026-10-09..2026-10-15\")" "$2" >/dev/null && ! jq -e ".actions[] | select(.action == \"archive-conflict\")" "$2" >/dev/null' _ "$rc" "$ROOT/out.json"
+LEGACY_MIXED="$ROOT/legacy-mixed/digest"
+mkdir -p "$LEGACY_MIXED/2026-10-09-2026-10-15"
+cp "$DIGEST/2026-10-09-2026-10-15/extract.json" "$DIGEST/2026-10-09-2026-10-15/classification.json" "$LEGACY_MIXED/2026-10-09-2026-10-15/"
+jq '.schema_version = 3 | .outcomes = {"rules_version": 2, "counting": "llm-judged-remediation-events-in-period", "candidate_extraction": "broad-signals-not-counted", "fix_forward_window_days": 3, "merged_pr_count": 1, "candidates": [{"id": "outcome-candidate-fix-pr-20", "candidate_type": "fix_forward", "pr": 20, "candidate_cause_prs": [19]}], "replay_case_candidates": [{"id": "outcome-fix-pr-19", "type": "fix_forward", "cause_pr": 19, "event_pr": 20, "candidate_id": "outcome-candidate-fix-pr-20"}]}' "$LEGACY_MIXED/2026-10-09-2026-10-15/extract.json" >"$LEGACY_MIXED/extract.next" && mv "$LEGACY_MIXED/extract.next" "$LEGACY_MIXED/2026-10-09-2026-10-15/extract.json"
+run_tool archive --digest-dir "$LEGACY_MIXED" --apply
+rc=$?
+check "schema 3 extraction with schema 2 classification beside a legacy archived week stays already archived" bash -c 'test "$1" -eq 0 && jq -e ".actions[] | select(.action == \"already-archived\" and .week == \"2026-10-09..2026-10-15\")" "$2" >/dev/null && ! jq -e ".actions[] | select(.action == \"archive-conflict\")" "$2" >/dev/null' _ "$rc" "$ROOT/out.json"
+run_tool candidates --digest-dir "$LEGACY_MIXED" --through 2026-10-15 --apply
+candidates_rc=$?
+run_tool measurements --digest-dir "$LEGACY_MIXED" --today 2026-10-16 --apply
+measurements_rc=$?
+check "schema 3 extraction with schema 2 classification beside a legacy archived week does not stop apply scans" bash -c 'test "$1" -eq 0 && test "$2" -eq 0' _ "$candidates_rc" "$measurements_rc"
 REPO_MISMATCH="$ROOT/repo-mismatch/digest"; mkdir -p "$REPO_MISMATCH/2026-11-27-2026-12-03"
 cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$DIGEST/2026-11-27-2026-12-03/classification.json" "$REPO_MISMATCH/2026-11-27-2026-12-03/"
 jq '.repo = "hatai/Private"' "$REPO_MISMATCH/2026-11-27-2026-12-03/extract.json" >"$REPO_MISMATCH/extract.next" && mv "$REPO_MISMATCH/extract.next" "$REPO_MISMATCH/2026-11-27-2026-12-03/extract.json"
@@ -724,7 +736,7 @@ PYOUTCOMEEXTRACTBAD
   check "invalid outcome extraction $bad_extract_case is rejected by archive" test "$rc" -ne 0
 done
 
-# 8. extraction schema 3 と classification schema 2 の不整合は archive が拒否し、candidates・measurements は従来どおり読める。
+# 8. 未保存の週では extraction schema 3 と classification schema 2 の不整合を archive が拒否し、candidates・measurements は従来どおり読める。
 SCHEMA3="$ROOT/schema3/digest"
 mkdir -p "$SCHEMA3/2027-02-01-2027-02-07"
 python3 - "$SCHEMA3/2027-02-01-2027-02-07" <<'PYSCHEMA3'

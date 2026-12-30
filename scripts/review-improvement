@@ -436,7 +436,6 @@ def sync_weekly_records(args, local_weeks, cache_fd=None, report_archived=False)
         for week in archived.values(): write_archived_cache(cache_fd, week)
     for week in local_weeks:
         key = (week["start"], week["end"])
-        if args.apply or report_archived: validate_week_schemas_for_archive(week)
         if key in archived:
             if report_archived:
                 action = {"action": "already-archived", "week": f"{week['start'].isoformat()}..{week['end'].isoformat()}"}
@@ -444,6 +443,7 @@ def sync_weekly_records(args, local_weeks, cache_fd=None, report_archived=False)
                     action.update({"action": "archive-conflict", "reason": "local classification, finding ids, outcomes, or outcome judgments differ from the archived weekly record"})
                 actions.append(action)
             continue
+        if args.apply or report_archived: validate_week_schemas_for_archive(week)
         combined[key] = week
         action = {"action": "archive", "week": f"{week['start'].isoformat()}..{week['end'].isoformat()}"}
         record = machine_week(week)

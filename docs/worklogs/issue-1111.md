@@ -491,3 +491,9 @@ push の状態: `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 107
 - outcome を保存する試験は、分割された週次機械記録を JSON に組み立て直し、outcomes・outcome 判定・原因 PR・replay case id を入力と exact に比べる。復元後の digest でも原因 PR と replay case id を確かめる。
 
 確かめ方: `scripts/tests/review-improvement.test.sh` の `schema 3 re-extract of a legacy archived week stays already archived`、`divergent outcome judgments stop archive as a conflict`、`schema 3 extraction with schema 2 classification is rejected by archive`、`invalid outcome judgment bad-rubric is rejected by archive`、`archive preserves exact outcome extraction judgments causes and replay cases`、`restored schema 3 week renders a digest`。
+
+## PR-B レビュー round 2 の修正
+
+- 正本がすでにある週では、ローカル入力が extraction schema 3・classification schema 2 の移行期の形でも、保存済みの項目だけを照合して正本を使う。未保存の週を新しく正本にするときだけ、この schema の組を拒否する。これで旧い schema 2 の記録が残る週のローカル JSON を消さなくても、`archive --apply`・`candidates --apply`・`measurements --apply` が止まらない。
+
+確かめ方: `scripts/tests/review-improvement.test.sh` の `schema 3 extraction with schema 2 classification beside a legacy archived week stays already archived`、`schema 3 extraction with schema 2 classification beside a legacy archived week does not stop apply scans`。未保存の週では従来どおり `schema 3 extraction with schema 2 classification is rejected by archive`。
