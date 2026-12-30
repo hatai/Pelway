@@ -137,14 +137,6 @@ T1H="2026-11-17T00:00:00Z"      # 1 時間前（裏付けになる窓の中）
 T48H="2026-11-15T01:00:00Z"     # 48 時間前（窓の外）
 TAFT="2026-11-17T02:00:00Z"     # イベントの後（裏付けにならない）
 
-# 呼び出し元のキュー（本物の場所と同じ渡し方）に置いた要求は、試験の巡回に取られない（Issue #1386）。
-OUTER_QUEUE="$ROOT/outer-queue"
-mkdir -p "$OUTER_QUEUE"
-echo '{"probe": true}' > "$OUTER_QUEUE/probe.json"
-PELWAY_BOARD_QUEUE_DIR="$OUTER_QUEUE" run_cycles 2
-check "a caller's board queue is not drained by the test watcher" \
-  eq "$(ls "$OUTER_QUEUE")" "probe.json"
-
 # 1. 初回観測は基準化だけ（過去のイベントを遡って報告しない。#188 の遡及処理は対象外）
 mock_events "$(jarr "$(lev 1 unlabeled needs-human pelway-dev[bot] 188 "$T0")")"
 : > "$ROOT/out.log"
@@ -356,6 +348,14 @@ write_policy '["hatai"]'
 run_cycles 2
 check "deciders recovery is reported" has "$ROOT/out.log" "LABEL deciders recovered"
 check "deferred removal is judged after deciders recover" has "$ROOT/out.log" "LABEL unbacked unlabeled needs-human issue #605 at=$T0 by=rogue"
+
+# 呼び出し元のキュー（本物の場所と同じ渡し方）に置いた要求は、試験の巡回に取られない（Issue #1386）。
+OUTER_QUEUE="$ROOT/outer-queue"
+mkdir -p "$OUTER_QUEUE"
+echo '{"probe": true}' > "$OUTER_QUEUE/probe.json"
+PELWAY_BOARD_QUEUE_DIR="$OUTER_QUEUE" run_cycles 2
+check "a caller's board queue is not drained by the test watcher" \
+  eq "$(ls "$OUTER_QUEUE")" "probe.json"
 
 # --- runbook の記述（Issue #405 の受け入れ条件と 2026-11-17 の要件変更） ---
 

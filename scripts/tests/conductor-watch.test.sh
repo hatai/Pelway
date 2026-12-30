@@ -170,14 +170,6 @@ EOF
 
 # --- ここから巡回の動作（Issue 11 と PR 101 を追う） ---
 
-# 呼び出し元のキュー（本物の場所と同じ渡し方）に置いた要求は、試験の巡回に取られない（Issue #1386）。
-OUTER_QUEUE="$ROOT/outer-queue"
-mkdir -p "$OUTER_QUEUE"
-echo '{"probe": true}' > "$OUTER_QUEUE/probe.json"
-PELWAY_BOARD_QUEUE_DIR="$OUTER_QUEUE" run_cycles 2
-check "a caller's board queue is not drained by the test watcher" \
-  eq "$(ls "$OUTER_QUEUE")" "probe.json"
-
 # 0. agent:working で PR がまだ無い → 実装担当の作業待ち
 mock_issues "$(jarr "$(iss 11 OPEN agent:working)")"
 mock_prs "[]"
@@ -412,6 +404,14 @@ EOF
 : > "$ROOT/out.log"
 run_cycles 2
 check "dependency update bot PRs are not reported as external participants" nhas "$ROOT/out.log" 'PR #78'
+
+# 呼び出し元のキュー（本物の場所と同じ渡し方）に置いた要求は、試験の巡回に取られない（Issue #1386）。
+OUTER_QUEUE="$ROOT/outer-queue"
+mkdir -p "$OUTER_QUEUE"
+echo '{"probe": true}' > "$OUTER_QUEUE/probe.json"
+PELWAY_BOARD_QUEUE_DIR="$OUTER_QUEUE" run_cycles 2
+check "a caller's board queue is not drained by the test watcher" \
+  eq "$(ls "$OUTER_QUEUE")" "probe.json"
 
 # --- runbook の記述 ---
 
