@@ -79,9 +79,43 @@ const { entries } = JSON.parse(readFileSync(resolve(CATALOG, "index.json"), "utf
 };
 const stories = Object.values(entries).filter(({ type }) => type === "story");
 
-for (const { id } of stories) {
-  test(id, async ({ app, browser, catalog, screen }) => {
-    await app.open(`${catalog}/iframe.html?viewMode=story&id=${id}`);
+type EnglishTarget = { storyId: string; args?: string };
+/** toolbar の English で撮る状態。基準の画像の名前をキーにし、写すストーリーと必要な args の上書きを値に持つ。 */
+const ENGLISH_TARGETS: Readonly<Record<string, EnglishTarget>> = {
+  "demobanner--english": { storyId: "demobanner--japanese" },
+  "demobanner--script-mode-english": { storyId: "demobanner--script-mode" },
+  "features-conversation-infopanel--english": {
+    storyId: "features-conversation-infopanel--default",
+    args: "aiStatuses[0].memberId:agent;aiStatuses[0].working:1;aiStatuses[0].waiting:1",
+  },
+  "features-decision-decisioncard--waiting-english": { storyId: "features-decision-decisioncard--waiting" },
+  "features-decision-decisionmark--english": { storyId: "features-decision-decisionmark--default" },
+  "features-handover-handovercard--assignee-english": { storyId: "features-handover-handovercard--assignee" },
+};
+
+type Capture = { name: string; storyId: string; globals?: string; args?: string };
+const captures: Capture[] = [
+  ...stories.map(({ id }) => ({ name: id, storyId: id })),
+  ...Object.entries(ENGLISH_TARGETS).map(([name, { storyId, args }]) => ({
+    name,
+    storyId,
+    globals: "locale:en",
+    args,
+  })),
+];
+
+test("英語の基準名はストーリーと重なっていない", () => {
+  const ids = new Set(stories.map(({ id }) => id));
+  // 重なると同じ名前の基準画像を 2 つの状態で比べる。言語だけが違うストーリーは足さず、ENGLISH_TARGETS に写す。
+  expect(Object.keys(ENGLISH_TARGETS).filter((name) => ids.has(name))).toEqual([]);
+});
+
+for (const capture of captures) {
+  test(capture.name, async ({ app, browser, catalog, screen }) => {
+    const query = new URLSearchParams({ viewMode: "story", id: capture.storyId });
+    if (capture.globals !== undefined) query.set("globals", capture.globals);
+    if (capture.args !== undefined) query.set("args", capture.args);
+    await app.open(`${catalog}/iframe.html?${query}`);
     await expect
       .poll(() =>
         browser.evaluate(async () => {
@@ -98,7 +132,7 @@ for (const { id } of stories) {
       .toBe("success");
     // 既定の許容では、薄い色の変更を見逃すので 0 にする。それでも、道具が文字や角の縁のぼかしとみなした違いは数えられず、
     // 角の丸みの 1px の違いなどは見逃すことがある。
-    await expect(screen).toHaveScreenshot(`${id}.png`, { threshold: 0 });
+    await expect(screen).toHaveScreenshot(`${capture.name}.png`, { threshold: 0 });
   });
 }
 
@@ -113,7 +147,7 @@ test("配る書体は、トークンが指す名前と、そろった太さの�
 });
 
 test("ストーリーの無い基準の画像が残っていない", () => {
-  const known = new Set(stories.map(({ id }) => `${id}-chromium-linux.png`));
-  // 落ちたら、ストーリーを消したか名前を変えた分の画像を消す。
+  const known = new Set(captures.map(({ name }) => `${name}-chromium-linux.png`));
+  // 落ちたら、ストーリーを消したか名前を変えた分の画像を消す。English の対象から外れた画像も消す。
   expect(readdirSync(SNAPSHOTS).filter((name) => !known.has(name))).toEqual([]);
 });

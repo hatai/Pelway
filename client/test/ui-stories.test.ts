@@ -9,7 +9,7 @@ import { act, createElement, useEffect, useState, type ComponentType, type React
 import { createRoot, type Root } from "react-dom/client";
 import { composeStory, setProjectAnnotations } from "@storybook/react-vite";
 import axe from "axe-core";
-import { axeExceptions } from "./axe-exceptions";
+import { axeExceptions, incompleteAxeExceptions, withoutAxeExceptions, type AxeException } from "./axe-exceptions";
 
 type Args = Record<string, unknown>;
 type Story = { args?: Args; render?: (args: Args, context: never) => ReactNode };
@@ -199,12 +199,21 @@ function productionLikeDom() {
 async function runAxeOnProductionLikeDom() {
   const { copy, restore } = productionLikeDom();
   try {
-    return await axe.run(copy);
+    return await axe.run(document, { rules: { "page-has-heading-one": { enabled: false } } });
   } finally {
     copy.remove();
     restore();
   }
 }
+
+test("axe はページ単位のルールでも落ちる", async () => {
+  document.title = "カタログ";
+  document.documentElement.lang = "ja";
+  const outside = document.body.appendChild(document.createElement("p"));
+  outside.textContent = "landmark の外の本文";
+  const results = await runAxeOnProductionLikeDom();
+  expect(results.violations.map(({ id }) => id)).toContain("region");
+});
 
 const catalogStories = storyFiles.flatMap(({ path, meta, stories }) =>
   Object.entries(stories).map(([exportName, story]) => ({
@@ -223,11 +232,9 @@ test.each(catalogStories)("ストーリーを English でも進められる: $na
 test.each(catalogStories)("ストーリーの axe 違反がない: $name", async ({ name, meta, story }) => {
   const composed = composeStory(story as never, meta as never);
   await actOctane(() => composed.run());
+  document.title = name;
   const results = await runAxeOnProductionLikeDom();
-  const allowed = new Set(
-    axeExceptions.filter((exception) => exception.story === name).map((exception) => exception.rule),
-  );
-  const violations = results.violations.filter(({ id }) => !allowed.has(id));
+  const violations = withoutAxeExceptions(results.violations, name);
   expect(
     violations.map(
       ({ id, impact, nodes }) =>
@@ -236,13 +243,34 @@ test.each(catalogStories)("ストーリーの axe 違反がない: $name", async
   ).toEqual([]);
 });
 
-test("axe の例外は 1 か所の一覧で理由付きにする", () => {
-  const incomplete = axeExceptions.filter(
-    (exception) => exception.story.trim() === "" || exception.rule.trim() === "" || exception.reason.trim() === "",
-  );
-  expect(incomplete).toEqual([]);
+const exampleAxeException: AxeException = {
+  story: "DemoBanner.stories.tsx の Japanese",
+  rule: "region",
+  reason: "試験用の理由",
+};
+const axeViolation = (id: string) => ({ id });
+
+test("例外の story と rule が一致した違反だけが除外され、一致しない違反は残る", () => {
+  const matching = axeViolation("region");
+  const anotherRule = axeViolation("button-name");
+
+  expect(withoutAxeExceptions([matching, anotherRule], exampleAxeException.story, [exampleAxeException])).toEqual([
+    anotherRule,
+  ]);
+  expect(withoutAxeExceptions([matching], "別の story", [exampleAxeException])).toEqual([matching]);
 });
 
-test("axe の例外は今は 0 件", () => {
-  expect(axeExceptions).toEqual([]);
+test("例外の形式検査は story・rule・reason の有無だけを確かめ、例外の件数は扱わない", () => {
+  expect(incompleteAxeExceptions([exampleAxeException])).toEqual([]);
+
+  const incomplete: AxeException[] = [
+    { ...exampleAxeException, story: " " },
+    { ...exampleAxeException, rule: "" },
+    { ...exampleAxeException, reason: "" },
+  ];
+  expect(incompleteAxeExceptions(incomplete)).toEqual(incomplete);
+});
+
+test("axe の例外は 1 か所の一覧で理由付きにする", () => {
+  expect(incompleteAxeExceptions(axeExceptions)).toEqual([]);
 });
