@@ -9,6 +9,9 @@ import { forgetArtifacts, recordArtifacts } from "./packaging/sums";
 const { appId, productName, executableName, icon, outputDir } = currentChannel(process.env);
 const NPM_LICENSES = "out/licenses/npm.txt";
 
+/** このビルドが配布物に詰めたフォルダ。CPU の種類ごとに 1 つある。 */
+const appDirs: string[] = [];
+
 const config: Configuration = {
   appId,
   productName,
@@ -27,8 +30,11 @@ const config: Configuration = {
     mkdirSync(join(import.meta.dirname, "out/licenses"), { recursive: true });
     writeFileSync(join(import.meta.dirname, NPM_LICENSES), npmLicensesText(listShippedPackages(import.meta.dirname)));
   },
+  afterPack: ({ appOutDir }) => {
+    appDirs.push(appOutDir);
+  },
   afterAllArtifactBuild: ({ outDir, artifactPaths }) => {
-    recordArtifacts(outDir, artifactPaths);
+    recordArtifacts(outDir, artifactPaths, appDirs);
     return [];
   },
   extraResources: [

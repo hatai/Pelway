@@ -1,14 +1,14 @@
 // 作った配布物の検査（`mise run desktop:verify-package`）。fuse・asar・ライセンスの一覧を確かめ、sha256 を出す。
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { extractFile, listPackage, statFile } from "@electron/asar";
 import { FuseState, FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
 import { currentChannel } from "./channel";
 import { listShippedPackages, npmLicensesText } from "./licenses";
-import { verifiedChecksums } from "./sums";
+import { recordedAppDirs, verifiedChecksums } from "./sums";
 
 /** 配布物で決まっていなければならない fuse の値（ADR 0014 の「Electron のセキュリティの既定」#19）。 */
 const FUSES = [
@@ -84,26 +84,19 @@ function extractAppImage(file: string, workDir: string, executableName: string):
   return { name: basename(file), executable: join(root, executableName), resources: join(root, "resources") };
 }
 
-/** Windows と macOS で、electron-builder がインストーラーに詰めた元のフォルダにあるアプリを探す。 */
+/** Windows と macOS で、最後のビルドが配布物に詰めた元のフォルダにあるアプリの場所を返す。 */
 export function findUnpackedApps(
   dir: string,
   platform: string,
   channel: { productName: string; executableName: string },
 ): PackagedApp[] {
-  const names = readdirSync(dir);
-  if (platform === "win32") {
-    return names
-      .filter((name) => /^win-(.+-)?unpacked$/.test(name))
-      .map((name) => ({
-        name,
-        executable: join(dir, name, `${channel.executableName}.exe`),
-        resources: join(dir, name, "resources"),
-      }));
-  }
-  return names
-    .map((name) => ({ name, app: join(dir, name, `${channel.productName}.app`) }))
-    .filter(({ app }) => existsSync(app))
-    .map(({ name, app }) => ({ name, executable: app, resources: join(app, "Contents/Resources") }));
+  return recordedAppDirs(dir).map((name) => {
+    const root = join(dir, name, platform === "darwin" ? `${channel.productName}.app` : "");
+    if (!existsSync(root)) throw new Error(`配布物に詰めた元のフォルダ ${name} が無い`);
+    return platform === "darwin"
+      ? { name, executable: root, resources: join(root, "Contents/Resources") }
+      : { name, executable: join(root, `${channel.executableName}.exe`), resources: join(root, "resources") };
+  });
 }
 
 async function main(): Promise<void> {
@@ -118,7 +111,6 @@ async function main(): Promise<void> {
       process.platform === "linux"
         ? sums.map((line) => extractAppImage(join(dir, line.slice(66)), workDir, channel.executableName))
         : findUnpackedApps(dir, process.platform, channel);
-    if (apps.length === 0) throw new Error(`${dir} に、この OS で検査できるアプリが無い`);
     for (const { name, executable, resources } of apps) {
       const failures = [
         ...(await checkFuses(executable)),

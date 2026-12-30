@@ -109,7 +109,7 @@ test("最後のビルドが作った配布物の sha256 だけを出す", () => 
   // 前の版の配布物が同じ場所に残っていても、検査したことにしない。
   writeFileSync(join(root, "old.zip"), "前の版");
   for (const file of ["a.zip", "a.zip.blockmap"]) writeFileSync(join(root, file), "abc");
-  recordArtifacts(root, [join(root, "a.zip"), join(root, "a.zip.blockmap")]);
+  recordArtifacts(root, [join(root, "a.zip"), join(root, "a.zip.blockmap")], []);
   expect(verifiedChecksums(root)).toEqual(["ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  a.zip"]);
   writeFileSync(join(root, "a.zip"), "差し替え");
   expect(() => verifiedChecksums(root)).toThrow("a.zip");
@@ -118,20 +118,21 @@ test("最後のビルドが作った配布物の sha256 だけを出す", () => 
   expect(() => verifiedChecksums(root)).toThrow("desktop:package");
 });
 
-test("Windows と macOS では、electron-builder が付ける名前のフォルダからアプリを見つける", () => {
-  for (const dir of [
-    "win-unpacked",
-    "win-arm64-unpacked",
-    "linux-unpacked",
-    "mac/Pelway Preview.app",
-    "mac-arm64/Pelway Preview.app",
-  ]) {
-    mkdirSync(join(root, dir), { recursive: true });
-  }
-  const names = (platform: string) => findUnpackedApps(root, platform, CHANNELS.preview).map((app) => app.name);
-  expect(names("win32").sort()).toEqual(["win-arm64-unpacked", "win-unpacked"]);
-  expect(names("darwin").sort()).toEqual(["mac", "mac-arm64"]);
-  // macOS の .app の名前は、実行ファイルの名前を決めると、そちらになる。
+test.each([
+  ["win32", "win-arm64-unpacked", "win-unpacked", ""],
+  ["darwin", "mac-arm64", "mac", "Pelway Preview.app"],
+])("%s では、最後のビルドが詰めたフォルダだけを検査し、それが無ければ失敗する", (platform, current, old, app) => {
+  for (const name of [current, old]) mkdirSync(join(root, name, app), { recursive: true });
+  writeFileSync(join(root, "a.zip"), "abc");
+  recordArtifacts(root, [join(root, "a.zip")], [join(root, current)]);
+  expect(findUnpackedApps(root, platform, CHANNELS.preview).map((found) => found.name)).toEqual([current]);
+  rmSync(join(root, current), { recursive: true });
+  expect(() => findUnpackedApps(root, platform, CHANNELS.preview)).toThrow(current);
+  forgetArtifacts(root);
+  expect(() => findUnpackedApps(root, platform, CHANNELS.preview)).toThrow("desktop:package");
+});
+
+test("macOS の .app の名前になるので、実行ファイルの名前は macOS では決めない", () => {
   expect(config.executableName).toBeUndefined();
   expect(config.mac?.executableName).toBeUndefined();
 });
