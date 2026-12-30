@@ -64,26 +64,70 @@ keep_old() {
   cp -p "$1" "$1.bak" && kept="$kept$1 "
 }
 
-# repair_provider <fnox 設定> <provider> <値の名前> [profile]: provider を書かない値に provider を書き込む。
-# 先に設定を .bak に退避し、読み出した値が空なら set を実行しない。書き込み後に同じ値が読めることを確かめる。
-# 確かめられたら .bak を消す。keep_old が受け付けた .bak だけが対象なので、この端末で作っていない退避は消えない
-repair_provider() {
-  local cfg="$1" provider="$2" name="$3" profile="${4:-}" value readback
+# fnox_get_file <出力ファイル> <fnox 設定> <値の名前> [profile]: 値をバイトのままファイルに書く。
+# fnox get は値の後ろに表示用の改行を 1 つ足すので、その 1 バイトだけを除く。値に入っている末尾の改行は残る
+fnox_get_file() {
+  local out="$1" cfg="$2" name="$3" profile="${4:-}" raw size last rc=0
   local profile_args=()
   [ -z "$profile" ] || profile_args=(-P "$profile")
-  keep_old "$cfg" || return 1
-  value="$(fnox -c "$cfg" "${profile_args[@]}" get "$name" </dev/null)" || { echo "値を読めない。設定は変えていない: $cfg" >&2; return 1; }
-  if [ -z "$value" ]; then
+  raw=$(mktemp) || return 1
+  if ! fnox -c "$cfg" "${profile_args[@]}" get "$name" </dev/null >"$raw"; then
+    rm -f "$raw"
+    return 1
+  fi
+  size=$(wc -c <"$raw" | tr -d ' ')
+  if [ "$size" -eq 0 ]; then
+    : >"$out"
+  else
+    last=$(tail -c 1 "$raw" | od -An -tx1 | tr -d ' \n')
+    if [ "$last" = 0a ]; then
+      head -c $((size - 1)) "$raw" >"$out" || rc=1
+    else
+      cp "$raw" "$out" || rc=1
+    fi
+  fi
+  rm -f "$raw"
+  return "$rc"
+}
+
+# repair_provider <fnox 設定> <provider> <値の名前> [profile]: provider を書かない値に provider を書き込む。
+# 先に設定を .bak に退避し、読み出した値が空なら set を実行しない。書き込み後に同じ値が読めることを確かめる。
+# 先に .bak があるときは、ほかの手順の退避かもしれないので変えない。確かめられたら、この実行で作った .bak を消す
+repair_provider() {
+  local cfg="$1" provider="$2" name="$3" profile="${4:-}" tmp value_file readback_file rc=0
+  local profile_args=()
+  [ -z "$profile" ] || profile_args=(-P "$profile")
+  tmp=$(mktemp -d) || return 1
+  value_file="$tmp/value"
+  readback_file="$tmp/readback"
+  if [ -e "$cfg.bak" ]; then
+    echo "先に退避がある。ほかの手順の退避かもしれないので変えない: $cfg.bak" >&2
+    rmdir "$tmp" 2>/dev/null
+    return 1
+  fi
+  if ! keep_old "$cfg"; then
+    rmdir "$tmp" 2>/dev/null
+    return 1
+  fi
+  if ! fnox_get_file "$value_file" "$cfg" "$name" "$profile"; then
+    echo "値を読めない。設定は変えていない: $cfg" >&2
+    rc=1
+  elif [ ! -s "$value_file" ]; then
     echo "値が空なので上書きしない。退避を残す: $cfg.bak" >&2
-    return 1
-  fi
-  printf '%s' "$value" | fnox -c "$cfg" "${profile_args[@]}" set --provider "$provider" "$name" >/dev/null ||
-    { echo "provider を書き込めない。退避を残す: $cfg.bak" >&2; return 1; }
-  readback="$(fnox -c "$cfg" "${profile_args[@]}" get "$name" </dev/null)" || { echo "書き込み後に値を読めない。退避を残す: $cfg.bak" >&2; return 1; }
-  if [ "$readback" != "$value" ]; then
+    rc=1
+  elif ! fnox -c "$cfg" "${profile_args[@]}" set --provider "$provider" --from-file "$value_file" "$name" >/dev/null; then
+    echo "provider を書き込めない。退避を残す: $cfg.bak" >&2
+    rc=1
+  elif ! fnox_get_file "$readback_file" "$cfg" "$name" "$profile"; then
+    echo "書き込み後に値を読めない。退避を残す: $cfg.bak" >&2
+    rc=1
+  elif ! cmp -s "$value_file" "$readback_file"; then
     echo "書き込み後の値が違う。退避を残す: $cfg.bak" >&2
-    return 1
+    rc=1
   fi
+  rm -f "$value_file" "$readback_file"
+  rmdir "$tmp" 2>/dev/null
+  [ "$rc" -eq 0 ] || return 1
   rm -f "$cfg.bak"
 }
 
@@ -143,6 +187,22 @@ configs_using() {
         }
         return out
       }
+      function mask_strings(line,    i, c, q, out) {
+        out = ""; q = ""
+        for (i = 1; i <= length(line); i++) {
+          c = substr(line, i, 1)
+          if (q == "") {
+            if (c == "\"" || c == "\047") q = c
+            out = out c
+          } else if (q == "\"" && c == "\\") {
+            out = out "  "; i++
+          } else {
+            if (c == q) { q = ""; out = out c }
+            else out = out " "
+          }
+        }
+        return out
+      }
       { line = strip_comment($0) }
       line ~ /^[ \t]*\[/ {
         close_table()
@@ -152,8 +212,9 @@ configs_using() {
         if (top_provider) sub(/^providers\./, "", table); else table = ""
         next
       }
+      { masked = mask_strings(line) }
       top_provider && line ~ /^[ \t]*recipients[ \t]*=/ { defined[table] = 1 }
-      match(line, /(^|[^A-Za-z_])(default_)?provider[ \t]*=[ \t]*["\047][^"\047]*/) {
+      match(masked, /(^|[^A-Za-z_])(default_)?provider[ \t]*=[ \t]*["\047][^"\047]*/) {
         s = substr(line, RSTART, RLENGTH); name = s; sub(/^.*["\047]/, "", name); used[name] = 1
         if (index(s, "default_provider") && raw == "") has_default = 1
         if (raw ~ /(^|\.)secrets\./) tprov = 1
@@ -161,9 +222,9 @@ configs_using() {
       }
       # 値は `名前 = { value = "…" }` の行、トップレベルの `secrets.名前 = { value = "…" }` の行、
       # `[secrets.名前]` の表でも書ける。どれも provider が無ければ bare。TOML の鍵は引用符とハイフンを許す
-      raw ~ /(^|\.)secrets$/ && line ~ /^[ \t]*[^=]+=[ \t]*\{/ && line ~ /value[ \t]*=/ { bare = 1 }
-      raw == "" && line ~ /^[ \t]*secrets\.[^=]+=[ \t]*\{/ && line ~ /value[ \t]*=/ { bare = 1 }
-      raw ~ /(^|\.)secrets\./ && line ~ /^[ \t]*value[ \t]*=/ { tval = 1 }
+      raw ~ /(^|\.)secrets$/ && masked ~ /^[ \t]*[^=]+=[ \t]*\{/ && masked ~ /value[ \t]*=/ { bare = 1 }
+      raw == "" && masked ~ /^[ \t]*secrets\.[^=]+=[ \t]*\{/ && masked ~ /value[ \t]*=/ { bare = 1 }
+      raw ~ /(^|\.)secrets\./ && masked ~ /^[ \t]*value[ \t]*=/ { tval = 1 }
       END {
         close_table()
         for (name in used) if (!(name in defined) && index(names, " " name " ")) exit 1
@@ -298,8 +359,11 @@ renew_age_key() {
       [ "$name_count" -eq "$provider_count" ] || { echo "移す値の数を確かめられない。元のファイルは変えていない: $cfg" >&2; exit 1; }
       if [ -n "$names" ]; then
         while read -r name; do
-          value="$(fnox -c "$cfg" get "$name" </dev/null)" &&
-            printf '%s' "$value" | fnox -c "$cfg.new" set --provider "$provider" "$name" >/dev/null ||
+          value_file=$(mktemp) || exit 1
+          made+=("$value_file")
+          fnox_get_file "$value_file" "$cfg" "$name" &&
+            fnox -c "$cfg.new" set --provider "$provider" --from-file "$value_file" "$name" >/dev/null &&
+            rm -f "$value_file" ||
             { echo "$name を移せない。元のファイルは変えていない" >&2; exit 1; }
         done <<< "$names"
       fi
@@ -323,15 +387,19 @@ renew_age_key() {
 
 **「扱えない形」「受け継いでいる」「provider を書かない値」と出て止まったとき**は、何も変わっていない。出た設定を次のように直してから、同じコマンドを打ち直す。
 
-- 「扱えない形」: 先に `keep_old <設定>` で退避する。設定の中の値を、`value="$(fnox -c <設定> get <値の名前> </dev/null)" && [ -n "$value" ] && printf '%s' "$value" | fnox -c <設定> set --provider <名前> <値の名前>; unset value` で登録し直し、`provider`・`value`・`description` のほかの属性を消す。`value` が空なら `set` は実行されない。そのときは設定を変えずに止まり、下の「provider を書かない値」の空のときの直し方に従う。登録し直せたら `fnox -c <設定> get <値の名前> >/dev/null` で読めることを確かめてから `<設定>.bak` を消す。属性が要る値は、その値だけ別の設定に分けて手で移す。公開鍵を一重引用符（`recipients = ['…']`）で書いていた設定も「扱えない形」で止まるので、二重引用符に書き直す。`[secrets]`・`[secrets.<値の名前>]` の見出しの行末コメントや余分な空白、引用符付きの見出し、`provider` の行の余分な空白も同じ止まり方になる。暗号文は変えずに、見出しを `[secrets]` または `[secrets.<値の名前>]`、`provider` の行を `provider = "<名前>"` の形に直す。見出しや空白だけを直したときは、`fnox -c <設定> list >/dev/null` で設定が読めることを確かめてから `<設定>.bak` を消す。
+- 「扱えない形」: 先に `keep_old <設定>` で退避する。設定の中の値を、`value_file=$(mktemp) && fnox_get_file "$value_file" <設定> <値の名前> && [ -s "$value_file" ] && fnox -c <設定> set --provider <名前> --from-file "$value_file" <値の名前>; rc=$?; rm -f "$value_file"; [ "$rc" -eq 0 ]` で登録し直し、`provider`・`value`・`description` のほかの属性を消す。値が空なら `set` は実行されない。そのときは設定を変えずに止まり、下の「provider を書かない値」の空のときの直し方に従う。登録し直せたら `fnox -c <設定> get <値の名前> >/dev/null` で読めることを確かめてから `<設定>.bak` を消す。属性が要る値は、その値だけ別の設定に分けて手で移す。公開鍵を一重引用符（`recipients = ['…']`）で書いていた設定も「扱えない形」で止まるので、二重引用符に書き直す。`[secrets]`・`[secrets.<値の名前>]` の見出しの行末コメントや余分な空白、引用符付きの見出し、`provider` の行の余分な空白も同じ止まり方になる。暗号文は変えずに、見出しを `[secrets]` または `[secrets.<値の名前>]`、`provider` の行を `provider = "<名前>"` の形に直す。見出しや空白だけを直したときは、`fnox -c <設定> list >/dev/null` で設定が読めることを確かめてから `<設定>.bak` を消す。
 - 「受け継いでいる」:
   - 出た設定が checkout の `fnox.toml` のときは、その設定は共有しているので、値を `fnox.local.toml` に移す。`fnox.local.toml` は `.gitignore` 済みの個人用の上書きで、fnox は `fnox.toml` と一緒に読む（[dev-environment.md](../dev-environment.md)）。`fnox set` で `fnox.toml` に登録した値は、その行に `provider = "<名前>", value = "…"` が加わった形になっている。`<値の名前>` は、`grep -n 'provider = "<名前>"' fnox.toml` で探す。
 
     ```bash
     for name in <値の名前>...; do
-      value="$(fnox -c fnox.toml get "$name" </dev/null)" && printf '%s' "$value" | fnox -c fnox.local.toml set --provider <名前> "$name" >/dev/null || { echo "移せない。止まる: $name" >&2; break; }
-      sed -i -e "/^$name *=/ s/, if_missing = \"[^\"]*\"//" -e "/^$name *=/ s/, default = \"[^\"]*\"//" fnox.local.toml
-    done; unset value
+      value_file=$(mktemp) || break
+      fnox_get_file "$value_file" fnox.toml "$name" &&
+        fnox -c fnox.local.toml set --provider <名前> --from-file "$value_file" "$name" >/dev/null ||
+        { rm -f "$value_file"; echo "移せない。止まる: $name" >&2; break; }
+      rm -f "$value_file"
+      sed -i -E -e "/^$name *=/ s/, if_missing = \"([^\"\\\\]|\\\\.)*\"//" -e "/^$name *=/ s/, default = \"([^\"\\\\]|\\\\.)*\"//" fnox.local.toml
+    done
     for name in <値の名前>...; do grep -qE "^$name[[:space:]]*=.*provider = \"<名前>\"" fnox.local.toml || echo "移っていない: $name"; done   # 何も出ないことを確かめる。出たら下の git checkout を打たない
     ```
 
@@ -344,7 +412,7 @@ renew_age_key() {
 
     `fnox set` は `fnox.toml` の宣言に書かれた `description`・`if_missing`・`default` を `fnox.local.toml` の行に写す。`if_missing` か `default` があると `renew_age_key` は「扱えない形」で止まるので、上の `sed` で消す。次に、`fnox.local.toml` に鍵の定義を写す（下の項目）。`description` は残してよい。
   - ほかの設定: 鍵を定義している設定（多くは `~/.config/fnox/config.toml`）から、`[providers.<名前>]` の表をその設定に写す。表に `recipients` が無ければ、公開鍵（`age-keygen -y <age 鍵のファイル>`）を `recipients = ["<公開鍵>"]` と書き足す。`merge = true` だけの `[providers.<名前>]` の表は、ほかの設定の定義を借りる形なので、同じように `recipients` を書き足す。
-- 「provider を書かない値」: その値がこの鍵で暗号化したものなら、次のコマンドで `provider` を書き込む。`repair_provider` は先に設定を退避し、読み出した値が空なら `set` を実行しない。書き込み後に同じ値が読めることを確かめる。
+- 「provider を書かない値」: その値がこの鍵で暗号化したものなら、次のコマンドで `provider` を書き込む。`repair_provider` は先に設定を退避し、読み出した値が空なら `set` を実行しない。書き込み後に同じ値が読めることを確かめる。確かめられたら、この実行で作った退避を消す。「先に退避がある」と出たときは、ほかの作り直しがその退避を使っているかもしれない。変えずに、その手順を終える。
 
   ```bash
   # [secrets] と [secrets.<値の名前>] の値
@@ -354,7 +422,7 @@ renew_age_key() {
   repair_provider <設定> <名前> <値の名前> <profile>
   ```
 
-  「値が空なので上書きしない」と出たときは、設定は変わっていない。provider が 2 つ以上あって `default_provider` が無い設定では、fnox が警告だけを出し、終了コード 0 で空を返すことがある。そのときは `<設定>.bak` を残したまま、その値に `provider` を書き足す。1 行の値なら `<値の名前> = { provider = "<名前>", value = "…" }` の形に、`[secrets.<値の名前>]` の表なら表の中に `provider = "<名前>"` の行を足す。`fnox -c <設定> get <値の名前> </dev/null`（profile の値では `-P <profile>` を足す）で読めることを確かめてから、同じ `repair_provider` を打ち直す。値が本当に空なら、この関数では直さず、値を登録し直す。
+  「値が空なので上書きしない」と出たときは、設定は変わっていない。provider が 2 つ以上あって `default_provider` が無い設定では、fnox が警告だけを出し、終了コード 0 で空を返すことがある。そのときは `<設定>.bak` を残したまま、その値に `provider` を書き足す。1 行の値なら `<値の名前> = { provider = "<名前>", value = "…" }` の形に、`[secrets.<値の名前>]` の表なら表の中に `provider = "<名前>"` の行を足す。`fnox -c <設定> get <値の名前> </dev/null`（profile の値では `-P <profile>` を足す）で読めることを確かめる。この `.bak` は空で止まった `repair_provider` が作ったもので、値は今の設定に残っている。`rm <設定>.bak` で消してから、同じ `repair_provider` を打ち直す。値が本当に空なら、この関数では直さず、値を登録し直す。
 
   `[secrets.<値の名前>]` の表は、書き込み後も表のまま残る。`renew_age_key` はこの形を移せる。この鍵では無いことが分かっていて（別の鍵で暗号化した値や、ほかの provider を `default_provider` に持つ設定が親にあるなど）、「この鍵も使っている。除いて進まない」が出ていないときは、止まった設定を除いた残りの一覧が stdout に出ている。`mapfile` で読んだ `cfgs` を手で書き直さず、そのまま `renew_age_key` に渡す。分からない値が 1 つでもあるとき、または「この鍵も使っている」と出たときは、先に直して打ち直す。
 
