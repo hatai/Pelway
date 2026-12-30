@@ -457,7 +457,7 @@ fn notify_fnox_config_default() {
 }
 
 /// 空文字・相対パスは設定として使わない（fnox を呼ばず、送らずに `reason=no-secret` と同じ扱い。
-/// 相対パスを `--project` のカレントから解決して、sandbox の中から置かれた設定を読むこともない）。
+/// 相対パスを `--project` のカレントから解決して、見張りと同じユーザーのほかのプロセスがそこに置いた設定を読むこともない）。
 #[test]
 fn notify_fnox_config_invalid_is_not_used() {
     for (name, value) in [
@@ -939,7 +939,7 @@ fn no_wake_without_conductor() {
     assert_eq!(inbox_events(&sb).len(), 1);
     assert!(sb.read_fake("t3-send-args").is_empty());
 
-    // sandbox から書ける補助記録に宛先を書いても使わない（宛先はホスト側の登録ファイルからだけ読む）
+    // 見張りと同じユーザーのほかのプロセスからも書ける補助記録に宛先を書いても使わない（宛先はホスト側の登録ファイルからだけ読む）
     let sb = Sandbox::new("wake-none-missing");
     one_event(&sb);
     sb.patrol_state(r#"{"conductor_thread_id":"mcp:planted","inbox_offset":0}"#);
@@ -1062,7 +1062,7 @@ fn dry_run_writes_no_inbox_and_no_wake() {
     assert!(sb.read_fake("t3-send-args").is_empty());
 }
 
-// ---- 受信箱・補助記録の置き場は sandbox の中から書けるので、種類を確かめて開く ----
+// ---- 受信箱・補助記録の置き場は見張りと同じユーザーのほかのプロセスからも書けるので、種類を確かめて開く ----
 
 /// 10 秒以内に終わらなければ止めて失敗にする（FIFO で止まらないことを確かめるため）。
 fn run_bounded(sb: &Sandbox) -> Output {
@@ -1157,7 +1157,7 @@ fn patrol_state_fifo_does_not_block() {
 
 #[test]
 fn huge_sparse_inbox_does_not_stall_the_watch() {
-    // sandbox の中から置ける巨大な sparse ファイル。数えずに、その回は書かず、webhook の処理まで進む
+    // 見張りと同じユーザーのほかのプロセスからも置ける巨大な sparse ファイル。数えずに、その回は書かず、webhook の処理まで進む
     let sb = Sandbox::new("inbox-huge");
     one_event(&sb);
     sb.conductor("mcp:conductor-1");

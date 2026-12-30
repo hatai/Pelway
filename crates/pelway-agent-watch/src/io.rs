@@ -19,7 +19,7 @@ const NOTIFY_FNOX: &str = ".config/pelway-agent-notify/fnox.toml";
 /// 通知用 fnox 設定の場所。`PELWAY_NOTIFY_FNOX_CONFIG` が絶対パスならそれ、未設定なら既定の
 /// `~/.config/pelway-agent-notify/fnox.toml`。空文字・絶対パスでない値は使わない（None を返し、
 /// 秘密を読まない＝送らない。`reason=no-secret` と同じ扱い）。相対パスを `--project` の
-/// カレントから解決しないので、sandbox の中から置かれた設定を読むこともない。
+/// カレントから解決しないので、見張りと同じユーザーのほかのプロセスがそこに置いた設定を読むこともない。
 fn notify_fnox_config() -> Option<PathBuf> {
     match std::env::var_os("PELWAY_NOTIFY_FNOX_CONFIG") {
         None => Some(home().join(NOTIFY_FNOX)),
@@ -482,8 +482,8 @@ fn send_once(
     }
 }
 
-/// 共有の git dir の `pelway/` は sandbox の中のエージェントも書ける場所なので、
-/// agent-watch（ホストの権限で動く）は、置かれたものの種類を確かめてから使う。
+/// 共有の git dir の `pelway/` は見張りと同じユーザーのほかのプロセスからも書ける場所なので、
+/// agent-watch は、置かれたものの種類を確かめてから使う。
 /// `pelway/` を `O_DIRECTORY | O_NOFOLLOW` で 1 回開き、その fd で種類と所有者を確かめ、
 /// 中のファイルはその fd からの `openat` で開く。パスで確かめてからパスで開くと、
 /// その間に `pelway/` を別のディレクトリへの symlink に差し替えられるため。
@@ -570,7 +570,7 @@ fn split_pelway_path(path: &Path) -> Result<(&Path, &str), String> {
 }
 
 /// 受信箱の大きさの上限。切り詰めない設計でも数年分は収まる大きさ（1 件は数百バイト）。
-/// 超えたもの（sandbox の中から置かれた巨大な sparse ファイルなど）には書かず、数えない。
+/// 超えたもの（見張りと同じユーザーのほかのプロセスが置いた巨大な sparse ファイルなど）には書かず、数えない。
 const INBOX_MAX_BYTES: u64 = 256 * 1024 * 1024;
 
 /// 受信箱に、1 件 1 行で追記する（ファイルは 0600。1 行を 1 回の書き込みで書く）。
@@ -806,8 +806,8 @@ pub fn t3_bin() -> PathBuf {
 }
 
 /// 動いている T3 サーバーの実行ファイルを `<proc>/<pid>/exe` から探す。
-/// agent-watch はホストの権限で実行するので、受け入れるのは `<home>/.t3/wsl-runtime/` の下の
-/// `t3` で、自分の所有の実行できる通常ファイルだけ（sandbox の中から書ける場所に置かれた偽物を選ばない）。
+/// 見つけたものを agent-watch が実行するので、受け入れるのは `<home>/.t3/wsl-runtime/` の下の
+/// `t3` で、自分の所有の実行できる通常ファイルだけ（見張りと同じユーザーのほかのプロセスがほかの場所に置いた偽物を選ばない）。
 /// `/proc/<pid>/exe` は実体のパスを返すので、HOME がシンボリックリンクでも一致するよう置き場も実体で比べる。
 fn find_server_t3(proc: &Path, home: &Path) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
@@ -914,7 +914,7 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         let home = root.join("home");
         let proc_dir = root.join("proc");
-        // sandbox の中から書ける場所に置いた偽物（パスに /.t3/wsl-runtime/ を含むが HOME の下ではない）
+        // 見張りと同じユーザーのほかのプロセスからも書ける場所に置いた偽物（パスに /.t3/wsl-runtime/ を含むが HOME の下ではない）
         let fake = root.join("tmp/.t3/wsl-runtime/a/t3");
         // worktree の中に置いた偽物（HOME の下だが ~/.t3/wsl-runtime/ ではない）
         let wt_fake = home.join(".t3/worktrees/Pelway/x/.t3/wsl-runtime/a/t3");

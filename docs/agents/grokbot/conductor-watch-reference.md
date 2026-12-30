@@ -58,7 +58,9 @@
 ## `patrol-state.json` / `patrol-items.json` の安全性と更新ログ
 
 - **置き場**: 共有 git dir（`git rev-parse --path-format=absolute --git-common-dir`）内の `pelway/`。`patrol-state.json` は巡回スクリプトが `subjects`・`updated_at` のみ merge patch で更新し、指揮役だけが持つ `items`（作業状態の印・`implement_thread` の組・`rollback` 等）は巡回スクリプトが一度も書き換えない `patrol-items.json` に分離して置く。
-- **読み書きの安全検査**: `pelway/` を信頼できる基点（共有 git dir）から symlink をたどらず開いて自分所有のディレクトリと確認し、ファイルも symlink / FIFO 非追跡・通常ファイル・4 MiB 以下・許可ビット `0600` の一時ファイル置換で読み書きする。4 MiB 超過や整形不能時は置き換えず前の記録を残す。
+- **読み書きの安全検査**: `pelway/` を信頼できる基点（共有 git dir）から symlink をたどらず開いて自分所有のディレクトリと確認し、ファイルも symlink / FIFO 非追跡・通常ファイル・4 MiB 以下・許可ビット `0600` の一時ファイル置換で読み書きする。
+  - 読み取った `patrol-state.json` が壊れているとき: 巡回は空の記録として扱い、書き戻しで `scripts/patrol-state-update` が新しい記録に置き換える（置き換える回の条件は `docs/agents/grokbot-runbook.md` の「10. 巡回状態の補助記録」）。JSON として読めない・辞書でない記録の元の中身は、置き換える前に同じディレクトリの `patrol-state.json.unreadable-<時刻>` に退避される。通常ファイルでない・4 MiB を超える記録は中身を読まないので退避されず、`anomalies` に種類だけが残る。`patrol-items.json` は巡回が置き換えない（直し方は「`items` の旧置き場からの移行と復旧」）。
+  - 書き込む結果が 4 MiB を超えるか整形できないとき: 置き換えず、元の記録がそのまま残る。
 - **停止スレッド検知**: 実装スレッド（題名「[実装] #<N> …」）が completed・failed・interrupted・cancelled で止まっていて、受信箱にあるそのスレッドの最新の知らせ（`thread_id` がその実装スレッドの `threadId` と一致するもの。CI 連続失敗の `stalled` は `thread_id` が空文字なので使わない）の状態の行（skill `implement-issue` の「ターンの終わりの状態の行」）が `working` か無いときは、`implement`・`review` を `conductor` に書き換え、`PATROL #<N> waiting_on=conductor from=… reason=stopped-thread` を残し、同じ止まりにつき 1 回だけ `STALL #<N>` を出す。状態の行が `waiting-conductor` なら `conductor` にして `STALL` は出さない。`waiting-review`・`waiting-checks` なら `waiting_on` は変えず次回確認時刻を約 8 分後まで早める。`needs-human` の対象は書き換えない。
 - **異常ログ（`WATCHER` / `PATROL`）**:
   - 稼働確認: `HEARTBEAT`（既定 10 分、`PELWAY_WATCH_HEARTBEAT_SECS`）
