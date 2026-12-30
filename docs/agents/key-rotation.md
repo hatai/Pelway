@@ -67,34 +67,32 @@ keep_old() {
 # fnox_get_file <出力ファイル> <fnox 設定> <値の名前> [profile]: 値をバイトのままファイルに書く。
 # fnox get は値の後ろに表示用の改行を 1 つ足すので、その 1 バイトだけを除く。値に入っている末尾の改行は残る
 fnox_get_file() {
-  local out="$1" cfg="$2" name="$3" profile="${4:-}" raw size last rc=0
+  local out="$1" cfg="$2" name="$3" profile="${4:-}"
   local profile_args=()
   [ -z "$profile" ] || profile_args=(-P "$profile")
-  raw=$(mktemp) || return 1
-  if ! fnox -c "$cfg" "${profile_args[@]}" get "$name" </dev/null >"$raw"; then
-    rm -f "$raw"
-    return 1
-  fi
-  size=$(wc -c <"$raw" | tr -d ' ')
-  if [ "$size" -eq 0 ]; then
-    : >"$out"
-  else
-    last=$(tail -c 1 "$raw" | od -An -tx1 | tr -d ' \n')
-    if [ "$last" = 0a ]; then
-      head -c $((size - 1)) "$raw" >"$out" || rc=1
+  (
+    raw=$(mktemp) || exit 1
+    trap 'rm -f "$raw"' EXIT
+    fnox -c "$cfg" "${profile_args[@]}" get "$name" </dev/null >"$raw" || exit 1
+    size=$(wc -c <"$raw" | tr -d ' ')
+    if [ "$size" -eq 0 ]; then
+      : >"$out" || exit 1
     else
-      cp "$raw" "$out" || rc=1
+      last=$(tail -c 1 "$raw" | od -An -tx1 | tr -d ' \n')
+      if [ "$last" = 0a ]; then
+        head -c $((size - 1)) "$raw" >"$out" || exit 1
+      else
+        cp "$raw" "$out" || exit 1
+      fi
     fi
-  fi
-  rm -f "$raw"
-  return "$rc"
+  )
 }
 
 # repair_provider <fnox 設定> <provider> <値の名前> [profile]: provider を書かない値に provider を書き込む。
 # 先に設定を .bak に退避し、読み出した値が空なら set を実行しない。書き込み後に同じ値が読めることを確かめる。
 # 先に .bak があるときは、ほかの手順の退避かもしれないので変えない。確かめられたら、この実行で作った .bak を消す
 repair_provider() {
-  local cfg="$1" provider="$2" name="$3" profile="${4:-}" tmp value_file readback_file rc=0
+  local cfg="$1" provider="$2" name="$3" profile="${4:-}" tmp value_file readback_file
   local profile_args=()
   [ -z "$profile" ] || profile_args=(-P "$profile")
   tmp=$(mktemp -d) || return 1
@@ -109,26 +107,30 @@ repair_provider() {
     rmdir "$tmp" 2>/dev/null
     return 1
   fi
-  if ! fnox_get_file "$value_file" "$cfg" "$name" "$profile"; then
-    echo "値を読めない。設定は変えていない: $cfg" >&2
-    rc=1
-  elif [ ! -s "$value_file" ]; then
-    echo "値が空なので上書きしない。退避を残す: $cfg.bak" >&2
-    rc=1
-  elif ! fnox -c "$cfg" "${profile_args[@]}" set --provider "$provider" --from-file "$value_file" "$name" >/dev/null; then
-    echo "provider を書き込めない。退避を残す: $cfg.bak" >&2
-    rc=1
-  elif ! fnox_get_file "$readback_file" "$cfg" "$name" "$profile"; then
-    echo "書き込み後に値を読めない。退避を残す: $cfg.bak" >&2
-    rc=1
-  elif ! cmp -s "$value_file" "$readback_file"; then
-    echo "書き込み後の値が違う。退避を残す: $cfg.bak" >&2
-    rc=1
-  fi
-  rm -f "$value_file" "$readback_file"
-  rmdir "$tmp" 2>/dev/null
-  [ "$rc" -eq 0 ] || return 1
-  rm -f "$cfg.bak"
+  (
+    trap 'rm -f "$value_file" "$readback_file"; rmdir "$tmp" 2>/dev/null' EXIT
+    if ! fnox_get_file "$value_file" "$cfg" "$name" "$profile"; then
+      echo "値を読めない。設定は変えていない: $cfg" >&2
+      exit 1
+    fi
+    if [ ! -s "$value_file" ]; then
+      echo "値が空なので上書きしない。退避を残す: $cfg.bak" >&2
+      exit 1
+    fi
+    if ! fnox -c "$cfg" "${profile_args[@]}" set --provider "$provider" --from-file "$value_file" "$name" >/dev/null; then
+      echo "provider を書き込めない。退避を残す: $cfg.bak" >&2
+      exit 1
+    fi
+    if ! fnox_get_file "$readback_file" "$cfg" "$name" "$profile"; then
+      echo "書き込み後に値を読めない。退避を残す: $cfg.bak" >&2
+      exit 1
+    fi
+    if ! cmp -s "$value_file" "$readback_file"; then
+      echo "書き込み後の値が違う。退避を残す: $cfg.bak" >&2
+      exit 1
+    fi
+    rm -f "$cfg.bak"
+  )
 }
 
 # new_config <fnox 設定> <provider> <age 鍵のファイル>: 値の無い設定を新しく作る。age 鍵は、無ければ作り、あればそれを使う。
@@ -387,20 +389,24 @@ renew_age_key() {
 
 **「扱えない形」「受け継いでいる」「provider を書かない値」と出て止まったとき**は、何も変わっていない。出た設定を次のように直してから、同じコマンドを打ち直す。
 
-- 「扱えない形」: 先に `keep_old <設定>` で退避する。設定の中の値を、`value_file=$(mktemp) && fnox_get_file "$value_file" <設定> <値の名前> && [ -s "$value_file" ] && fnox -c <設定> set --provider <名前> --from-file "$value_file" <値の名前>; rc=$?; rm -f "$value_file"; [ "$rc" -eq 0 ]` で登録し直し、`provider`・`value`・`description` のほかの属性を消す。値が空なら `set` は実行されない。そのときは設定を変えずに止まり、下の「provider を書かない値」の空のときの直し方に従う。登録し直せたら `fnox -c <設定> get <値の名前> >/dev/null` で読めることを確かめてから `<設定>.bak` を消す。属性が要る値は、その値だけ別の設定に分けて手で移す。公開鍵を一重引用符（`recipients = ['…']`）で書いていた設定も「扱えない形」で止まるので、二重引用符に書き直す。`[secrets]`・`[secrets.<値の名前>]` の見出しの行末コメントや余分な空白、引用符付きの見出し、`provider` の行の余分な空白も同じ止まり方になる。暗号文は変えずに、見出しを `[secrets]` または `[secrets.<値の名前>]`、`provider` の行を `provider = "<名前>"` の形に直す。見出しや空白だけを直したときは、`fnox -c <設定> list >/dev/null` で設定が読めることを確かめてから `<設定>.bak` を消す。
+- 「扱えない形」: 先に `keep_old <設定>` で退避する。設定の中の値を、`( value_file=$(mktemp) && trap 'rm -f "$value_file"' EXIT && fnox_get_file "$value_file" <設定> <値の名前> && [ -s "$value_file" ] && fnox -c <設定> set --provider <名前> --from-file "$value_file" <値の名前> )` で登録し直し、`provider`・`value`・`description` のほかの属性を消す。値が空なら `set` は実行されない。そのときは設定を変えずに止まり、下の「provider を書かない値」の空のときの直し方に従う。登録し直せたら `fnox -c <設定> get <値の名前> >/dev/null` で読めることを確かめてから `<設定>.bak` を消す。属性が要る値は、その値だけ別の設定に分けて手で移す。公開鍵を一重引用符（`recipients = ['…']`）で書いていた設定も「扱えない形」で止まるので、二重引用符に書き直す。`[secrets]`・`[secrets.<値の名前>]` の見出しの行末コメントや余分な空白、引用符付きの見出し、`provider` の行の余分な空白も同じ止まり方になる。暗号文は変えずに、見出しを `[secrets]` または `[secrets.<値の名前>]`、`provider` の行を `provider = "<名前>"` の形に直す。見出しや空白だけを直したときは、`fnox -c <設定> list >/dev/null` で設定が読めることを確かめてから `<設定>.bak` を消す。
 - 「受け継いでいる」:
   - 出た設定が checkout の `fnox.toml` のときは、その設定は共有しているので、値を `fnox.local.toml` に移す。`fnox.local.toml` は `.gitignore` 済みの個人用の上書きで、fnox は `fnox.toml` と一緒に読む（[dev-environment.md](../dev-environment.md)）。`fnox set` で `fnox.toml` に登録した値は、その行に `provider = "<名前>", value = "…"` が加わった形になっている。`<値の名前>` は、`grep -n 'provider = "<名前>"' fnox.toml` で探す。
 
     ```bash
+    failed=
     for name in <値の名前>...; do
-      value_file=$(mktemp) || break
-      fnox_get_file "$value_file" fnox.toml "$name" &&
-        fnox -c fnox.local.toml set --provider <名前> --from-file "$value_file" "$name" >/dev/null ||
-        { rm -f "$value_file"; echo "移せない。止まる: $name" >&2; break; }
-      rm -f "$value_file"
+      (
+        value_file=$(mktemp) || exit 1
+        trap 'rm -f "$value_file"' EXIT
+        fnox_get_file "$value_file" fnox.toml "$name" &&
+          fnox -c fnox.local.toml set --provider <名前> --from-file "$value_file" "$name" >/dev/null ||
+          exit 1
+      ) || { failed=1; echo "移せない。止まる: $name" >&2; break; }
       sed -i -E -e "/^$name *=/ s/, if_missing = \"([^\"\\\\]|\\\\.)*\"//" -e "/^$name *=/ s/, default = \"([^\"\\\\]|\\\\.)*\"//" fnox.local.toml
     done
     for name in <値の名前>...; do grep -qE "^$name[[:space:]]*=.*provider = \"<名前>\"" fnox.local.toml || echo "移っていない: $name"; done   # 何も出ないことを確かめる。出たら下の git checkout を打たない
+    [ -z "$failed" ] || echo "移っていない: 移行が途中で止まった"
     ```
 
     `fnox.local.toml` に値が無くても `fnox get` は同じ場所の `fnox.toml` から読んで通るので、移せたかの確認は `grep` で行を見る。移っていない値が 1 つでもあったときは `fnox.toml` を変えずに止まる（値は `fnox.toml` に残っている）。何も出なかったことを確かめてから、別に打つ。
