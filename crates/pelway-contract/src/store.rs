@@ -674,7 +674,14 @@ fn mention_tokens(body: &str) -> Vec<&str> {
     let mut previous = None;
     let mut path = None;
     let mut rest = body;
-    while let Some(c) = rest.chars().next() {
+    loop {
+        // URL の続きでない間は、宛先・URL・ホスト名の後の `/` のどれかになりうる文字まで飛ばす。
+        if path.is_none() {
+            let skipped = rest.find(['@', '＠', '/', 'h', 'H']).unwrap_or(rest.len());
+            previous = rest[..skipped].chars().next_back().or(previous);
+            rest = &rest[skipped..];
+        }
+        let Some(c) = rest.chars().next() else { break };
         let url = url_len(rest);
         if url > 0 {
             previous = rest[..url].chars().next_back();
