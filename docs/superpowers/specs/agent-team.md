@@ -148,11 +148,18 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 
 手順:
 
-1. PR のコメントを読み、1 行目が `<!-- merge-queue-retry -->` の記録を探す。数えるのは、書き込み権限のある人と `pelway-dev[bot]` の記録で、編集されていても数える。記録があれば自動再投入は使い終わっているので、新しい記録も `/trunk merge` も投稿しない。記録より後に正規の投入（書き込み権限のある人が投稿した、本文が `/trunk merge` だけのコメント）があり、`trunk-io[bot]` のコメントが処理中と示す間は結果を待ち、それ以外（再び外れた、記録の後の投入を確かめられない）は、原因を問わず人の判断に回す
+1. PR のコメントを読み、1 行目が `<!-- merge-queue-retry -->` の記録を探す。数えるのは、書き込み権限のある人と `pelway-dev[bot]` の記録で、編集されていても数える。記録があれば自動再投入は使い終わっているので、新しい記録も `/trunk merge` も投稿しない。記録より後に正規の投入があり、`trunk-io[bot]` のコメントが処理中と示す間は結果を待ち、それ以外（再び外れた、記録の後の投入を確かめられない）は、原因を問わず人の判断に回す
 2. 外れた回の実行を決める。`trunk-io[bot]` のコメントにある検査用の SHA と失敗した実行のリンクを読み、その実行の `head_branch` が `trunk-merge/pr-<PR番号>/` で始まり、`head_sha` がその SHA と同じことを確かめる
 3. その実行で `success`・`skipped` 以外に終わった全ジョブについて、ログ（`gh run view <実行 ID> --job <ジョブ ID> --log-failed`）とチェックのアノテーション（`gh api repos/hatai/Pelway/check-runs/<ジョブ ID>/annotations`）を読み、下の基準で判定する
 4. 下の「再投入の前の確認」を満たすことを確かめ、PR に記録を投稿する
 5. コメントと「再投入の前の確認」を読み直す。自分の記録が最も古い記録で、確認をすべて満たすときだけ、`/trunk merge` を投稿する。満たさなければ投稿せず、先に別の記録があればその投稿者に任せ、ほかは人の判断に回す
+
+正規の投入は、次のどちらかである。手順 1 では、記録より後のものだけを数える（記録の `created_at` と比べる）。「再投入の前の確認」では、外れた回の後のものを数える。
+
+- 書き込み権限のある人が投稿した、本文が `/trunk merge` だけのコメント
+- チェックボックスからの投入: `trunk-io[bot]` のコメントの編集履歴（GraphQL の `userContentEdits`）の一番新しい `Submitted to Merge` の `editedAt` が、記録の `created_at` より後（チェックボックスからの投入は `/trunk merge` のコメントを残さないため）
+
+`trunk-io[bot]` のコメントが処理中と示すとは、本文の先頭の絵文字と空白を除いた部分が、`Submitted to Merge`・`Waiting to start tests`・`Running tests`・`Re-running tests`・`Returned to waiting`・`Pull request will be merged soon` のどれかで始まることである（例: `🧪 Running tests on this pull request`）。外れた回（`This pull request was removed from the merge queue`・`could not start testing`）と `Merged successfully` は処理中ではない。投入者は、マージできた後の本文の `Submitted by …` で読む。外れた回の本文には現れない。`Submitted to Merge` の表示のまま進まず `gh api repos/hatai/Pelway/pulls/<N> --jq .mergeable` が `false` のときは、main と競合しているので、結果を待たずに人の判断に回す。
 
 記録や `/trunk merge` の投稿結果が分からないときは、投稿し直さず、GitHub のコメントとキューの状態（`trunk-io[bot]` のコメント）を読み直して確かめる。それでも投稿できたと確かめられなければ、人の判断に回す。
 
@@ -173,7 +180,7 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 
 再投入の前の確認（1 つでも満たさないか読めなければ、投入しない）:
 
-- PR が open で Draft でなく、キューに入っていない（`trunk-io[bot]` のコメントが外れた回の結果のままで、その後に正規の投入が無い）
+- PR が open で Draft でなく、キューに入っていない（`trunk-io[bot]` のコメントが外れた回の結果のままで、その後に正規の投入（上の「正規の投入」のどちらか）が無い）
 - PR の head が、外れた回の投入時と同じである。次の 2 つがどちらも今の head のときだけ同じとみなし、確かめられなければ人の判断に回す
   - 検査用の SHA の親コミットの 1 つ
   - 投入時の head: PR の head のリポジトリとブランチで、投入時刻までに作られた `pull_request` の実行のうち最も新しいものの `head_sha`（`gh api -X GET repos/hatai/Pelway/actions/runs -f event=pull_request -f branch=<headRefName> -f created='<=<投入時刻>'`。`head_repository` が PR の head のリポジトリと同じものだけを見る）。投入時刻は、`trunk-io[bot]` のコメントの編集履歴（GraphQL の `userContentEdits`）で、外れた回の検査より前にある最後の `Submitted to Merge` の `editedAt` から読む（チェックボックスからの投入は `/trunk merge` のコメントを残さないため）
