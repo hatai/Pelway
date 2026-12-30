@@ -182,14 +182,14 @@ fn wake_cooldown_secs() -> i64 {
 }
 
 /// `PELWAY_AGENT_WATCH_HEARTBEAT_SECS` の値から決める heartbeat の間隔。`off` は送らない（`None`）。
-/// 読めない値は既定にする（書き間違いで heartbeat が止まらないように）。
+/// 読めない値は既定にする（書き間違いで heartbeat が止まらないように）。秒数を `u32` で読むのは、
+/// 時刻に足せないほど大きい値で見張りごと落ちないため。
 fn heartbeat_interval(value: Option<&str>) -> Option<Duration> {
     match value {
         Some("off") => None,
-        Some(s) => Some(
-            s.parse()
-                .map_or(DEFAULT_HEARTBEAT_INTERVAL, Duration::from_secs),
-        ),
+        Some(s) => Some(s.parse::<u32>().map_or(DEFAULT_HEARTBEAT_INTERVAL, |secs| {
+            Duration::from_secs(secs.into())
+        })),
         None => Some(DEFAULT_HEARTBEAT_INTERVAL),
     }
 }
@@ -930,6 +930,7 @@ mod tests {
         let half_hour = Some(Duration::from_secs(1800));
         assert_eq!(heartbeat_interval(None), half_hour);
         assert_eq!(heartbeat_interval(Some("30m")), half_hour);
+        assert_eq!(heartbeat_interval(Some(&u64::MAX.to_string())), half_hour);
         assert_eq!(heartbeat_interval(Some("2")), Some(Duration::from_secs(2)));
         assert_eq!(heartbeat_interval(Some("off")), None);
     }

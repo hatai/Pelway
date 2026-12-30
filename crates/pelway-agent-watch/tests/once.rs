@@ -33,6 +33,7 @@ case "$1 $2" in
   "thread list") cat "$F/list.json" ;;
   "thread show")
     sleep "$(cat "$F/t3-show-sleep" 2>/dev/null || echo 0)"
+    grep -c '"event":"heartbeat"' "$F/curl-bodies" >> "$F/heartbeats-at-show" 2>/dev/null
     cat "$F/show-${3//:/_}.json" ;;
   "thread send")
     [ -e "$F/t3-send-fail" ] && exit 1
@@ -3436,7 +3437,12 @@ fn heartbeat_sent_during_a_slow_cycle() {
         &serde_json::json!({"initialized": true, "threads": {}, "ci_notified": {}}),
     );
     let err = stderr(&run_heartbeat(&sb, &["--once"], Some("2")));
-    assert!(heartbeats(&sb).len() >= 2, "{err}");
+    // 詳細の取得が終わるたびに、それまでに届いた heartbeat の数を偽の t3 が記録している。
+    // 最後の取得が終わる前に 2 件目が届いている（周回の終わりにまとめて送ったのではない）
+    let at_show = sb.read_fake("heartbeats-at-show");
+    let counts: Vec<u32> = at_show.lines().map(|l| l.parse().unwrap()).collect();
+    assert_eq!(counts.len(), 4, "{counts:?} {err}");
+    assert!(counts[3] >= 2, "{counts:?} {err}");
 }
 
 #[test]
