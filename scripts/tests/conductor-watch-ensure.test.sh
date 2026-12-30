@@ -92,7 +92,7 @@ EOF
         ;;
     esac
   }
-  for t in bash sh env setsid pgrep ps mkdir cp chmod dirname python3 cat grep sed tr cut wc sleep flock kill ls head tail awk date git mktemp rm ln touch chown sha256sum rmdir mkfifo cmp find; do
+  for t in bash sh env setsid pgrep ps mkdir cp chmod dirname python3 cat grep sed tr cut wc sleep flock kill ls head tail awk date git mktemp rm ln touch chown sha256sum rmdir mkfifo cmp find mv readlink; do
     p="$(resolve_tool "$t")" && ln -s "$p" "$ROOT/sysbin/$t"
   done
   # Claude Code は rm の前に、PATH の次の rm を呼ぶ包みを置く。sysbin だけだと次の rm が無く、
@@ -124,6 +124,9 @@ case "$verb" in
     exe="$(sed -n 's/^ExecStart=//p' "$unit" | head -1)"
     [[ -n "$exe" ]] || exit 9
     mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/pelway/conductor-watch"
+    # drop-in の PATH で gh がどこに見つかるかを記録する。見張り自体は、本物の gh を呼ばないよう試験の PATH で動かす
+    unit_path="$(sed -n 's/^Environment="\{0,1\}PATH=\([^"]*\).*/\1/p' "$unit.d/path.conf" | tail -1)"
+    (PATH="${unit_path//%h/$HOME}"; type -P gh) > "$MOCK/unit-gh"
     setsid "$exe" 9>&- </dev/null >>"${XDG_STATE_HOME:-$HOME/.local/state}/pelway/conductor-watch/watch.log" 2>&1 &
     echo $! > "$MOCK/mainpid" ;;
 esac
@@ -255,7 +258,8 @@ if [[ "$MODE" == systemd ]]; then
   t "systemd: unset-environment skipped when PELWAY_WATCH_DISK_LOW_GB set" nhas "$MOCK/systemctl.log" "unset-environment PELWAY_WATCH_DISK_LOW_GB"
   # unit の PATH の drop-in（Issue #892）。無ければ作り、shims の無い PATH だけを直し、正しければ触らない
   shims='%h/.local/share/mise/shims'
-  t "path: drop-in created with mise shims"  has "$DROPIN" "^Environment=\"PATH=\(.*:\)\?$shims:"
+  t "path: drop-in created with mise shims"  has "$DROPIN" "^Environment=\"PATH=\(.*:\)\?$shims[:\"]"
+  t "path: gh outside the standard places is still found" eq "$(cat "$MOCK/unit-gh")" "$ROOT/bin/gh"
   touch -d '2020-01-01' "$DROPIN"; before="$(date -r "$DROPIN" +%s) $(sha256sum "$DROPIN")"
   p5="$(pids)"
   bash "$ENS" >>"$MOCK/out.log" 2>&1
@@ -263,7 +267,7 @@ if [[ "$MODE" == systemd ]]; then
   t "path: correct drop-in keeps the watch"  eq "$(pids)" "$p5"
   printf '[Service]\nEnvironment=KEEP=1\nEnvironment=MANPATH=/m\nEnvironment=PATH=/opt/x:/usr/bin\n' > "$DROPIN"
   bash "$ENS" >>"$MOCK/out.log" 2>&1
-  t "path: shims added, other lines kept"    eq "$(cat "$DROPIN")" "$(printf '[Service]\nEnvironment=KEEP=1\nEnvironment=MANPATH=/m\nEnvironment=PATH=%s:/opt/x:/usr/bin' "$shims")"
+  t "path: shims added, other lines kept"    eq "$(cat "$DROPIN")" "$(printf '[Service]\nEnvironment=KEEP=1\nEnvironment=MANPATH=/m\nEnvironment=PATH=/opt/x:/usr/bin:%s' "$shims")"
   waitn 1
   t "path: fixed drop-in restarts the watch" neq "$(pids)" "$p5"
   p6="$(pids)"
@@ -271,6 +275,19 @@ if [[ "$MODE" == systemd ]]; then
   bash "$ENS" >>"$MOCK/out.log" 2>&1
   t "path: absolute shims path is accepted"  eq "$(cat "$DROPIN")" "$before"
   t "path: accepted drop-in keeps the watch" eq "$(pids)" "$p6"
+  # 似た名前の場所や、同じ行の別の変数にある shims は、PATH に入っているとみなさない
+  printf '[Service]\nEnvironment="PATH=/usr/bin:%s-old" "X=%s"\n' "$shims" "$shims" > "$DROPIN"
+  bash "$ENS" >>"$MOCK/out.log" 2>&1
+  t "path: only a PATH element counts"       has "$DROPIN" "^Environment=\"PATH=/usr/bin:$shims-old:$shims\" \"X=$shims\"\$"
+  waitn 1; p7="$(pids)"
+  # 置き換えに失敗したら、元のファイルと動いている見張りを残し、終了コードで知らせる
+  printf '[Service]\nEnvironment=PATH=/usr/bin\n' > "$DROPIN"; before="$(cat "$DROPIN")"
+  mkdir -p "$ROOT/failbin"; printf '#!/usr/bin/env bash\nexit 1\n' > "$ROOT/failbin/mv"; chmod +x "$ROOT/failbin/mv"
+  PATH="$ROOT/failbin:$PATH" bash "$ENS" >>"$MOCK/out.log" 2>&1
+  t "path: failed write exits 1"             eq "$?" "1"
+  t "path: failed write keeps the file"      eq "$(cat "$DROPIN")" "$before"
+  t "path: failed write keeps the watch"     eq "$(pids)" "$p7"
+  t "path: failed write leaves no temp file" eq "$(ls -A "$UNIT.d")" "path.conf"
   printf '[Service]\nNice=5\n' > "$DROPIN"
   bash "$ENS" >>"$MOCK/out.log" 2>&1
   t "path: drop-in without PATH gets one"    has "$DROPIN" "^Environment=\"PATH=.*$shims"

@@ -743,15 +743,25 @@ container run --rm alpine echo hello   # hello 程度の smoke
 
 `pelway-conductor-watch.service` の PATH には mise の shims（`~/.local/share/mise/shims`）が要る。mise で入れたツールは shims からしか見つからず、systemd のユーザーサービスの既定の PATH には入らないため。
 
-- PATH は drop-in `~/.config/systemd/user/pelway-conductor-watch.service.d/path.conf` が決める。`scripts/conductor-watch-ensure.sh` が、shims の入った `path.conf` を作るか、既存の PATH に足す。shims が入っていれば書き換えないので、ほかの場所を足すときはこのファイルの PATH を手で直してよい。
+- PATH は drop-in `~/.config/systemd/user/pelway-conductor-watch.service.d/path.conf` が決める。`scripts/conductor-watch-ensure.sh` が、無ければ呼び出し元の PATH をもとに作り、あれば shims だけを足す。shims が入っていれば書き換えないので、`gh` などの場所が変わったときは、このファイルの PATH を手で直す。
 - `systemctl --user edit` で作る `override.conf` では PATH を直せない。`path.conf` が名前の順で後に読まれ、そちらが勝つ。
 
 見張りの `slots.json` が `issue-list-failed` のまま戻らないときは、次の順で直す。
 
-1. `watch.log`（`slots.json` と同じ場所）の `WATCHER path-incomplete` の行を探す。`missing=` が見つからなかったもの、`path=` が見張りの使った PATH である。
-2. 行があれば `scripts/conductor-watch-ensure.sh` を実行する。`path.conf` を直したときは、見張りも起動し直す。`path.conf` を手で直したときは、`systemctl --user daemon-reload` のあと `systemctl --user restart pelway-conductor-watch.service` で適用する。`missing=` に出たツールが入っていないときは、`mise install` などで入れてから起動し直す。
-3. 行が無ければ PATH ではなく `gh` の失敗である。`gh issue list --repo hatai/Pelway --limit 1` を手で実行し、出たエラー（ログイン切れ、API の上限など）を直す。
-4. 次の巡回のあと、`slots.json` の `status` が `ok` に戻ったことを確かめる。
+1. `scripts/conductor-watch-ensure.sh` を実行する。`path.conf` に shims が無ければ足して、見張りを起動し直す。
+2. 次の巡回のあとも戻らなければ、動いている見張りの PATH で `gh` を実行する。
+
+   ```bash
+   pid="$(systemctl --user show pelway-conductor-watch.service -p MainPID --value)"
+   unit_path="$(tr '\0' '\n' < "/proc/$pid/environ" | sed -n 's/^PATH=//p')"
+   env PATH="$unit_path:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin" gh issue list --repo hatai/Pelway --limit 1
+   ```
+
+   - `gh` が見つからないときは、`path.conf` の PATH に `gh` の場所を足し、`systemctl --user daemon-reload` のあと `systemctl --user restart pelway-conductor-watch.service` で適用する。
+   - ほかのエラー（ログイン切れ、API の上限など）が出たときは、PATH ではなくそのエラーを直す。
+3. 次の巡回のあと、`slots.json` の `status` が `ok` に戻ったことを確かめる。
+
+`watch.log`（`slots.json` と同じ場所）の `WATCHER path-incomplete` の行は、その起動のときに見つからなかったもの（`missing=`）と PATH（`path=`）を示す手がかりである。ログは追記されるので、直したあとも前の行が残る。Issue 一覧の取得に要るのは `gh` で、`missing=fnox` だけなら一覧の失敗の原因ではない。
 
 ## 既知の事項・未解決
 
