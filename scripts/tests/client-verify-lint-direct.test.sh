@@ -15,6 +15,14 @@ fixture="$(mktemp -d)" || fail_runtime "一時ディレクトリを作れない"
 [[ -n "$fixture" && "$fixture" == /* && "$fixture" != "/" && -d "$fixture" ]] ||
   fail_runtime "一時ディレクトリのパスを確かめられない"
 log="$(mktemp)" || fail_runtime "ログの一時ファイルを作れない"
+caller_state="$fixture/caller-state"
+mise_state="$fixture/mise-state"
+tool_state="$fixture/tool-state"
+mise_config="$fixture/mise-config"
+mkdir -p "$caller_state" "$mise_config" || fail_runtime "状態ディレクトリの fixture を作れない"
+export MISE_STATE_DIR="$tool_state"
+export MISE_CONFIG_DIR="$mise_config"
+export MISE_TRUSTED_CONFIG_PATHS="$ROOT/mise.toml:$fixture/mise.toml"
 cleanup_fixture() {
   rm -rf -- "$fixture"
   rm -f -- "$log"
@@ -186,8 +194,15 @@ fi
 bootstrap_log="$fixture/bootstrap.log"
 mkdir -p "$fixture/bun-cache"
 mise_calls="$fixture/mise-calls.log"
-mise() { printf '%s cache=%s\n' "$*" "${BUN_INSTALL_CACHE_DIR-unset}" >>"$mise_calls"; command mise "$@"; }
-if ! (cd "$fixture" && BUN_INSTALL_CACHE_DIR="$fixture/bun-cache" mise run client:bootstrap) >"$bootstrap_log" 2>&1; then
+mise() {
+  printf '%s cache=%s state=%s\n' "$*" "${BUN_INSTALL_CACHE_DIR-unset}" "$mise_state" >>"$mise_calls"
+  (
+    export MISE_STATE_DIR="$mise_state"
+    export MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false MISE_NOT_FOUND_AUTO_INSTALL=false
+    command mise "$@"
+  )
+}
+if ! (cd "$fixture" && BUN_INSTALL_CACHE_DIR="$fixture/bun-cache" MISE_STATE_DIR="$caller_state" mise run client:bootstrap) >"$bootstrap_log" 2>&1; then
   tail -n 40 "$bootstrap_log" >&2
   fail_runtime "fixture の client:bootstrap が失敗した"
 fi
@@ -216,9 +231,9 @@ exec "$backup" "\$@"
 EOF
 chmod 755 "$binary"
 status=0
-(cd "$fixture" && BUN_INSTALL_CACHE_DIR="$fixture/bun-cache" mise run client:verify) >"$log" 2>&1 || status=$?
-grep -qF "run client:bootstrap cache=$fixture/bun-cache" "$mise_calls" || fail_runtime "client:bootstrap に fixture の Bun cache が渡っていない"
-grep -qF "run client:verify cache=$fixture/bun-cache" "$mise_calls" || fail_runtime "client:verify に fixture の Bun cache が渡っていない"
+(cd "$fixture" && BUN_INSTALL_CACHE_DIR="$fixture/bun-cache" MISE_STATE_DIR="$caller_state" mise run client:verify) >"$log" 2>&1 || status=$?
+grep -qF "run client:bootstrap cache=$fixture/bun-cache state=$mise_state" "$mise_calls" || fail_runtime "client:bootstrap に fixture の Bun cache と mise state が渡っていない"
+grep -qF "run client:verify cache=$fixture/bun-cache state=$mise_state" "$mise_calls" || fail_runtime "client:verify に fixture の Bun cache と mise state が渡っていない"
 if [[ "$status" -eq 0 ]]; then
   tail -n 40 "$log" >&2
   fail_runtime "失敗する lint で client:verify が exit 0 だった"
@@ -230,6 +245,13 @@ fi
 if grep -qF '[client:verify] $ bun check' "$log"; then
   tail -n 40 "$log" >&2
   fail_runtime "lint の失敗後も bun check へ進んだ"
+fi
+if [[ -z "$(find "$mise_state" -mindepth 1 -print -quit)" ]]; then
+  fail_runtime "fixture 専用の MISE_STATE_DIR に mise の記録が無い"
+fi
+if [[ -n "$(find "$caller_state" -mindepth 1 -print -quit)" ]]; then
+  find "$caller_state" -mindepth 1 -maxdepth 3 -print >&2
+  fail_runtime "mise の状態が呼び出し元の MISE_STATE_DIR に残った"
 fi
 
 echo "client-verify-lint-runtime: client:verify exits $status with failing lint"
