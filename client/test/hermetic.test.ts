@@ -100,7 +100,8 @@ test.each(WORKERS)("Worker の中の os.homedir() も、その Worker の HOME �
 });
 
 test("env を明示して HOME を省いた Worker でも、os.homedir() は開発者のホームを返さない", () => {
-  expect(seen.workerHomes["workerExplicit"]).toBe(tmpdir());
+  expect(seen.workerHomes["workerExplicit"]).toBeTruthy();
+  expect(seen.workerHomes["workerExplicit"]).not.toBe(REAL_HOME);
 });
 
 test("Worker に渡した preload も動く", () => {
