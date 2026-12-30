@@ -163,7 +163,7 @@ proptest! {
             swapped.swap(i, i + 1);
             prop_assert!(checkpoint::verify_checkpoint(&swapped, &signed, std::slice::from_ref(&vkey), &origin).is_err());
         }
-        // 行を 1 行抜くと行数が署名時を下回るので、切り詰めとして必ず断られる。
+        // 行を 1 行抜いた鎖は必ず断られる（末尾以外なら歩査で鎖の切れ目として、末尾なら切り詰めとして）。
         let mut removed = rows.clone();
         removed.remove(i);
         prop_assert!(checkpoint::verify_checkpoint(&removed, &signed, &[vkey], &origin).is_err());
