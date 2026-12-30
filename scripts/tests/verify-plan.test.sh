@@ -226,21 +226,32 @@ git -C "$TGT" add -A && git -C "$TGT" commit -q -m init
 git -C "$TGT" update-ref refs/remotes/origin/main HEAD
 git -C "$TGT" switch -q -c agent/targeted
 printf 'note\n' >"$TGT/docs/worklogs/note.md"
-(cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify -- --dry-run >"$ROOT/tgt-dry.out" 2>&1); rc=$?
+# fixture 内の mise run が mise の状態を呼び出し元の MISE_STATE_DIR に書き込まないよう、状態ディレクトリを $TGT の外へ向ける (
+# $TGT 内だと verify-plan.ts の差分と scripts/doc-claims の対象になる)。CALLER_STATE は呼び出し元の状態ディレクトリの身代わり。
+MISE_STATE="$ROOT/mise-state"
+CALLER_STATE="$ROOT/caller-state"
+mkdir -p "$MISE_STATE" "$CALLER_STATE"
+tgt_verify() { (cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" MISE_STATE_DIR="$ROOT/mise-state" mise run verify "$@"); }
+MISE_STATE_DIR="$CALLER_STATE" tgt_verify -- --dry-run >"$ROOT/tgt-dry.out" 2>&1; rc=$?
 [[ "$rc" == 0 && ! -e "$TGT/.hk-ran" && ! -e "$TGT/.lint-ran" ]] && grep -q '^mode: targeted' "$ROOT/tgt-dry.out" ||
   fail "targeted_dry_run: rc=$rc out=$(cat "$ROOT/tgt-dry.out")"
-(cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify >"$ROOT/tgt-run.out" 2>&1); rc=$?
+MISE_STATE_DIR="$CALLER_STATE" tgt_verify >"$ROOT/tgt-run.out" 2>&1; rc=$?
 [[ "$rc" == 0 && -f "$TGT/.hk-ran" && -f "$TGT/.typos-ran" && -f "$TGT/.links-ran" && -f "$TGT/.media-ran" && ! -e "$TGT/.lint-ran" ]] ||
   fail "targeted_run: rc=$rc hk=$(test -e "$TGT/.hk-ran" && echo y || echo n) typos=$(test -e "$TGT/.typos-ran" && echo y || echo n) lint=$(test -e "$TGT/.lint-ran" && echo y || echo n) out=$(cat "$ROOT/tgt-run.out")"
 grep -q 'doc-claims' "$ROOT/tgt-run.out" && fail "doc_claims_note_without_claims: $(cat "$ROOT/tgt-run.out")"
 cp "$REPO/scripts/doc-claims" "$TGT/scripts/doc-claims"
 printf 'guide\n' >"$TGT/docs/guide.md"
 git -C "$TGT" add scripts/doc-claims && git -C "$TGT" commit -q -m tool && git -C "$TGT" update-ref refs/remotes/origin/main HEAD
-(cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify >"$ROOT/tgt-note.out" 2>&1); rc=$?
+MISE_STATE_DIR="$CALLER_STATE" tgt_verify >"$ROOT/tgt-note.out" 2>&1; rc=$?
 [[ "$rc" == 0 ]] && grep -q '説明文が 1 件' "$ROOT/tgt-note.out" || fail "doc_claims_note: rc=$rc out=$(cat "$ROOT/tgt-note.out")"
 rm -f "$TGT/.hk-ran" "$TGT/.typos-ran" "$TGT/.lint-ran"
-(cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify -- --all >"$ROOT/tgt-all.out" 2>&1); rc=$?
+MISE_STATE_DIR="$CALLER_STATE" tgt_verify -- --all >"$ROOT/tgt-all.out" 2>&1; rc=$?
 [[ "$rc" == 0 && -f "$TGT/.lint-ran" && -f "$TGT/.ael-ran" ]] || fail "targeted_all_override: rc=$rc out=$(cat "$ROOT/tgt-all.out")"
+if [[ -n "$(find "$CALLER_STATE" -mindepth 1 -print -quit)" ]]; then
+  find "$CALLER_STATE" -mindepth 1 -maxdepth 3 -print >"$ROOT/caller-state.out" 2>&1
+  fail "caller_state_empty: mise の状態が呼び出し元の MISE_STATE_DIR に残った: $(tr '\n' ' ' <"$ROOT/caller-state.out")"
+fi
+[[ -n "$(find "$MISE_STATE" -mindepth 1 -print -quit)" ]] || fail "mise_state_written: fixture 専用の MISE_STATE_DIR に mise の記録が無い"
 
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
