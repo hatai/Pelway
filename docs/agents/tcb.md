@@ -13,6 +13,7 @@
 - `crates/pelway-contract/src/ledger.rs` の承認ライフサイクルを扱う操作:
   - `create_card`: カードの作成。承認者を作成時に解決して固定する（ADR 0002）
   - `revise_body`・`save_comment`: 内容の改訂と版の更新。版が上がると前の版への承認は無効になる
+  - `revise_snapshot`: 操作者を取らずに payload を置き換える低段の改訂。製品の経路からは呼ばれず、試験が背後での変更を再現するためにだけ使う。公開の操作ではないため身元の不変条件の対象外だが、版を上げて前の版への承認を無効にする点は同じ。この扱いでよいかは #1906 で検討する
   - `begin_approve`: 承認の検証の中心。操作者が承認者か、冪等キーの結び付き（カード・版・snapshot hash）が一致するか、版が現在か、snapshot hash が現在か、状態が送信承認待ちかを検査し、通ればキーを記録して送信中へ予約する
   - `approve`: 疑似送信の公開の合成操作。予約・送り方の検査・送信・巻き戻しを 1 回の呼出で原子に行う
   - `perform_simulated_send`・`start_send`・`finish_send`: 一回限りの送信資格（`SendTicket`・`StartedSend`）を消費して送信を確定し、結果を記録する
