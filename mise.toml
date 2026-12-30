@@ -430,6 +430,12 @@ depends = ["client:bootstrap"]
 dir = "{{config_root}}/client/apps/desktop"
 run = "bun packaging/verify.ts"
 
+[tasks."desktop:sbom"]
+description = "desktop:package で作った配布物ごとに、SBOM（CycloneDX）を <配布物の名前>.cdx.json に書く"
+depends = ["client:bootstrap"]
+dir = "{{config_root}}/client/apps/desktop"
+run = "bun packaging/sbom.ts"
+
 [tasks."client:storybook"]
 description = "UI 部品のカタログ（Storybook）を開く。サーバーも Electron も要らない"
 depends = ["client:bootstrap"]

@@ -35,7 +35,7 @@
       "entry": [
         "{e2e,electron.vite}.config.ts",
         "electron-builder.{config,signed.config}.ts",
-        "packaging/verify.ts",
+        "packaging/{sbom,verify}.ts",
         "src/{main,preload}/index.ts",
         // main.tsx は、それを読む index.html を書かないと検査されない。
         "src/renderer/index.html",
