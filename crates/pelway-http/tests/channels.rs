@@ -239,9 +239,9 @@ fn posted_message_is_stored_with_seq_and_listed() {
     assert_eq!(list[1]["author_id"], BOT);
 }
 
-// 受け入れ条件3: after_seq で差分だけが取得できる（ポーリング用）。
+// 受け入れ条件3: after_seq で差分だけが取得できる（ポーリング用）。before_seq と limit でも絞れる。
 #[test]
-fn after_seq_returns_only_newer_messages() {
+fn seq_range_and_limit_narrow_the_messages() {
     let (addr, _store) = spawn_server();
     for i in 1..=3 {
         let (status, resp) = post_message(
@@ -266,6 +266,16 @@ fn after_seq_returns_only_newer_messages() {
     let (status, tail) = get_messages(addr, CH, "after_seq=3");
     assert_eq!(status, 200, "{tail}");
     assert_eq!(seqs(&tail), Vec::<u64>::new(), "{tail}");
+
+    for (query, expected) in [
+        ("before_seq=3", vec![1, 2]),
+        ("after_seq=1&before_seq=3", vec![2]),
+        ("after_seq=1&limit=1", vec![2]),
+    ] {
+        let (status, body) = get_messages(addr, CH, query);
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(seqs(&body), expected, "{query}: {body}");
+    }
 }
 
 // 投稿は冪等: 同じ client_msg_id・同じ内容の再送は同じメッセージで
