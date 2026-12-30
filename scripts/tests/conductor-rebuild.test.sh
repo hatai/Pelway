@@ -46,6 +46,8 @@ START_WANT="あなたは新しい指揮役。skill command-team と docs/agents/
 # T3_LOCK_TIMES=<n>（全部の呼び出し）・NEW_LOCK_TIMES=<n>（新しい指揮役の呼び出しだけ）で
 # 先頭 n 回の thread show を "database is locked"（標準エラー・終了コード 1）にする。
 # T3_SHOW_DELAY=<秒> で全部の thread show の応答を遅らせる（遅い計算機の演出）。
+# T3_SHOW_DELAY に加えて、$(dirname "$LOG")/show-delay があればその値（秒）を毎回読んで待つ
+# （試験の途中で読み取りが遅くなる演出。CONDUCTOR_TEST_MID_SHOW_DELAY が書く）。
 # T3_SHOW_FAIL=<n> で先頭 n 回の thread show を lock 以外の失敗にする。
 cat > "$ROOT/t3" <<'T3'
 #!/usr/bin/env bash
@@ -59,7 +61,8 @@ case "$1 $2" in
     [[ "$3" == *new* && -n "${NEW_TERM_IGNORE:-}" ]] && trap '' TERM
     [[ "$3" == *new* && -n "${NEW_SHOW_DELAY:-}" && "$kn" -ge "${NEW_SHOW_DELAY_FROM:-1}" ]] && sleep "$NEW_SHOW_DELAY"
     # T3_SHOW_DELAY=<秒> ですべての thread show の応答を遅らせる（計算機が混んでいて 1 回の読み取りが遅い演出）
-    [[ -n "${T3_SHOW_DELAY:-}" ]] && sleep "$T3_SHOW_DELAY"
+    extra="$(cat "$(dirname "$LOG")/show-delay" 2>/dev/null || true)"
+    [[ -n "${T3_SHOW_DELAY:-}" || -n "$extra" ]] && sleep "$(awk -v a="${T3_SHOW_DELAY:-0}" -v b="${extra:-0}" 'BEGIN{print a + b}')"
     if [[ "$3" == *new* && -n "${NEW_CORRUPT:-}" ]]; then
       echo 'not-json database is locked'; exit 0
     fi
@@ -259,21 +262,34 @@ check "--to equal to --from makes no t3 calls" [ ! -s "$LOG" ]
 # 起動する python3 1 回分を測る。計算機が混んでいて読み取りが遅いときは、以下の待ちの上限を
 # 読み取り 2 回以上が収まる広さ（6 倍）まで引き上げる。下限 0.6 なので遅くない環境では変わらず、
 # 上限 2 秒は打ち切りの試験（12 秒の遅れ・KILL_BOUND 以内に戻る）と分ける幅
-cost_start=$EPOCHREALTIME
-LOG="$ROOT/t3-cost" "$ROOT/t3" thread show "$NEW" --json >/dev/null; /usr/bin/python3 -I -c pass
-read_cost="$(awk -v s="$cost_start" -v e="$EPOCHREALTIME" 'BEGIN{printf "%.3f", e - s}')"
-WT_WAIT="$(awk -v c="$read_cost" 'BEGIN{w = 6 * c; if (w < 0.6) w = 0.6; if (w > 2) w = 2; printf "%.3f", w}')"
-echo "read cost ${read_cost}s, wait limit ${WT_WAIT}s"
-# 打ち切りの試験の「戻るまでの秒数」の上限。偽の t3 は打ち切られずに応答すると 12 秒後に
-# （T3_SHOW_DELAY があればその分さらに遅く）返る。期限での打ち切り（待ちの上限 + KILL の猶予
-# 1 秒）で戻ることを確かめる。戻りは負荷で揺れるため、遅い読み取りと広げた上限の分だけ
-# 上限も広げ、応答より十分短い値にする
-KILL_BOUND="$(awk -v w="$WT_WAIT" -v d="${T3_SHOW_DELAY:-0}" 'BEGIN{printf "%d", 6 + 2 * (w - 0.6) + 2 * d}')"
+# 読み取り 1 回の費用（秒）を測り、待ちの上限（WT_WAIT）と打ち切りの試験の「戻るまでの秒数」の
+# 上限（KILL_BOUND）を出す。WT_WAIT を使う検査のたびに呼び、試験の途中で計算機が混み始めても
+# その検査の読み取りの費用に合わせる。偽の t3 の呼び出しと、scripts/conductor-rebuild が読み取りの
+# 前後に起動する python3 1 回分を測る。計算機が混んでいて読み取りが遅いときは、待ちの上限を
+# 読み取り 2 回以上が収まる広さ（6 倍）まで引き上げる。下限 0.6 なので遅くない環境では変わらず、
+# 上限 2 秒は打ち切りの試験（12 秒の遅れ・KILL_BOUND 以内に戻る）と分ける幅。
+# KILL_BOUND は、偽の t3 が打ち切られずに応答すると 12 秒後に（遅延ノブの分さらに遅く）返る
+# のに対し、期限での打ち切り（待ちの上限 + KILL の猶予 1 秒）で戻ることを確かめる値。
+# 戻りは負荷で揺れるため、遅い読み取りと広げた上限と遅延ノブの分だけ上限も広げ、応答より
+# 十分短い値にする
+measure_cost() {
+  local cost_start=$EPOCHREALTIME
+  LOG="$ROOT/t3-cost" "$ROOT/t3" thread show "$NEW" --json >/dev/null; /usr/bin/python3 -I -c pass
+  read_cost="$(awk -v s="$cost_start" -v e="$EPOCHREALTIME" 'BEGIN{printf "%.3f", e - s}')"
+  WT_WAIT="$(awk -v c="$read_cost" 'BEGIN{w = 6 * c; if (w < 0.6) w = 0.6; if (w > 2) w = 2; printf "%.3f", w}')"
+  KILL_BOUND="$(awk -v w="$WT_WAIT" -v d="${T3_SHOW_DELAY:-0}" -v x="${mid_delay:-0}" 'BEGIN{printf "%d", 6 + 2 * (w - 0.6) + 2 * (d + x)}')"
+  echo "read cost ${read_cost}s, wait limit ${WT_WAIT}s, kill bound ${KILL_BOUND}s"
+}
+measure_cost
 
 # worktree のパスが上限まで空のままのときは、旧指揮役にも新指揮役にも何も送らず、
 # 宛先の登録も変えずに止まる（試験では上限・間隔を小さく上書きする）
+# 最初の WT_WAIT の検査の後から、最後の WT_WAIT の検査（comma-decimal locale）まで、読み取りを
+# CONDUCTOR_TEST_MID_SHOW_DELAY 秒遅くする（試験の途中で計算機が混み始める演出）
 printf 'mcp:launch:kept\n' > "$FILE"
+measure_cost
 NEW_WT="" PELWAY_REBUILD_WT_WAIT="$WT_WAIT" PELWAY_REBUILD_WT_INTERVAL=0.1 run "" --from "$OLD" --to "$NEW"; rc=$?
+[[ -n "${CONDUCTOR_TEST_MID_SHOW_DELAY:-}" ]] && mid_delay="$CONDUCTOR_TEST_MID_SHOW_DELAY" && echo "$mid_delay" > "$ROOT/show-delay"
 check "no worktree until the limit: exits non-zero" [ "$rc" -ne 0 ]
 check "no worktree until the limit: rereads the new conductor" [ "$(count "thread show $NEW --json")" -gt 1 ]
 check "no worktree until the limit: nothing sent to either conductor" no_line "thread send"
@@ -311,6 +327,7 @@ check "worktree arrives while waiting: logs the last-read worktree" \
 
 # 読み直しの間隔が残り時間を超えるときは、期限を過ぎる読み取りを始めずに止まる
 printf 'mcp:launch:kept\n' > "$FILE"
+measure_cost
 # 間隔は上限より長くする（残り時間が必ず間隔より短くなり、読み取り 1 回で止まるかどうかが
 # 読み取りの速さに依らない）
 NEW_WT="/home/u/.t3/worktrees/Pelway/too-late" NEW_WT_AFTER=2 \
@@ -332,6 +349,7 @@ check "interval past the limit: stderr reports the timeout" \
 # （偽の t3 が応答を 12 秒遅らせる。待ちの上限で打ち切られ、KILL_BOUND 以内に戻ることを確かめる。
 # 負荷で起動が遅れても打ち切り経路と打ち切られない経路（12 秒超）を分けられる幅を取る）
 printf 'mcp:launch:kept\n' > "$FILE"
+measure_cost
 start=$SECONDS
 NEW_WT="/home/u/.t3/worktrees/Pelway/hung" NEW_WT_AFTER=1 NEW_SHOW_DELAY=12 \
   PELWAY_REBUILD_WT_WAIT="$WT_WAIT" PELWAY_REBUILD_WT_INTERVAL=0.1 run "" --from "$OLD" --to "$NEW"; rc=$?
@@ -348,6 +366,7 @@ check "read killed at the limit: stderr reports the timeout" \
 # やり直しの読み取りも残り時間で打ち切る（1 回目は lock で即失敗し、やり直しの 2 回目が
 # 12 秒遅延で期限にかかる）
 printf 'mcp:launch:kept\n' > "$FILE"
+measure_cost
 start=$SECONDS
 NEW_LOCK_TIMES=1 NEW_SHOW_DELAY=12 NEW_SHOW_DELAY_FROM=2 PELWAY_REBUILD_SHOW_RETRY_SLEEP=0.1 \
   PELWAY_REBUILD_WT_WAIT="$WT_WAIT" PELWAY_REBUILD_WT_INTERVAL=0.1 run "" --from "$OLD" --to "$NEW"; rc=$?
@@ -382,6 +401,7 @@ check "first read at zero limit: stderr reports the timeout" \
 # 期限の直前に始まった読み直しも残り時間で打ち切る（1 回目は即応答し、2 回目が 12 秒遅延で
 # 期限にかかる）
 printf 'mcp:launch:kept\n' > "$FILE"
+measure_cost
 start=$SECONDS
 NEW_WT="" NEW_SHOW_DELAY=12 NEW_SHOW_DELAY_FROM=2 \
   PELWAY_REBUILD_WT_WAIT="$WT_WAIT" PELWAY_REBUILD_WT_INTERVAL=0.1 run "" --from "$OLD" --to "$NEW"; rc=$?
@@ -421,6 +441,7 @@ done
 # 打ち切りの TERM に応答しない読み取りも、猶予のあとの強制終了で期限に戻る
 # （偽の t3 が TERM を無視して 12 秒遅らせる。期限の TERM のあと猶予 1 秒で KILL で落ちる）
 printf 'mcp:launch:kept\n' > "$FILE"
+measure_cost
 start=$SECONDS
 NEW_WT="" NEW_SHOW_DELAY=12 NEW_TERM_IGNORE=1 \
   PELWAY_REBUILD_WT_WAIT="$WT_WAIT" PELWAY_REBUILD_WT_INTERVAL=0.1 run "" --from "$OLD" --to "$NEW"; rc=$?
@@ -444,6 +465,7 @@ check "clock past int32: registers the new conductor" [ "$(cat "$FILE")" = "$NEW
 # 読み取りの中の lock のやり直しも残り時間に収める。やり直しの待ちを残りで切り詰め、
 # 期限を超える読み直しは始めない（やり直しの待ちは上限より長くする）
 printf 'mcp:launch:kept\n' > "$FILE"
+measure_cost
 NEW_LOCK_TIMES=1 PELWAY_REBUILD_SHOW_RETRY_SLEEP="$(awk -v w="$WT_WAIT" 'BEGIN{print w + 1}')" \
   PELWAY_REBUILD_WT_WAIT="$WT_WAIT" PELWAY_REBUILD_WT_INTERVAL=0.1 run "" --from "$OLD" --to "$NEW"; rc=$?
 check "lock retry past the limit: exits non-zero" [ "$rc" -ne 0 ]
@@ -458,6 +480,7 @@ check "lock retry past the limit: stderr reports the timeout" \
 loc="$(locale -a 2>/dev/null | grep -iEx 'fr_FR|de_DE|nl_NL|it_IT|fi_FI|da_DK|sv_SE|pl_PL|pt_BR|tr_TR|es_ES|ru_RU' | head -1)"
 if [[ -n "$loc" ]]; then
   printf 'mcp:launch:kept\n' > "$FILE"
+  measure_cost
   LC_ALL="$loc" NEW_WT="" PELWAY_REBUILD_WT_WAIT="$WT_WAIT" PELWAY_REBUILD_WT_INTERVAL=0.1 \
     run "" --from "$OLD" --to "$NEW"; rc=$?
   check "comma-decimal locale ($loc): exits non-zero" [ "$rc" -ne 0 ]
@@ -468,6 +491,7 @@ if [[ -n "$loc" ]]; then
 else
   echo "skip comma-decimal locale check: no comma-decimal locale installed"
 fi
+rm -f "$ROOT/show-delay"; mid_delay=0
 
 # thread show が "database is locked" を返し続けるときは、やり直しの上限（初回 + 3 回）のあと
 # 旧指揮役に何も送らずに止まる
