@@ -872,8 +872,8 @@ if not isinstance(items, dict): items = {}
 # slots.json の missing に出す（指揮役は missing の codex で高リスク・security=yes の着手を止める）。
 # agent-team.policy.toml または agent-team.toml が無いときは SLOTS を出さない。使用数を確かめられない巡回は
 # SLOTS error <理由> だけを出す（直前の巡回の行が残ったまま使われないようにする）。
-# 出すのは、使用数または状態が前回から変わったときと HEARTBEAT の巡回。Issue の枠で
-# 数えていない調査（runbook「枠の数え方」）は数えない。数えるのは open で agent:working の付いた Issue（担当者がほかの人だけのものを除く）で、
+# 出すのは、使用数または状態が前回から変わったときと HEARTBEAT の巡回。割り当て表
+# から足す調査（runbook「枠の数え方」）は数えない。数えるのは open で agent:working の付いた Issue（担当者がほかの人だけのものを除く）で、
 # 開発者は PELWAY_WATCH_DEVELOPER（既定 hatai）、担当は agent-team.policy.toml の
 # assign_label で判定する（ラベルを持たない担当が既定）。
 # 停止の印（停止中・再開処理中・再開待ち）が付いたものは裏付けを取ってから除く
