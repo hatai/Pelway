@@ -243,7 +243,8 @@ describe("投稿", () => {
   test("投稿の前に始めた取り直しの結果で、投稿が一覧から消えない", async () => {
     const { server, session, bodies, draft } = setup();
     await session.refresh();
-    // 要求を受けた時点の一覧を写し取ってから、投稿が先に終わるだけ遅らせて返す。
+    // GET の応答を保留し、POST が保留した取り直しの完了を待つことを確かめる。
+    // 要求を受けた時点の一覧を写し取ってから、releaseMessages が解放されるまで応答を保留する。
     const listed = Promise.withResolvers<void>();
     const releaseMessages = Promise.withResolvers<void>();
     server.responder = async (request, serve) => {
@@ -254,11 +255,16 @@ describe("投稿", () => {
       }
       return response;
     };
+    const posts = () => server.requests.filter((r) => r.method === "POST" && r.path === MESSAGES);
     const refreshing = session.refresh();
     await listed.promise;
     const posting = session.post(draft("割り込んだ投稿"));
+    // 要求を送る前の非同期処理が落ち着くまで待つ。取り直しの応答はまだ保留中。
+    await Bun.sleep(0);
+    expect(posts()).toHaveLength(0);
     releaseMessages.resolve();
     await Promise.all([refreshing, posting]);
+    expect(posts()).toHaveLength(1);
     expect(bodies().at(-1)).toBe("割り込んだ投稿");
   });
 });
