@@ -289,7 +289,9 @@ if [[ "$MODE" == systemd ]]; then
   t "path: failed write keeps the watch"     eq "$(pids)" "$p7"
   t "path: failed write leaves no temp file" eq "$(ls -A "$UNIT.d")" "path.conf"
   printf '[Service]\nNice=5\n' > "$DROPIN"
+  chmod 600 "$DROPIN"
   bash "$ENS" >>"$MOCK/out.log" 2>&1
+  t "path: rewrite keeps the file mode"      eq "$(find "$DROPIN" -perm 600)" "$DROPIN"
   t "path: drop-in without PATH gets one"    has "$DROPIN" "^Environment=\"PATH=.*$shims"
   t "path: drop-in without PATH keeps lines" has "$DROPIN" "^Nice=5\$"
 else

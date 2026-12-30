@@ -144,7 +144,9 @@ ensure_path_dropin() {
   ((changed)) || return 1
   # 途中で失敗しても元の設定を失わないよう、一時ファイルに書いてから置き換える
   if mkdir -p "${file%/*}" && tmp="$(mktemp "$file.XXXXXX")"; then
-    if printf '%s' "$new" > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$file"; then return 0; fi
+    # 権限は元のファイルに合わせる（人が絞った権限を広げない）。新しいファイルは mktemp の 0600 のまま
+    if { [[ ! -f "$file" ]] || chmod --reference="$file" "$tmp"; } \
+      && printf '%s' "$new" > "$tmp" && mv -f "$tmp" "$file"; then return 0; fi
     rm -f "$tmp"
   fi
   echo "conductor-watch-ensure: $file を書けませんでした。見張りの PATH に mise の shims が入っていません" >&2
