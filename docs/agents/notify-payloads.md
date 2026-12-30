@@ -4,10 +4,10 @@ Grok Bot の webhook には 2 種類の JSON が届く。`schema` で見分け�
 
 | schema | 送り手 | 内容 |
 |---|---|---|
-| `pelway.agent-watch/v1` | 見張り役 `agent-watch`（`crates/pelway-agent-watch`、pitchfork で常駐） | T3 のエージェントのスレッドの状態変化 |
+| `pelway.agent-watch/v1` | 見張り役 `agent-watch`（`crates/pelway-agent-watch`、pitchfork で常駐） | T3 のエージェントのスレッドの状態変化と、見張り役が動いていることの知らせ（`heartbeat`） |
 | `pelway.github-notify/v2` | `.github/workflows/notify-grokbot.yml` | GitHub の PR・レビュー・CI の出来事 |
 
-見張り役の通知（`pelway.agent-watch/v1`）は、送れなかったものを送り直すので、同じ通知が 2 回届くことがある。以下の受信箱への追記と送信待ちの列の説明も見張り役の通知が対象で、GitHub 通知（`pelway.github-notify/v2`）の HTTP エラーは `.github/workflows/notify-grokbot.yml` で警告として扱われる（送り直しはしない）。ただし、受け手が直らない失敗（HTTP 400・404・413）を返した通知は送り直さないので、webhook には届かず、指揮役の受信箱（下の「指揮役の受信箱」）にだけ書かれる（受信箱に書けなかったときは、書けるようになってから書かれる。ただし書けない間にたまった通知は 100 件までで、超えたら古いものから捨てる）。送り直しでは payload 全体（`occurred_at` を含む）が同じなので、重複かどうかは payload 全体の一致で見る。`thread_id` と `round` と `event` は照合の手がかりで、これが同じでも `occurred_at` や本文が違えば別の出来事のことがある（同じ実行回でも、承認の待ちが 0 件から増えるたびに `waiting` が、活動が再開した後に再び止まれば `stalled` が出る。CI の連続失敗の `stalled` は `thread_id` が空文字・`round` が 0 で、ブランチごとに出る）。逆に、見張りが知らせを作ってから状態を保存するまでの間に止まると（再起動など）、次の起動で同じ出来事が `occurred_at` を変えて出直すことがある。どちらも `urgency` を持つ。`immediate` はすぐ対応し、`digest` は朝と夕方のまとめにだけ反映する。
+見張り役の通知（`pelway.agent-watch/v1`。`heartbeat` を除く。この段落の送り直しと受信箱の説明は `heartbeat` には当たらない）は、送れなかったものを送り直すので、同じ通知が 2 回届くことがある。以下の受信箱への追記と送信待ちの列の説明も見張り役の通知が対象で、GitHub 通知（`pelway.github-notify/v2`）の HTTP エラーは `.github/workflows/notify-grokbot.yml` で警告として扱われる（送り直しはしない）。ただし、受け手が直らない失敗（HTTP 400・404・413）を返した通知は送り直さないので、webhook には届かず、指揮役の受信箱（下の「指揮役の受信箱」）にだけ書かれる（受信箱に書けなかったときは、書けるようになってから書かれる。ただし書けない間にたまった通知は 100 件までで、超えたら古いものから捨てる）。送り直しでは payload 全体（`occurred_at` を含む）が同じなので、重複かどうかは payload 全体の一致で見る。`thread_id` と `round` と `event` は照合の手がかりで、これが同じでも `occurred_at` や本文が違えば別の出来事のことがある（同じ実行回でも、承認の待ちが 0 件から増えるたびに `waiting` が、活動が再開した後に再び止まれば `stalled` が出る。CI の連続失敗の `stalled` は `thread_id` が空文字・`round` が 0 で、ブランチごとに出る）。逆に、見張りが知らせを作ってから状態を保存するまでの間に止まると（再起動など）、次の起動で同じ出来事が `occurred_at` を変えて出直すことがある。どちらも `urgency` を持つ。`immediate` はすぐ対応し、`digest` は朝と夕方のまとめにだけ反映する。
 
 ## `pelway.agent-watch/v1`
 
@@ -16,9 +16,9 @@ Grok Bot の webhook には 2 種類の JSON が届く。`schema` で見分け�
 | キー | 型 | 意味 |
 |---|---|---|
 | `schema` | string | `"pelway.agent-watch/v1"` |
-| `event` | string | `finished` / `failed` / `cancelled` / `waiting` / `stalled` |
-| `urgency` | string | 常に `"immediate"` |
-| `thread_id` | string | T3 のスレッド ID（`t3 thread send` の宛先）。`stall_reason` が `ci-failed-twice`・`patrol-state-too-large`・`patrol-state-unreadable` のときは空文字（このときは `provider` / `model` / `link` も空文字、`round` は 0。`ci-failed-twice` のスレッドは `issue_number` から探す。`patrol-state-*` はスレッドの出来事ではなく、`branch`・`issue_number` も `null`） |
+| `event` | string | `finished` / `failed` / `cancelled` / `waiting` / `stalled` / `heartbeat` |
+| `urgency` | string | `heartbeat` は `"digest"`、ほかは `"immediate"` |
+| `thread_id` | string | T3 のスレッド ID（`t3 thread send` の宛先）。`event` が `heartbeat` のときは空文字（このときは `provider` / `model` / `link` も空文字、`round` は 0、`branch` / `issue_number` / `report` / `stall_reason` は `null`）。`stall_reason` が `ci-failed-twice`・`patrol-state-too-large`・`patrol-state-unreadable` のときは空文字（このときは `provider` / `model` / `link` も空文字、`round` は 0。`ci-failed-twice` のスレッドは `issue_number` から探す。`patrol-state-*` はスレッドの出来事ではなく、`branch`・`issue_number` も `null`） |
 | `provider` | string | `opencode`（実装担当）/ `codex`（レビュー担当）など |
 | `model` | string | 例: `zai-coding-plan/glm-5.3` |
 | `branch` | string / null | スレッドの worktree のブランチ |
@@ -39,6 +39,7 @@ Grok Bot の webhook には 2 種類の JSON が届く。`schema` で見分け�
 | `cancelled` | スレッドの実行が取り消された |
 | `waiting` | スレッドが承認か入力を待っている |
 | `stalled` | `stall_reason` を参照 |
+| `heartbeat` | 見張り役が動いている。起動した最初の周回と、その後 30 分ごとに届く。スレッドの出来事ではなく、指揮役の受信箱には書かない。送れなかったものは送り直さずに捨てる。届いたこと自体に対応は要らず（`urgency` は `digest`）、2 回続けて来ないことが見張りの止まりの合図になる（対応は `docs/agents/grokbot-runbook.md` の「5. イベントごとの対応」） |
 
 ### `report` の形
 
@@ -77,7 +78,7 @@ must-fix: 0
 
 ### 指揮役の受信箱
 
-agent-watch は、webhook に送るのと同じ `pelway.agent-watch/v1` の JSON を、T3 のスレッドとして動く指揮役のための受信箱にも書く（Issue #555）。
+agent-watch は、webhook に送るのと同じ `pelway.agent-watch/v1` の JSON（`heartbeat` を除く）を、T3 のスレッドとして動く指揮役のための受信箱にも書く（Issue #555）。
 
 - 場所: 共有の git dir（`git rev-parse --path-format=absolute --git-common-dir`）の `pelway/conductor-inbox.jsonl`。主 checkout と全 worktree で同じ場所で、指揮役はどの worktree からも読める（`patrol-state.json` と同じ置き場）。
 - 形: 1 行 1 件の JSON で、追記だけ（0600）。行は LF だけで分ける（非 ASCII の文字はすべて `\u` のエスケープで書き、行は ASCII だけになる。文字の途中で切れることはなく、U+0085・U+2028・U+2029 で行を分ける読み手でも 1 行のまま読める）。書き込みが途中で切れた断片の行は JSON として読めないので、読み手は 1 行ずつ読んで壊れた行だけを飛ばす。agent-watch の行は ASCII だけなので断片も UTF-8 としては読めるが、置き場は見張りと同じユーザーのほかのプロセスからも書けるので、UTF-8 でない行が混ざることはある（`scripts/conductor-watch.sh` の読み手は 1 行ずつ UTF-8 と JSON として読み、読めない行と型の違う行を飛ばして後ろの行を読む。読むのは末尾の 4 MiB 以内で、symlink・FIFO・自分の所有でないファイルは読まない）。中身は webhook の payload と同じ。知らせを出した時点で書き、webhook の送り直しのたびには書かない。webhook に送れなかった知らせも書く。受信箱に書けなかった知らせは、書けるまで状態に残して周回ごとに書き直す（上限 100 件。超えたら古いものから捨てる）。
