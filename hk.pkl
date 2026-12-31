@@ -37,11 +37,19 @@ steps {
     exclude = List(".agents/skills/**", ".claude/skills/**", ".devin/skills/**")
   }
 
-  // スペルチェッカ（typos）。hk のビルトインステップ（text ファイルのみ対象）。
-  // check は --diff 付きで報告し、fix は typos --write-changes。どちらも --force-exclude 付きで
+  // スペルチェッカ（typos）。対象は text ファイルのみ。
+  // check は誤字の場所を報告し、fix は typos --write-changes。どちらも --force-exclude 付きで
   // typos.toml の除外設定を尊重する。ツール実体は mise.toml でピンした typos を使う。
   // docs/**・assets/** は上の exclude で対象外（凍結文書を書き換えない方針に合わせる）。
-  ["typos"] = Builtins.typos
+  // Builtins.typos は使わない。ビルトンは POSIX シェル構文（`|| status=$?`）を含むコマンドを
+  // 作り、Windows の cmd.exe では誤字が無くても終了コード 1 で失敗するため。ここではシェルを
+  // 介さない平文コマンドにする。判定は typos 自身の終了コード（誤字あり → 0 以外）に任せる。
+  // --diff は付けない（付けると誤字があっても終了コード 0 になる）。
+  ["typos"] {
+    types = List("text")
+    check = "typos --force-exclude {{ files }}"
+    fix = "typos --force-exclude --write-changes {{ files }}"
+  }
 
   // agent-team.toml は追跡しないマシンごとの設定（テンプレートは agent-team.toml.example、
   // 生成は mise run agent-team:init。共有の不変ポリシーは agent-team.policy.toml）。

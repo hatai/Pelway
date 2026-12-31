@@ -30,7 +30,8 @@ mr-boxington = "v2.7.1"
 hk = "2.19.0"
 fnox = "v1.58.0"
 pitchfork = "2.42.0"
-# スペルチェッカ（typos）。git hook（hk.pkl の Builtins.typos ステップ）、
+# スペルチェッカ（typos）。git hook（hk.pkl の typos ステップ。シェル構文を含む
+# Builtins.typos は使わず、Windows の cmd.exe でも動く平文コマンドで定義する）、
 # verify の typos-check タスク、nightly の hk check --all で実行する。
 # 担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/crate-ci/typos/releases/tag/v1.52.0
@@ -244,8 +245,7 @@ description = "hk でリポジトリ全体を検査（読み取り専用・cargo
 # hk.pkl の cargo ステップは git hook（pre-commit）用に残す。
 run = "hk check --all --step trailing_whitespace --step newlines"
 
-# typos は hk を通さず直接呼ぶ。hk の typos ステップは生成するシェル（|| status=$?）を
-# Windows の cmd.exe で実行できないため。除外の正本は typos.toml の [files]。
+# typos は hk を通さず直接呼ぶ。除外の正本は typos.toml の [files]。
 [tasks.typos-check]
 description = "typos でスペルを検査する（除外は typos.toml の [files]。hk を通さず直接呼ぶ。verify-static に含まれる）"
 run = "typos --force-exclude"
