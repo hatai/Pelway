@@ -430,6 +430,16 @@ depends = ["client:bootstrap"]
 dir = "{{config_root}}/client/apps/desktop"
 run = "bun packaging/verify.ts"
 
+[tasks."desktop:upgrade-check"]
+description = "Linux で、前の版の AppImage が手元の偽のサーバーから新しい版へ自動更新できることを、実際に起動して確かめる"
+depends = ["client:bootstrap"]
+dir = "{{config_root}}/client/apps/desktop"
+run = [
+  "node ../../scripts/install-electron.ts",
+  "node node_modules/electron-vite/bin/electron-vite.js build",
+  "xvfb-run -a bun packaging/upgrade.ts",
+]
+
 [tasks."desktop:sbom"]
 description = "desktop:package で作った配布物ごとに、SBOM（CycloneDX）を <配布物の名前>.cdx.json に書く"
 depends = ["client:bootstrap"]

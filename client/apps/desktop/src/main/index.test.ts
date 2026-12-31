@@ -16,6 +16,7 @@ import {
 import { message } from "@pelway/i18n";
 import type { HeadersReceivedListener } from "./csp";
 import { startMain, type MainElectron } from "./start-main";
+import type { UpdaterLike } from "./updater";
 import { readZip } from "./zip-reader.fixture";
 
 type Handler = (event: unknown, value?: unknown) => unknown;
@@ -39,6 +40,8 @@ interface Registered {
   timers: (() => void)[];
   /** 画面が受け取った、前回の終わり方。 */
   previousExit: unknown;
+  /** 更新を確かめた回数。 */
+  updateChecks: number;
 }
 
 const PAGE = "pelway://app/index.html";
@@ -79,6 +82,7 @@ function fakeElectron(packaged: boolean, situation: Situation): { electron: Main
     exits: [],
     timers: [],
     previousExit: undefined,
+    updateChecks: 0,
   };
   const electron: MainElectron = {
     app: {
@@ -174,7 +178,14 @@ async function start(packaged: boolean, situation: Situation = {}): Promise<Regi
   const processOn = spyOn(process, "on").mockImplementation(() => process);
   const setTimer = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void) =>
     registered.timers.push(run)) as unknown as typeof setTimeout);
-  await startMain(electron, ENV);
+  const updater = {
+    netSession: { webRequest: { onBeforeRequest() {} } },
+    checkForUpdates: async () => {
+      registered.updateChecks++;
+      return null;
+    },
+  } as unknown as UpdaterLike;
+  await startMain(electron, ENV, () => ({ updater, feedUrl: "https://updates.example/" }));
   await Bun.sleep(0);
   processOn.mockRestore();
   setTimer.mockRestore();
@@ -300,6 +311,11 @@ test.each([
   expect(readStartRecord()).toEqual({ phase: "running", failures: 0 });
 });
 
+test.skipIf(process.platform === "darwin")("画面を読めない版でも、直した版を取りに行く", async () => {
+  expect((await start(true, { canLoadPage: false })).updateChecks).toBe(1);
+  expect((await start(false)).updateChecks).toBe(0);
+});
+
 test("HTML を読み終えてすぐ、画面が出る前に利用者が閉じた起動は、失敗に数えない", async () => {
   const { events } = await start(true, { canRender: false });
   events.get("will-quit")!();
@@ -324,6 +340,8 @@ test("同じユーザーデータで 2 つ目を開いても、1 つ目の記録
   writeFileSync(startRecord, first);
   const second = await start(true, { isFirstInstance: false });
   expect(second.previousExit).toEqual({ isUnclean: false });
+  // 1 つ目と同じ場所へ取って、入れ替えがぶつかる。
+  expect(second.updateChecks).toBe(0);
   second.events.get("will-quit")!();
   expect(readFileSync(startRecord, "utf8")).toBe(first);
 });

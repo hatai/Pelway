@@ -17,6 +17,7 @@
     "@pelway/tokens": "workspace:*",
     "@pelway/ui": "workspace:*",
     "@pelway/user-errors": "workspace:*",
+    "electron-updater": "catalog:",
     "octane": "catalog:"
   },
   "devDependencies": {

@@ -1,4 +1,4 @@
-// 作った配布物の検査（`mise run desktop:verify-package`）。fuse・asar・ライセンスの一覧を確かめ、sha256 を出す。
+// 作った配布物の検査（`mise run desktop:verify-package`）。fuse・asar・ライセンスの一覧・自動更新の設定を確かめ、sha256 を出す。
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -8,7 +8,7 @@ import { extractFile, listPackage, statFile } from "@electron/asar";
 import { FuseState, FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
 import { currentChannel } from "./channel";
 import { listShippedPackages, npmLicensesText } from "./licenses";
-import { forgetArtifacts, recordedAppDirs, verifiedChecksums } from "./sums";
+import { forgetArtifacts, manifestFiles, recordedAppDirs, verifiedChecksums } from "./sums";
 
 /** 配布物で決まっていなければならない fuse の値（ADR 0014 の「Electron のセキュリティの既定」#19）。 */
 const FUSES = [
@@ -69,6 +69,31 @@ export function checkLicenses(resources: string, packages: ReturnType<typeof lis
   return missing.map((name) => `ライセンスの一覧に ${name} が無い`);
 }
 
+/** 配布物の中の取得先が、系統の取得先と同じことを確かめる。macOS は自動更新をしないので、取得先も持たない。 */
+export function checkUpdateConfig(resources: string, platform: string, updateUrl: string): string[] {
+  const file = join(resources, "app-update.yml");
+  const actual = existsSync(file) ? (Bun.YAML.parse(readFileSync(file, "utf8")) as { url?: unknown }).url : undefined;
+  const expected = platform === "darwin" ? undefined : updateUrl;
+  return actual === expected ? [] : [`更新の取得先は ${expected ?? "無し"} でなければならない: ${String(actual)}`];
+}
+
+/** 更新の manifest が、一覧にある配布物だけを、正しい sha512 と大きさで指していることを確かめる。 */
+export function checkManifests(dir: string, artifacts: string[], platform: string): string[] {
+  const manifests = manifestFiles(dir);
+  if (manifests.length > 0 === (platform === "darwin")) return [`更新の manifest の数が違う: ${manifests.length}`];
+  return manifests.flatMap((manifest) => {
+    const { files } = Bun.YAML.parse(readFileSync(join(dir, manifest), "utf8")) as {
+      files: { url: string; sha512: string; size: number }[];
+    };
+    return files.flatMap(({ url, sha512, size }) => {
+      if (!artifacts.includes(url)) return [`${manifest} の ${url} は、このビルドの配布物でない`];
+      const bytes = readFileSync(join(dir, url));
+      const isSame = bytes.length === size && createHash("sha512").update(bytes).digest("base64") === sha512;
+      return isSame ? [] : [`${manifest} の ${url} の sha512 か大きさが、配布物と合わない`];
+    });
+  });
+}
+
 interface PackagedApp {
   name: string;
   executable: string;
@@ -106,21 +131,25 @@ async function main(): Promise<void> {
   // desktop:package が最初に呼ぶ。この後のどこで失敗しても、前のビルドのものを検査して通さない。
   if (process.argv.includes("--forget")) return forgetArtifacts(dir);
   const sums = verifiedChecksums(dir);
+  const artifacts = sums.map((line) => line.slice(66));
+  const manifestFailures = checkManifests(dir, artifacts, process.platform);
+  if (manifestFailures.length > 0) throw new Error(manifestFailures.join("\n  - "));
   const packages = listShippedPackages(desktop);
   const workDir = mkdtempSync(join(tmpdir(), "pelway-verify-package-"));
   try {
     const apps =
       process.platform === "linux"
-        ? sums.map((line) => extractAppImage(join(dir, line.slice(66)), workDir, channel.executableName))
+        ? artifacts.map((file) => extractAppImage(join(dir, file), workDir, channel.executableName))
         : findUnpackedApps(dir, process.platform, channel);
     for (const { name, executable, resources } of apps) {
       const failures = [
         ...(await checkFuses(executable)),
         ...checkAsar(resources),
         ...checkLicenses(resources, packages),
+        ...checkUpdateConfig(resources, process.platform, channel.updateUrl),
       ];
       if (failures.length > 0) throw new Error([`${name} の検査に失敗した`, ...failures].join("\n  - "));
-      console.log(`${name}: fuse・asar・ライセンスの一覧（npm の依存 ${packages.length} 件）は正しい`);
+      console.log(`${name}: fuse・asar・ライセンスの一覧（npm の依存 ${packages.length} 件）・更新の取得先は正しい`);
     }
   } finally {
     rmSync(workDir, { recursive: true, force: true });

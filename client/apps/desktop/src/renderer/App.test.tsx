@@ -4,7 +4,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@octanejs/t
 import {
   PREVIOUS_EXIT_CHANNEL,
   SERVER_CONFIG_CHANNEL,
+  UPDATE_CHANNEL,
   type ServerConfigReply,
+  type UpdateReply,
   type UserError,
 } from "@pelway/contracts";
 import { message, type Locale } from "@pelway/i18n";
@@ -22,6 +24,7 @@ const RECONNECTED = message("ja", "connection.restored");
 let server: FakePelwayServer;
 let calls: unknown[][];
 let isPreviousExitUnclean: boolean;
+let update: UpdateReply;
 /** 予約された次の取り直し。実時間を待たずに、試験が進める。 */
 let polls: (() => void)[];
 const realSetTimeout = globalThis.setTimeout;
@@ -29,6 +32,7 @@ const realSetTimeout = globalThis.setTimeout;
 beforeEach(() => {
   server = createFakePelwayServer();
   isPreviousExitUnclean = false;
+  update = { readyVersion: null };
   polls = [];
   useServerConfig(() => Promise.resolve({ serverUrl: SERVER_URL }));
   // spyOn で差し替えると testing-library が偽のタイマーと見なすので、ただの関数を入れる。
@@ -48,6 +52,7 @@ function useServerConfig(respond: () => Promise<ServerConfigReply>) {
   ({ calls } = installMockBridge({
     [SERVER_CONFIG_CHANNEL]: respond,
     [PREVIOUS_EXIT_CHANNEL]: async () => ({ isUnclean: isPreviousExitUnclean }),
+    [UPDATE_CHANNEL]: async () => update,
   }));
 }
 
@@ -67,7 +72,7 @@ const saved = (body: string) => server.messages.filter((m) => m.body === body);
 
 test.each(["ja", "en"] as const)("起動時に main から受け取った接続先へ取りに行き、会話を出す（%s）", async (locale) => {
   await open(locale);
-  expect(calls).toEqual([[SERVER_CONFIG_CHANNEL], [PREVIOUS_EXIT_CHANNEL]]);
+  expect(calls).toEqual([[SERVER_CONFIG_CHANNEL], [PREVIOUS_EXIT_CHANNEL], [UPDATE_CHANNEL]]);
   expect(screen.queryByText(message(locale, "previous-exit-unclean"))).toBeNull();
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("案件B");
   expect(screen.getByRole("main").getAttribute("lang")).toBe(locale);
@@ -84,6 +89,25 @@ test("前回きれいに終わらなかったら、利用者が閉じるまで�
   expect(await screen.findByText(text)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: message("ja", "toast.dismiss") }));
   await waitFor(() => expect(screen.queryByText(text)).toBeNull());
+});
+
+test("新しい版を取得できなかったら、参照番号と一緒に知らせ、会話はそのまま使える", async () => {
+  update = { error: { kind: "network", messageKey: "error.network", reference: "PW-NETWORK" } };
+  await open();
+  const reason = message("ja", "error.with-reference", {
+    message: message("ja", "error.network"),
+    reference: "PW-NETWORK",
+  });
+  expect(await screen.findByText(message("ja", "update-failed", { reason }))).toBeTruthy();
+  write("更新に失敗しても送れる");
+  submit();
+  await waitFor(() => expect(saved("更新に失敗しても送れる")).toHaveLength(1));
+});
+
+test("新しい版の準備ができたら、終了すると入れ替わることを知らせる", async () => {
+  update = { readyVersion: "0.0.2" };
+  await open();
+  expect(await screen.findByText(message("ja", "update-ready", { version: "0.0.2" }))).toBeTruthy();
 });
 
 test("main.tsx と同じ props なしの呼び方で、OS の言語と画面の fetch を使う", async () => {

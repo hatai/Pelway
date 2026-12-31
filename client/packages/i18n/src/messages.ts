@@ -24,6 +24,8 @@ const ja = {
   "error.with-reference": "{ $message }（参照番号：{ $reference }）",
   "previous-exit-unclean":
     "前回、Pelway が正しく終了しませんでした。続くときは、メニューの「診断情報」から記録を書き出せます。",
+  "update-ready": "新しい版（{ $version }）の準備ができました。Pelway を終了すると入れ替わります。",
+  "update-failed": "新しい版を取得できませんでした。今の版はこのまま使えます。{ $reason }",
   "diagnostics-menu": "診断情報",
   "diagnostics-export": "診断情報を書き出す…",
   "diagnostics-exported": "診断情報を書き出しました",
@@ -208,6 +210,8 @@ const en = {
   "error.with-reference": "{ $message } (Reference: { $reference })",
   "previous-exit-unclean":
     "Pelway did not close properly last time. If this keeps happening, export the records from the Diagnostics menu.",
+  "update-ready": "Version { $version } is ready. It will be installed when you quit Pelway.",
+  "update-failed": "Could not get the new version. You can keep using this one. { $reason }",
   "diagnostics-menu": "Diagnostics",
   "diagnostics-export": "Export diagnostics…",
   "diagnostics-exported": "Diagnostics exported",
