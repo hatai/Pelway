@@ -99,6 +99,7 @@ jobs:
           name: build-${{ matrix.os }}
           path: |
             client/apps/desktop/dist/production/SHA256SUMS
+            client/apps/desktop/dist/production/latest*.yml
             client/apps/desktop/dist/production/*.cdx.json
             client/apps/desktop/dist/production/*.AppImage
             client/apps/desktop/dist/production/*.exe

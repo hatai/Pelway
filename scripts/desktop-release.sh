@@ -34,10 +34,21 @@ collect() {
       [[ -f "$dir/$file.cdx.json" ]] || die "SBOM の $file.cdx.json が無い"
       cp --no-clobber "$dir/$file" "$dir/$file.cdx.json" "$out/"
     done <"$dir/SHA256SUMS"
+    for manifest in "$dir"/latest*.yml; do
+      [[ -e "$manifest" ]] || continue
+      local base
+      base="$(basename "$manifest")"
+      [[ "$base" == latest.yml || "$base" == latest-linux.yml ]] || die "更新の manifest $base は知らない名前"
+      [[ ! -e "$out/$base" ]] || die "更新の manifest $base が重なっている"
+      cp "$manifest" "$out/"
+    done
     cat "$dir/SHA256SUMS" >>"$out/SHA256SUMS"
   done
   for ext in exe dmg zip AppImage; do
     [[ "$(grep -c "\.$ext\$" "$out/SHA256SUMS")" == 1 ]] || die "$ext の配布物が 1 つでない"
+  done
+  for manifest in latest.yml latest-linux.yml; do
+    [[ -f "$out/$manifest" ]] || die "更新の manifest $manifest が無い"
   done
 }
 

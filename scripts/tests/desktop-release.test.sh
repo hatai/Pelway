@@ -35,6 +35,10 @@ make_input() {
     mkdir -p "$tmp/in/$os"
     echo "$file" >"$tmp/in/$os/$file"
     echo '{}' >"$tmp/in/$os/$file.cdx.json"
+    case "$os" in
+      linux) printf 'linux manifest\n' >"$tmp/in/$os/latest-linux.yml" ;;
+      windows) printf 'windows manifest\n' >"$tmp/in/$os/latest.yml" ;;
+    esac
     (cd "$tmp/in/$os" && sha256sum "$file" >>SHA256SUMS)
   done
 }
@@ -42,7 +46,8 @@ collect() { bash "$SCRIPT" collect "$tmp/in" "$tmp/out" 2>&1; }
 
 make_input
 out="$(collect)" || fail "collect: そろっているのに失敗した: $out"
-[[ "$(find "$tmp/out" -type f | wc -l)" == 9 ]] || fail "collect: 配布物 4・SBOM 4・SHA256SUMS の 9 件にならない"
+[[ "$(find "$tmp/out" -type f | wc -l)" == 11 ]] || fail "collect: 配布物 4・SBOM 4・manifest 2・SHA256SUMS の 11 件にならない"
+[[ -f "$tmp/out/latest.yml" && -f "$tmp/out/latest-linux.yml" ]] || fail "collect: Windows と Linux の manifest が無い"
 [[ "$(wc -l <"$tmp/out/SHA256SUMS")" == 4 ]] || fail "collect: SHA256SUMS が 4 行にならない"
 (cd "$tmp/out" && sha256sum --check --strict --quiet SHA256SUMS) || fail "collect: SHA256SUMS が合わない"
 
@@ -110,6 +115,7 @@ grep -q PATCH "$tmp/calls" && fail "publish: 添付の間にタグが動いた�
   || fail "workflow: contents: write を持つのが publish だけでない"
 [[ "$(yq '.jobs.publish.if' "$WF")" == "startsWith(github.ref, 'refs/tags/desktop-v')" ]] || fail "workflow: publish の条件が違う"
 [[ "$(yq '.jobs.build.needs' "$WF")" == check ]] || fail "workflow: 版の検査より先に作る"
+grep -Fq 'client/apps/desktop/dist/production/latest*.yml' "$WF" || fail "workflow: 更新の manifest を成果物に入れない"
 grep -nE 'gh release (create|edit)|git push|git tag|/git/refs' "$WF" "$SCRIPT" && fail "Release かタグを作る操作がある"
 
 if [[ ${#failures[@]} -gt 0 ]]; then
