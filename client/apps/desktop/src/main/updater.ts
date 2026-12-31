@@ -1,12 +1,26 @@
 // 自動更新（ADR 0014 の「自動更新」）。取得先は配布物の中の app-update.yml だけにあり、元の値は packaging/channel.ts が持つ。
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { UPDATE_CHANNEL, type UpdateReply } from "@pelway/contracts";
 import type { Log } from "@pelway/logging";
 import { toUserError } from "@pelway/user-errors";
+import type { WebRequest } from "electron";
 import type { AppUpdater } from "electron-updater";
 import { isTrustedSender, type IpcEventLike } from "./security";
 import type { IpcMainLike } from "./server-config";
 
-export type UpdaterLike = Pick<AppUpdater, "logger" | "disableWebInstaller" | "isUpdateSupported" | "checkForUpdates">;
+export interface UpdaterLike extends Pick<
+  AppUpdater,
+  "logger" | "disableWebInstaller" | "isUpdateSupported" | "checkForUpdates"
+> {
+  netSession: { webRequest: Pick<WebRequest, "onBeforeRequest"> };
+}
+
+export interface LoadedUpdater {
+  updater: UpdaterLike;
+  /** 取得先のフォルダの URL。 */
+  feedUrl: string;
+}
 type Manifest = Parameters<UpdaterLike["isUpdateSupported"]>[0];
 
 /** `/`・`\`・`:`・`%` を含まない名前だけを許し、取得先のフォルダの外を指せないようにする。 */
@@ -21,18 +35,27 @@ function rejectOutsideFiles({ files, path }: Manifest): void {
   }
 }
 
+/** electron-updater が読むのと同じ、配布物の中の app-update.yml から取得先を読む。 */
+export function readFeedUrl(resources: string): string {
+  const url = /^url: (\S+)$/m.exec(readFileSync(join(resources, "app-update.yml"), "utf8"))?.[1];
+  if (url === undefined || !URL.canParse(url) || !url.endsWith("/")) throw new Error("更新の取得先を読めない");
+  return new URL(url).href;
+}
+
 /**
  * 新しい版を確かめ、あれば取っておく。入れ替えはアプリの終了のときに electron-updater が行う。
  * macOS は署名が無いと更新できないので、何もしない。失敗しても throw しない。
  */
 export async function startUpdate(
   app: { isPackaged: boolean; platform: string },
-  loadUpdater: () => UpdaterLike,
+  loadUpdater: () => LoadedUpdater,
   log: Log,
 ): Promise<UpdateReply> {
   if (!app.isPackaged || (app.platform !== "win32" && app.platform !== "linux")) return { readyVersion: null };
   try {
-    const updater = loadUpdater();
+    const { updater, feedUrl } = loadUpdater();
+    // リダイレクトの先も含めて、更新の通信を取得先のフォルダの中だけに限る。このセッションは更新だけが使う。
+    updater.netSession.webRequest.onBeforeRequest(({ url }, respond) => respond({ cancel: !url.startsWith(feedUrl) }));
     updater.logger = {
       info: (text) => log("info", `更新: ${text}`),
       warn: (text) => log("warn", `更新: ${text}`),

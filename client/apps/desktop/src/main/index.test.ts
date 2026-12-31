@@ -179,12 +179,13 @@ async function start(packaged: boolean, situation: Situation = {}): Promise<Regi
   const setTimer = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void) =>
     registered.timers.push(run)) as unknown as typeof setTimeout);
   const updater = {
+    netSession: { webRequest: { onBeforeRequest() {} } },
     checkForUpdates: async () => {
       registered.updateChecks++;
       return null;
     },
   } as unknown as UpdaterLike;
-  await startMain(electron, ENV, () => updater);
+  await startMain(electron, ENV, () => ({ updater, feedUrl: "https://updates.example/" }));
   await Bun.sleep(0);
   processOn.mockRestore();
   setTimer.mockRestore();

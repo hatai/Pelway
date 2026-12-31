@@ -1,5 +1,6 @@
 // 前の版から新しい版への自動更新の確認（`mise run desktop:upgrade-check`）。Linux の AppImage だけを確かめる。
 // 2 つの版を一時フォルダに作り、新しい版を手元の偽のサーバーから配り、前の版を起動して終了したら入れ替わることを見る。
+// その前に、チャネルの外へのリダイレクトに従わないことと、入れ替えに失敗しても前の版が残ることも見る。
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,6 +12,19 @@ const TIMEOUT_MS = 60_000;
 const { productName } = currentChannel(process.env);
 const root = mkdtempSync(join(tmpdir(), "pelway-upgrade-"));
 
+/** チャネルの外のサーバー。ここへの要求は 1 件も来てはいけない。 */
+let outsideRequests = 0;
+const outside = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch() {
+    outsideRequests++;
+    return new Response(null, { status: 404 });
+  },
+});
+/** 名前がこれで終わる要求を、チャネルの外へリダイレクトする。 */
+let redirected: string | undefined;
+
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -18,6 +32,7 @@ const server = Bun.serve({
     const { pathname } = new URL(request.url);
     const file = Bun.file(join(root, NEW, pathname));
     console.log(`  偽のサーバー: ${request.method} ${pathname} ${request.headers.get("range") ?? ""}`);
+    if (redirected && pathname.endsWith(redirected)) return Response.redirect(new URL(pathname, outside.url).href);
     return file.size > 0 ? new Response(file) : new Response(null, { status: 404 });
   },
 });
@@ -42,7 +57,7 @@ const logFile = join(home, "config", productName, "logs/main.log");
 const readLog = () => (existsSync(logFile) ? readFileSync(logFile, "utf8") : "");
 
 /** 今入っている版を起動し、ログに expected が出たら、利用者の終了と同じ手順で終わらせる。 */
-async function runInstalled(expected: string): Promise<void> {
+async function runInstalled(expected: string, beforeQuit = () => {}): Promise<void> {
   const [file = ""] = appImages(installed);
   const before = readLog().length;
   // 開発機のユーザーデータと更新のキャッシュに触れない。
@@ -62,6 +77,7 @@ async function runInstalled(expected: string): Promise<void> {
     }
     await Bun.sleep(100);
   }
+  beforeQuit();
   child.kill("SIGTERM");
   const timer = setTimeout(() => child.kill("SIGKILL"), TIMEOUT_MS);
   await exited;
@@ -75,7 +91,21 @@ try {
   for (const dir of [installed, home]) mkdirSync(dir);
   for (const file of appImages(join(root, OLD))) renameSync(join(root, OLD, file), join(installed, file));
   console.log(`前の版: ${appImages(installed).join()}`);
-  await runInstalled(`New version ${NEW} has been downloaded`);
+  const expectOld = (situation: string) => {
+    if (!appImages(installed).join().includes(OLD)) throw new Error(`${situation}で、前の版が残っていない`);
+    if (outsideRequests > 0) throw new Error(`${situation}で、チャネルの外へ要求した`);
+    console.log(`${situation}: 前の版が残り、チャネルの外への要求は 0 件`);
+  };
+  for (const name of [".yml", ".AppImage"]) {
+    redirected = name;
+    await runInstalled("新しい版を取得できなかった");
+    expectOld(`${name} のリダイレクト`);
+  }
+  redirected = undefined;
+  const downloaded = `New version ${NEW} has been downloaded`;
+  await runInstalled(downloaded, () => rmSync(join(home, "cache"), { recursive: true }));
+  expectOld("取った版が消えたときの入れ替え");
+  await runInstalled(downloaded);
   console.log(`終了した後: ${appImages(installed).join()}`);
   await runInstalled(`Update for version ${NEW} is not available`);
   console.log(`${OLD} から ${NEW} へ更新できた`);
@@ -83,6 +113,6 @@ try {
   console.error(`desktop:upgrade-check: ${(error as Error).message}`);
   process.exitCode = 1;
 } finally {
-  await server.stop(true);
+  await Promise.all([server.stop(true), outside.stop(true)]);
   rmSync(root, { recursive: true, force: true });
 }

@@ -40,7 +40,7 @@ import {
   type SafeStorageLike,
 } from "./server-token";
 import { beginStart } from "./start-attempts";
-import { registerUpdateIpc, startUpdate, type UpdaterLike } from "./updater";
+import { registerUpdateIpc, startUpdate, type LoadedUpdater } from "./updater";
 import { windowIcon } from "./window-icon";
 import { WINDOW_SIZE } from "./window-size";
 
@@ -132,7 +132,7 @@ const RENDER_GRACE_MS = 2000;
  * 窓を 1 つ開き、同梱の画面を独自のスキームで読む（ADR 0014）。返す Promise は `app.whenReady()` の後の登録まで終わる。
  * 製品の入口では待たず、試験では待って登録済みのハンドラを確かめる。
  */
-export function startMain(electron: MainElectron, env: EnvLike, loadUpdater: () => UpdaterLike): Promise<void> {
+export function startMain(electron: MainElectron, env: EnvLike, loadUpdater: () => LoadedUpdater): Promise<void> {
   const { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, net, protocol, safeStorage, session, shell } =
     electron;
   // 開発版では electron-vite の開発サーバーが画面を出す。

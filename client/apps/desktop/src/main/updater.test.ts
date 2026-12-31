@@ -1,13 +1,20 @@
 import { expect, test } from "bun:test";
-import { registerUpdateIpc, startUpdate, type UpdaterLike } from "./updater";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readFeedUrl, registerUpdateIpc, startUpdate, type UpdaterLike } from "./updater";
 
+const FEED = "https://updates.example/desktop/preview/";
+type RequestFilter = (details: { url: string }, respond: (response: { cancel?: boolean }) => void) => void;
 const APP = { isPackaged: true, platform: "linux" };
 const file = (url: string) => ({ url, sha512: "x" });
 
 /** electron-updater の代わり。manifest を受け取ったら、本物と同じく isUpdateSupported に聞いてから取りに行く。 */
 function fakeUpdater(manifest: { version: string; files?: unknown; path?: string }, download = async () => ["file"]) {
   const requests: string[] = [];
+  let filter: RequestFilter | undefined;
   const updater = {
+    netSession: { webRequest: { onBeforeRequest: (listener: RequestFilter) => void (filter = listener) } },
     logger: null,
     disableWebInstaller: false,
     isUpdateSupported: () => true,
@@ -18,14 +25,19 @@ function fakeUpdater(manifest: { version: string; files?: unknown; path?: string
       return { updateInfo: manifest, downloadPromise: download() };
     },
   } as unknown as UpdaterLike;
-  return { updater, requests };
+  const isBlocked = (url: string) => {
+    let blocked: boolean | undefined;
+    filter?.({ url }, ({ cancel }) => void (blocked = cancel));
+    return blocked;
+  };
+  return { updater, requests, isBlocked };
 }
 
 function start(updater: UpdaterLike, app = APP) {
   const logs: unknown[][] = [];
   const reply = startUpdate(
     app,
-    () => updater,
+    () => ({ updater, feedUrl: FEED }),
     (...entry) => void logs.push(entry),
   );
   return { reply, logs };
@@ -72,6 +84,36 @@ test.each([
     const { updater, requests } = fakeUpdater(manifest);
     expect(await start(updater).reply).toHaveProperty("error");
     expect(requests).toEqual(["manifest"]);
+  }
+});
+
+test("更新の通信は、リダイレクトの先も含めて、取得先のフォルダの中だけを通す", async () => {
+  const { updater, isBlocked } = fakeUpdater({ version: "0.0.2", files: [file("pelway.AppImage")] });
+  await start(updater).reply;
+  expect(isBlocked(`${FEED}latest-linux.yml?noCache=1`)).toBe(false);
+  for (const url of [
+    "https://evil.example/desktop/preview/pelway.AppImage",
+    "https://updates.example/desktop/production/pelway.AppImage",
+    "http://updates.example/desktop/preview/pelway.AppImage",
+  ]) {
+    expect(isBlocked(url)).toBe(true);
+  }
+});
+
+test("取得先は配布物の中の app-update.yml から読み、読めなければ失敗する", () => {
+  const resources = mkdtempSync(join(tmpdir(), "pelway-feed-"));
+  try {
+    expect(() => readFeedUrl(resources)).toThrow();
+    const write = (text: string) => writeFileSync(join(resources, "app-update.yml"), text);
+    write(`provider: generic\nurl: ${FEED}\nupdaterCacheDirName: a\n`);
+    expect(readFeedUrl(resources)).toBe(FEED);
+    // 末尾の / が無いと、前方一致で隣のフォルダも通る。
+    for (const url of ["https://updates.example/desktop/preview", "", "a/"]) {
+      write(`url: ${url}\n`);
+      expect(() => readFeedUrl(resources)).toThrow("取得先");
+    }
+  } finally {
+    rmSync(resources, { recursive: true, force: true });
   }
 });
 
