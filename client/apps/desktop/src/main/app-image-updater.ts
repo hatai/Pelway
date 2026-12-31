@@ -1,22 +1,23 @@
 // Linux の AppImage の入れ替え。electron-updater は、今の版を消してから新しい版を移すので、移すのに失敗すると起動できる版が残らない。
-import { chmodSync, copyFileSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import electronUpdater from "electron-updater";
 
 /** 今の版と同じフォルダに写し終えてから置き換える。どこで失敗しても、今の版は残る。 */
 export function replaceAppImage(current: string, downloaded: string): void {
   const folder = dirname(current);
-  const staged = join(folder, `.${basename(downloaded)}.tmp`);
   // 利用者が版の番号の無い名前に変えていれば、その名前を保つ（electron-updater と同じ決め方）。
   const hasVersion = /\d+\.\d+\.\d+/.test(basename(current));
   const destination = hasVersion ? join(folder, basename(downloaded)) : current;
+  // 名前の決まった一時ファイルにすると、同じ名前の利用者のファイルやリンク先を書き換えうる。
+  const staging = mkdtempSync(join(folder, ".pelway-update-"));
   try {
+    const staged = join(staging, basename(downloaded));
     copyFileSync(downloaded, staged);
     chmodSync(staged, 0o755);
     renameSync(staged, destination);
-  } catch (error) {
-    rmSync(staged, { force: true });
-    throw error;
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
   }
   if (destination !== current) rmSync(current);
 }

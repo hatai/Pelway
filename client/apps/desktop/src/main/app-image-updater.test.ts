@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { replaceAppImage } from "./app-image-updater";
 
 let root: string;
@@ -33,6 +42,19 @@ test.each([
   expect(readdirSync(folder)).toEqual([after]);
   expect(readFileSync(join(folder, after), "utf8")).toBe("新しい版");
   if (process.platform !== "win32") expect(statSync(join(folder, after)).mode & 0o777).toBe(0o755);
+});
+
+test.skipIf(process.platform === "win32")("利用者のファイルとリンク先を、途中の写しで上書きも削除もしない", () => {
+  const current = install("Pelway.AppImage");
+  const outside = join(root, "利用者のファイル");
+  writeFileSync(outside, "大事な中身");
+  const link = `.${basename(downloaded)}.tmp`;
+  symlinkSync(outside, join(folder, link));
+  replaceAppImage(current, downloaded);
+  expect(readFileSync(outside, "utf8")).toBe("大事な中身");
+  expect(readdirSync(folder).sort()).toEqual([link, "Pelway.AppImage"].sort());
+  expect(() => replaceAppImage(current, join(root, "無い.AppImage"))).toThrow();
+  expect(readdirSync(folder).sort()).toEqual([link, "Pelway.AppImage"].sort());
 });
 
 test("写すのにも置き換えるのにも、失敗したら今の版だけが残る", () => {
