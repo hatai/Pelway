@@ -76,9 +76,15 @@ fn http(addr: SocketAddr, method: &str, path: &str, headers: &[(&str, &str)]) ->
     raw_http(addr, method, path, Some("127.0.0.1"), headers, None)
 }
 
+const MEMBER: [(&str, &str); 3] = [
+    ("Content-Type", "application/json"),
+    ("x-pelway-member-id", "m-tanaka"),
+    ("x-pelway-member-kind", "human"),
+];
+
 fn post_decision(addr: SocketAddr, headers: &[(&str, &str)]) -> Res {
     let decisions = decisions_path(&WorkspaceId::from(DEMO_WORKSPACE_ID));
-    let json = r#"{"channel_id":"ch-cors","request_message_id":"msg-cors-01","requester":"m-cors","decider":"m-cors-d","question":"cors 拒否の検査","options":[{"option_id":"a","body":"案A"},{"option_id":"b","body":"案B"}]}"#;
+    let json = r#"{"channel_id":"ch-demo-anken-b","request_message_id":"msg-cors-01","requester":"m-cors","decider":"m-cors-d","question":"cors 拒否の検査","options":[{"option_id":"a","body":"案A"},{"option_id":"b","body":"案B"}]}"#;
     raw_http(
         addr,
         "POST",
@@ -220,12 +226,14 @@ fn disallowed_origin_is_rejected_before_routing() {
     // 実 POST は handle_preflight を経由しないため実経路で確かめる。投稿が保存されないことは一覧で見る。
     let decisions = decisions_path(&WorkspaceId::from(DEMO_WORKSPACE_ID));
     // fixture の有効性: Origin 無しの同じ POST は 200 で保存される。
-    let (status, _, _) = post_decision(addr, &[("Content-Type", "application/json")]);
+    let (status, _, _) = post_decision(addr, &MEMBER);
     assert_eq!(status, 200);
 
     let evil_post = [
         ("Origin", "https://evil.example"),
-        ("Content-Type", "application/json"),
+        MEMBER[0],
+        MEMBER[1],
+        MEMBER[2],
     ];
     let (status, headers, body) = post_decision(addr, &evil_post);
     assert_eq!(status, 403);

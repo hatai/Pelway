@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use pelway_contract::approval::CHANNEL_APPROVALS_PATH;
 use pelway_contract::bot_status::CHANNEL_BOT_STATUS_PATH;
+use pelway_contract::decision::{DECISIONS_PATH, decisions_path};
 use pelway_contract::ids::{ChannelId, MemberId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::member::{ChannelMember, MemberKind};
@@ -706,7 +707,7 @@ fn post_requires_membership() {
 
 /// チャンネルを指定する経路。[`every_channel_route_checks_membership`] が、契約にある経路が
 /// 全部ここにあることも確かめる。
-const CHANNEL_ROUTES: [(&str, &str); 8] = [
+const CHANNEL_ROUTES: [(&str, &str); 9] = [
     ("GET", CHANNEL_PATH),
     ("GET", CHANNEL_MESSAGES_PATH),
     ("POST", CHANNEL_MESSAGES_PATH),
@@ -715,6 +716,8 @@ const CHANNEL_ROUTES: [(&str, &str); 8] = [
     ("POST", CHANNEL_REPLY_GUARD_SETTINGS_PATH),
     ("GET", CHANNEL_APPROVALS_PATH),
     ("GET", CHANNEL_BOT_STATUS_PATH),
+    // チャンネルは本文で指定する。
+    ("POST", DECISIONS_PATH),
 ];
 
 fn request_as(
@@ -725,10 +728,20 @@ fn request_as(
 ) -> (u16, String) {
     let path = template
         .replace("{channel_id}", channel)
+        .replace("{workspace_id}", WS)
         .replace("{attachment_id}", "att-1");
     let body = match (method, template) {
         ("GET", _) => String::new(),
         (_, CHANNEL_MESSAGES_PATH) => message_body("cm-route", "経路の確認"),
+        (_, DECISIONS_PATH) => json!({
+            "channel_id": channel,
+            "request_message_id": "msg-route",
+            "requester": member,
+            "decider": ME,
+            "question": "経路の確認",
+            "options": [{"option_id": "a", "body": "案A"}, {"option_id": "b", "body": "案B"}],
+        })
+        .to_string(),
         _ => r#"{"relax_code_paste":true}"#.to_owned(),
     };
     let headers = [
@@ -755,6 +768,12 @@ fn assert_routes_refuse(addr: SocketAddr, member: (&str, &str)) {
 fn every_channel_route_checks_membership() {
     let (addr, _store) = spawn_with_open_and_closed();
     assert_routes_refuse(addr, (OUTSIDER, "human"));
+    let decisions = decisions_path(&WorkspaceId::from(WS));
+    assert_eq!(
+        get(addr, &decisions, ME),
+        (200, json!([])),
+        "断った判断待ちは残らない"
+    );
     for route in CHANNEL_ROUTES {
         // 添付の保存層が無いので、添付だけは参加者にも 404（tests/attachments.rs が確かめる）。
         let expected = if route.1 == CHANNEL_ATTACHMENT_PATH {

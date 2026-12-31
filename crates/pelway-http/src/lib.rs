@@ -24,14 +24,14 @@
 //!   その場で組み立てる。
 //! - チャンネルの承認カードの ID の一覧
 //!   （[`CHANNEL_APPROVALS_PATH`](pelway_contract::approval::CHANNEL_APPROVALS_PATH)。`GET`、
-//!   actor はクエリで必須）。判断待ち一覧と違い、見る人とカードの状態では絞らない。
+//!   actor はクエリで必須）。判断待ち一覧と違い、承認者とカードの状態では絞らない。
 //! - チャンネルの AI Bot の状態
 //!   （[`CHANNEL_BOT_STATUS_PATH`](pelway_contract::bot_status::CHANNEL_BOT_STATUS_PATH)。`GET`、
 //!   actor はクエリで必須）。
 //! - #328 で加えた **A/B 決定（判断待ち）の経路**（送信承認 API とは別。
 //!   経路は契約のテンプレート定数 `pelway_contract::decision::DECISIONS_PATH` /
 //!   `DECIDE_PATH` と照合）:
-//!   `POST /v1/workspaces/{workspace_id}/decisions`（作成）、
+//!   `POST /v1/workspaces/{workspace_id}/decisions`（作成。作る人は合成ヘッダー）、
 //!   `GET /v1/workspaces/{workspace_id}/decisions?actor={member_id}`（自分が
 //!   決定者の未確定一覧。確定済みは出ない。待ち時間は `waiting_since` から）、
 //!   `POST /v1/decisions/{decision_id}/decide`（確定。操作者は合成ヘッダー。
@@ -1503,7 +1503,7 @@ fn route_inner(
             card: None,
         });
         let resp = match req.method.as_str() {
-            "POST" => handle_create_decision(req, workspace, ledger, logger),
+            "POST" => handle_create_decision(req, workspace, store, ledger, logger),
             "GET" => handle_list_decisions(req, workspace, ledger, logger),
             _ => Response::error(
                 405,
@@ -2090,7 +2090,7 @@ fn handle_confirm_outcome(
 
 /// 承認カードの読み取り（#332）: `GET /v1/approvals/{card_id}?actor={member_id}`。
 /// 応答は [`ApprovalCardDetail`]。actor は
-/// 記録用で、ほかの GET 経路と同じく閲覧の可否は検査しない（認証の無いデモ用）。
+/// 記録用で、閲覧の可否は検査しない（認証の無いデモ用）。
 fn handle_get_card(
     req: &Request,
     path_card: &str,
@@ -2554,16 +2554,31 @@ fn handle_inbox(
 /// A/B 決定の判断待ちの作成（#328）。`decision_id`・`version`・`waiting_since` は
 /// サーバーが付ける（要求に入れても `deny_unknown_fields` で 400）。workspace は
 /// 経路から取り、本文の値とは照合しない（本文には workspace 欄が無い）。
+/// 作る人は合成ヘッダーで受け、対象チャンネルを読めなければ 404。
 /// 論点・選択肢の検査は台帳の [`ApprovalLedger::create_decision`] が行う。
 fn handle_create_decision(
     req: &Request,
     workspace: &str,
+    store: &SharedDataStore,
     ledger: &SharedLedger,
     logger: &log::Logger,
 ) -> Response {
+    let Some((member_id, _)) = member_headers(req) else {
+        return bad_request();
+    };
     let Ok(input) = serde_json::from_slice::<CreateDecisionRequest>(&req.body) else {
         return bad_request();
     };
+    // 保存部と台帳のロックは重ねない。
+    match store.lock() {
+        Ok(store) => {
+            let channel = store.readable_channel(&MemberId::from(member_id), &input.channel_id);
+            if channel.is_none_or(|channel| channel.workspace_id.as_str() != workspace) {
+                return attachments::not_found();
+            }
+        }
+        Err(_) => return internal_error(),
+    }
     let workspace_pid = logger.id(workspace);
     let Ok(mut ledger) = ledger.lock() else {
         return internal_error();

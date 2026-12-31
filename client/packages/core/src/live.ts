@@ -123,7 +123,7 @@ export interface LiveSessionOptions {
   /** `http://127.0.0.1:<port>`。末尾に `/` を付けない。 */
   serverUrl: string;
   workspaceId: string;
-  /** 最初の表示ユーザー。チャンネルの人のメンバーに居なければ、先頭の人に替わる。 */
+  /** 最初の表示ユーザー。チャンネルに参加している必要がある。人でなければ、先頭の人に替わる。 */
   actorId: string;
   fetch: FetchLike;
   requestTimeoutMs?: number;
@@ -467,7 +467,7 @@ export class LiveSession {
     const handovers = loaded.filter((handover) => handover !== null);
     const statusPath = channelBotStatusPath(encodeURIComponent(channel.channel_id));
     const parseStatuses = (value: unknown) => parseArray(value, parseBotStatus);
-    // 参加者に人が居ないチャンネルでは 404 になる。
+    // 読み込みの途中でチャンネルから外れると 404 になる。
     const botStatuses = (await this.#getOrNull(statusPath, viewerId, parseStatuses)) ?? [];
     return { channel, messages, cards: shown, handovers, waiting, inbox, actorId: viewerId, llmMode, botStatuses };
   }

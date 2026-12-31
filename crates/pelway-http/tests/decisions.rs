@@ -12,19 +12,43 @@ use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::{Arc, Mutex};
 
 use pelway_contract::decision::{decide_path, decisions_path};
-use pelway_contract::ids::{DecisionId, WorkspaceId};
+use pelway_contract::ids::{ChannelId, DecisionId, MemberId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
-use pelway_http::{SharedLedger, serve};
+use pelway_contract::member::{ChannelMember, MemberKind};
+use pelway_contract::message::{Channel, ChannelVisibility};
+use pelway_contract::store::DataStore;
+use pelway_http::{SharedLedger, serve_with_store};
 use serde_json::{Value, json};
 
 const WS: &str = "ws-synthetic-decision";
 const CH: &str = "ch-synthetic-decision";
+const OTHER_WS: &str = "ws-synthetic-other";
+const OTHER_CH: &str = "ch-synthetic-other";
 const REQUESTER: &str = "m-human-tanaka";
 const DECIDER: &str = "m-human-yamamoto";
 const OTHER: &str = "m-human-suzuki";
 
 fn spawn_server(ledger: SharedLedger) -> SocketAddr {
-    serve("127.0.0.1:0".parse().unwrap(), ledger)
+    let mut store = DataStore::new();
+    for (workspace, channel) in [(WS, CH), (OTHER_WS, OTHER_CH)] {
+        store.ensure_workspace(&WorkspaceId::from(workspace), 1_000);
+        let requester = ChannelMember {
+            member_id: MemberId::from(REQUESTER),
+            display_name: "合成 依頼者".to_owned(),
+            member_kind: MemberKind::Human,
+        };
+        let channel = Channel {
+            workspace_id: WorkspaceId::from(workspace),
+            channel_id: ChannelId::from(channel),
+            name: "合成チャンネル".to_owned(),
+            visibility: ChannelVisibility::Private,
+            description: String::new(),
+            members: vec![requester],
+        };
+        store.add_channel(channel).expect("保存できる");
+    }
+    let store = Arc::new(Mutex::new(store));
+    serve_with_store("127.0.0.1:0".parse().unwrap(), ledger, store)
         .expect("serve on 127.0.0.1:0")
         .local_addr()
 }
@@ -79,7 +103,10 @@ fn post_create(addr: SocketAddr, workspace: &str, body: &[u8]) -> (u16, String) 
         addr,
         "POST",
         &decisions_path(&WorkspaceId::from(workspace)),
-        &[],
+        &[
+            ("x-pelway-member-id", REQUESTER),
+            ("x-pelway-member-kind", "human"),
+        ],
         body,
     )
 }
@@ -231,7 +258,11 @@ fn list_returns_whose_what_wait_time_channel_and_message_ref() {
     other = v.to_string().into_bytes();
     let (status, body) = post_create(addr, WS, &other);
     assert_eq!(status, 200, "{body}");
-    let (status, body) = post_create(addr, "ws-synthetic-other", &create_body("別ws"));
+    let mut elsewhere: Value = serde_json::from_slice(&create_body("別ws")).expect("json");
+    let (status, _) = post_create(addr, OTHER_WS, elsewhere.to_string().as_bytes());
+    assert_eq!(status, 404, "別の会社のチャンネルは指定できない");
+    elsewhere["channel_id"] = json!(OTHER_CH);
+    let (status, body) = post_create(addr, OTHER_WS, elsewhere.to_string().as_bytes());
     assert_eq!(status, 200, "{body}");
 
     let (status, json) = get_decisions(addr, WS, DECIDER);
