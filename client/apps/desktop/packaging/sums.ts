@@ -1,7 +1,7 @@
 // 最後のビルドが作った配布物の一覧（SHA256SUMS）と、それに詰めた元のフォルダの一覧（APP_DIRS）。
 // 前のビルドのものが同じ場所に残っていても、検査するものと取り違えないようにする。
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 const sumsFile = (dir: string) => join(dir, "SHA256SUMS");
@@ -9,9 +9,14 @@ const appDirsFile = (dir: string) => join(dir, "APP_DIRS");
 const readLines = (file: string) => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : []);
 const sumLine = (path: string) => `${createHash("sha256").update(readFileSync(path)).digest("hex")}  ${basename(path)}`;
 
+/** 更新の manifest（`latest.yml`・`latest-linux.yml` など）の名前。 */
+export const manifestFiles = (dir: string) =>
+  existsSync(dir) ? readdirSync(dir).filter((file) => /^latest.*\.yml$/.test(file)) : [];
+
 /** ビルドの始めに呼ぶ。途中で失敗したときに、前の回の一覧を残さない。 */
 export function forgetArtifacts(dir: string): void {
-  for (const file of [sumsFile(dir), appDirsFile(dir)]) rmSync(file, { force: true });
+  const manifests = manifestFiles(dir).map((file) => join(dir, file));
+  for (const file of [sumsFile(dir), appDirsFile(dir), ...manifests]) rmSync(file, { force: true });
 }
 
 /** ビルドの終わりに、作ったファイルのうち配布物だけを `sha256sum -c` で読める形で書き、詰めた元のフォルダも書く。 */

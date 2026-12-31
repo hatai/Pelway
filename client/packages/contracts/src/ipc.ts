@@ -11,6 +11,9 @@ export const OPEN_LINK_CHANNEL = "app:open-link" as const;
 /** 前回きれいに終わらなかったかを、main が画面に渡すチャンネル（ADR 0014 の「クラッシュとログ」）。 */
 export const PREVIOUS_EXIT_CHANNEL = "app:previous-exit" as const;
 
+/** 自動更新の結果を、main が画面に渡すチャンネル（ADR 0014 の「自動更新」）。新しい版を取り終わるか失敗するまで応答しない。 */
+export const UPDATE_CHANNEL = "app:update" as const;
+
 /** サーバーのトークンを safeStorage で暗号化して保存するチャンネル。引数は `SaveServerTokenRequest`。 */
 export const SERVER_TOKEN_SAVE_CHANNEL = "app:server-token-save" as const;
 
@@ -25,6 +28,7 @@ export const IPC_INVOKE_CHANNELS = [
   SERVER_CONFIG_CHANNEL,
   OPEN_LINK_CHANNEL,
   PREVIOUS_EXIT_CHANNEL,
+  UPDATE_CHANNEL,
   SERVER_TOKEN_SAVE_CHANNEL,
   SERVER_TOKEN_LOAD_CHANNEL,
   SERVER_TOKEN_CLEAR_CHANNEL,
@@ -61,6 +65,9 @@ export type ServerConfigReply = ServerConfig | UserErrorReply;
 export interface PreviousExit {
   isUnclean: boolean;
 }
+
+/** `UPDATE_CHANNEL` の応答。`readyVersion` は、終了のときに入れ替える版。新しい版が無いか、更新を確かめない OS なら null。 */
+export type UpdateReply = { readyVersion: string | null } | UserErrorReply;
 
 /** `SERVER_TOKEN_SAVE_CHANNEL` の引数。トークンは保存の引数にだけ入れ、保存の応答には返さない。 */
 export interface SaveServerTokenRequest {

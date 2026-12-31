@@ -8,6 +8,7 @@ import {
   SERVER_TOKEN_CLEAR_CHANNEL,
   SERVER_TOKEN_LOAD_CHANNEL,
   SERVER_TOKEN_SAVE_CHANNEL,
+  UPDATE_CHANNEL,
   type IpcInvokeChannel,
   type PreviousExit,
   type SaveServerTokenRequest,
@@ -15,6 +16,7 @@ import {
   type ServerTokenClearReply,
   type ServerTokenLoadReply,
   type ServerTokenSaveReply,
+  type UpdateReply,
 } from "@pelway/contracts";
 
 /** 既定の応答。トークンは、本物と違ってこの橋のメモリにだけ持つ。リンクは開かない。 */
@@ -24,6 +26,7 @@ function createHandlers() {
     [SERVER_CONFIG_CHANNEL]: async (): Promise<ServerConfigReply> => ({ serverUrl: "http://127.0.0.1:8787" }),
     [OPEN_LINK_CHANNEL]: async (_href: string): Promise<void> => {},
     [PREVIOUS_EXIT_CHANNEL]: async (): Promise<PreviousExit> => ({ isUnclean: false }),
+    [UPDATE_CHANNEL]: async (): Promise<UpdateReply> => ({ readyVersion: null }),
     [SERVER_TOKEN_SAVE_CHANNEL]: async (request: SaveServerTokenRequest): Promise<ServerTokenSaveReply> => {
       token = request.token;
       return { saved: true };

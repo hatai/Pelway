@@ -136,6 +136,9 @@ test("main・preload・renderer のビルド出力が依存 bundle とテーマ 
     for (const output of [main, preload]) {
       expect(output).not.toMatch(/["']@pelway\/[^"']+["']/);
     }
+    // 配布物に node_modules は入らないので、外に残すと起動できない。
+    expect(main).toContain("app-update.yml");
+    expect(main).not.toMatch(/(from|require\()\s*["'](electron-updater|builder-util-runtime)["']/);
 
     const rendererRoot = join(outDir, "renderer");
     // 発言の本文を読む部品は、文字参照を innerHTML で読む実装（index.dom.js）でなく、表で読む実装を入れる（ADR 0020）。

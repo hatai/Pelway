@@ -118,7 +118,7 @@ bun client/scripts/dev-drive.ts click --role button --name 投稿 --write
 
 ## 配布物を作る
 
-`mise run desktop:package` は、動かした OS 向けの配布物だけを `apps/desktop/dist/<系統>/` に作る。`mise run desktop:verify-package` は、最後のビルドが作った配布物の fuse・asar・ライセンスの一覧を確かめて sha256 を出し、外れがあれば失敗する。Linux では AppImage の中を、Windows と macOS ではインストーラーに詰めた元のフォルダを見る。
+`mise run desktop:package` は、動かした OS 向けの配布物だけを `apps/desktop/dist/<系統>/` に作る。`mise run desktop:verify-package` は、最後のビルドが作った配布物の fuse・asar・ライセンスの一覧・自動更新の設定を確かめて sha256 を出し、外れがあれば失敗する。Linux では AppImage の中を、Windows と macOS ではインストーラーに詰めた元のフォルダを見る。
 
 ```bash
 mise run desktop:package && mise run desktop:verify-package
@@ -131,6 +131,17 @@ PELWAY_DESKTOP_CHANNEL=production mise run desktop:package   # 本番の版。�
 - fuse で有効にした asar の完全性の検査を、起動のときに実際に行うのは Windows と macOS だけで、Linux の Electron は行わない。
 - ライセンスの一覧は、配布物の `resources/licenses/` に入る。npm の分は、`apps/desktop/package.json` の `dependencies` から末端までたどって作る。`devDependencies` は入らないので、画面や main に含める依存は `dependencies` に書く。
 - AppImage の起動スクリプト（electron-builder が作る）は、ユーザー名前空間を使えない Linux では `--no-sandbox` を付けてアプリを起動する。配布版はこのとき、理由を出して終わる（`apps/desktop/src/main/start-main.ts`）。
+
+### 自動更新
+
+Windows と Linux の配布版は、起動のときに新しい版を確かめて取っておき、アプリの終了のときに入れ替える（`apps/desktop/src/main/updater.ts`）。結果は画面の知らせに、詳しい経過はログに出る。macOS と開発版は確かめない。
+
+- 取得先は `apps/desktop/packaging/channel.ts` で系統ごとに決める。ホスト名は仮のもので、差し替えるまでの配布版は、起動のたびに新しい版を取得できなかったと知らせる。
+- 前の版から更新できることは、次のコマンドで確かめる。2 つの版を一時フォルダに作り、手元の偽のサーバーから配って、入れ替わった版が起動するところまで進める。Linux だけで動き、`xvfb-run` が要る。
+
+```bash
+mise run desktop:upgrade-check
+```
 
 ### リリースの配布物を作る
 

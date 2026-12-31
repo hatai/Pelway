@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createPackage } from "@electron/asar";
 import { FuseState, FuseV1Options } from "@electron/fuses";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHANNELS } from "./channel";
@@ -9,7 +10,7 @@ import config from "../electron-builder.config";
 import signedConfig from "../electron-builder.signed.config";
 import { npmLicensesText } from "./licenses";
 import { forgetArtifacts, recordArtifacts, verifiedChecksums } from "./sums";
-import { checkAsar, checkFuses, checkLicenses, findUnpackedApps } from "./verify";
+import { checkAsar, checkFuses, checkLicenses, checkManifests, checkUpdateConfig, findUnpackedApps } from "./verify";
 
 // @electron/asar は読んだ asar の header をパスごとに覚えるので、試験ごとに別の場所を使う。
 let root: string;
@@ -130,6 +131,49 @@ test.each([
   expect(() => findUnpackedApps(root, platform, CHANNELS.preview)).toThrow(current);
   forgetArtifacts(root);
   expect(() => findUnpackedApps(root, platform, CHANNELS.preview)).toThrow("desktop:package");
+});
+
+test("更新の取得先は Windows と Linux の配布物にだけ入り、違う取得先なら失敗する", () => {
+  const { updateUrl } = CHANNELS.preview;
+  expect(config.publish).toBeNull();
+  expect(config.mac?.publish).toBeUndefined();
+  for (const target of [config.win, config.linux]) {
+    expect(target?.publish).toEqual({ provider: "generic", url: updateUrl });
+  }
+  expect(checkUpdateConfig(root, "darwin", updateUrl)).toEqual([]);
+  expect(checkUpdateConfig(root, "linux", updateUrl)).toHaveLength(1);
+  writeFileSync(join(root, "app-update.yml"), `provider: generic\nurl: ${updateUrl}\n`);
+  expect(checkUpdateConfig(root, "win32", updateUrl)).toEqual([]);
+  expect(checkUpdateConfig(root, "darwin", updateUrl)).toHaveLength(1);
+  expect(checkUpdateConfig(root, "win32", CHANNELS.production.updateUrl)).toHaveLength(1);
+});
+
+test("更新の manifest が、このビルドの配布物を正しい sha512 と大きさで指していなければ失敗する", () => {
+  const artifact = "a.AppImage";
+  writeFileSync(join(root, artifact), "abc");
+  const sha512 = createHash("sha512").update("abc").digest("base64");
+  const check = (url: string, size: number, hash = sha512) => {
+    writeFileSync(
+      join(root, "latest-linux.yml"),
+      `version: 0.0.1\nfiles:\n  - url: ${url}\n    sha512: ${hash}\n    size: ${size}\n`,
+    );
+    return checkManifests(root, [artifact], "linux");
+  };
+  expect(checkManifests(root, [artifact], "linux")).toHaveLength(1);
+  expect(check(artifact, 3)).toEqual([]);
+  expect(check(artifact, 4).join()).toContain("大きさ");
+  expect(check(artifact, 3, "AAAA").join()).toContain("sha512");
+  expect(check("https://evil.example/a.AppImage", 3).join()).toContain("evil.example");
+  // macOS は自動更新をしないので、manifest を作らない。
+  expect(checkManifests(root, [artifact], "darwin")).toHaveLength(1);
+  // 前のビルドの manifest を、次のビルドの検査に残さない。
+  forgetArtifacts(root);
+  expect(checkManifests(root, [], "darwin")).toEqual([]);
+});
+
+test("更新を取っておくフォルダと Windows の入れ先の名前が、系統ごとに違う", () => {
+  expect(config.extraMetadata).toHaveProperty("name", CHANNELS.preview.executableName);
+  expect(CHANNELS.preview.executableName).not.toBe(CHANNELS.production.executableName as string);
 });
 
 test("macOS の .app の名前になるので、実行ファイルの名前は macOS では決めない", () => {

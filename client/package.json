@@ -33,6 +33,7 @@
       "e2e": "0.26.1",
       "electron": "45.8.2",
       "electron-builder": "26.18.1",
+      "electron-updater": "6.8.12",
       "electron-vite": "6.0.0",
       "knip": "6.57.0",
       "mdast-util-from-markdown": "2.1.0",

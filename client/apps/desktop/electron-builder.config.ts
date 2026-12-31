@@ -2,11 +2,14 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Configuration } from "electron-builder";
+import { version as updaterVersion } from "electron-updater/package.json" with { type: "json" };
 import { currentChannel } from "./packaging/channel";
 import { listShippedPackages, npmLicensesText } from "./packaging/licenses";
 import { forgetArtifacts, recordArtifacts } from "./packaging/sums";
 
-const { appId, productName, executableName, icon, outputDir } = currentChannel(process.env);
+const { appId, productName, executableName, icon, outputDir, updateUrl } = currentChannel(process.env);
+/** 配布物の中の app-update.yml と、更新の manifest（latest*.yml）になる。macOS は署名を入れるまで更新しないので、付けない。 */
+const publish = { provider: "generic", url: updateUrl } as const;
 const NPM_LICENSES = "out/licenses/npm.txt";
 
 /** このビルドが配布物に詰めたフォルダ。CPU の種類ごとに 1 つある。 */
@@ -18,15 +21,22 @@ const config: Configuration = {
   icon,
   artifactName: `${executableName}-\${version}-\${os}-\${arch}.\${ext}`,
   // 実行時のアプリの名前（ユーザーデータのフォルダの名前になる）と、Linux の窓を .desktop のアイコンに結ぶ名前。
-  extraMetadata: { productName, desktopName: `${executableName}.desktop` },
+  // name は、更新を取っておくフォルダと、Windows の入れ先の名前になる。系統で同じだと、互いに上書きする。
+  extraMetadata: {
+    name: executableName,
+    productName,
+    desktopName: `${executableName}.desktop`,
+    // electron-builder は package.json の版の書き方だけを見て古い版を断り、bun の `catalog:` を読めない。
+    dependencies: { "electron-updater": updaterVersion },
+  },
   directories: { output: outputDir },
   // scripts/install-electron.ts が sha256 を確かめて入れた本体を使い、electron-builder には取りに行かせない。
   electronDist: "node_modules/electron/dist",
   // main・preload・画面は依存ごと 1 つにまとめてあるので、node_modules は入れない。
   files: ["out/{main,preload,renderer}/**", "package.json", "!node_modules"],
   npmRebuild: false,
-  beforePack: () => {
-    forgetArtifacts(join(import.meta.dirname, outputDir));
+  beforePack: ({ outDir }) => {
+    forgetArtifacts(outDir);
     mkdirSync(join(import.meta.dirname, "out/licenses"), { recursive: true });
     writeFileSync(join(import.meta.dirname, NPM_LICENSES), npmLicensesText(listShippedPackages(import.meta.dirname)));
   },
@@ -53,13 +63,12 @@ const config: Configuration = {
     onlyLoadAppFromAsar: true,
     grantFileProtocolExtraPrivileges: false,
   },
-  // 更新の manifest は自動更新（#760）で足す。
   publish: null,
-  linux: { executableName, target: "AppImage", category: "Office", syncDesktopName: true },
+  linux: { publish, executableName, target: "AppImage", category: "Office", syncDesktopName: true },
   // 既定の古い道具で作った AppImage は、今の Ubuntu などに入っていない libfuse2 が無いと起動しない。
   toolsets: { appimage: "1.0.3" },
   // 署名の証明書の環境変数（CSC_LINK など）がある PC でも使わない。
-  win: { executableName, target: "nsis", signExecutable: false },
+  win: { publish, executableName, target: "nsis", signExecutable: false },
   // executableName を決めると .app の名前もそれになるので、macOS では決めず、アプリの名前にする。
   // Apple Silicon は署名の無い実行ファイルを起動しないので、証明書の要らない ad-hoc の署名だけを付ける。
   mac: { target: ["dmg", "zip"], identity: "-", hardenedRuntime: false },

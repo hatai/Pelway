@@ -10,6 +10,7 @@ export {
   SERVER_TOKEN_CLEAR_CHANNEL,
   SERVER_TOKEN_LOAD_CHANNEL,
   SERVER_TOKEN_SAVE_CHANNEL,
+  UPDATE_CHANNEL,
 } from "./ipc";
 export type {
   IpcEventChannel,
@@ -21,6 +22,7 @@ export type {
   ServerTokenClearReply,
   ServerTokenLoadReply,
   ServerTokenSaveReply,
+  UpdateReply,
   UserError,
   UserErrorKind,
   UserErrorReply,

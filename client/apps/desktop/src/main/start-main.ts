@@ -8,6 +8,7 @@ import {
   SERVER_TOKEN_CLEAR_CHANNEL,
   SERVER_TOKEN_LOAD_CHANNEL,
   SERVER_TOKEN_SAVE_CHANNEL,
+  UPDATE_CHANNEL,
 } from "@pelway/contracts";
 import { initialLocale, message } from "@pelway/i18n";
 import { createFileLog, createRedactor } from "@pelway/logging";
@@ -39,6 +40,7 @@ import {
   type SafeStorageLike,
 } from "./server-token";
 import { beginStart } from "./start-attempts";
+import { registerUpdateIpc, startUpdate, type UpdaterLike } from "./updater";
 import { windowIcon } from "./window-icon";
 import { WINDOW_SIZE } from "./window-size";
 
@@ -130,7 +132,7 @@ const RENDER_GRACE_MS = 2000;
  * 窓を 1 つ開き、同梱の画面を独自のスキームで読む（ADR 0014）。返す Promise は `app.whenReady()` の後の登録まで終わる。
  * 製品の入口では待たず、試験では待って登録済みのハンドラを確かめる。
  */
-export function startMain(electron: MainElectron, env: EnvLike): Promise<void> {
+export function startMain(electron: MainElectron, env: EnvLike, loadUpdater: () => UpdaterLike): Promise<void> {
   const { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, net, protocol, safeStorage, session, shell } =
     electron;
   // 開発版では electron-vite の開発サーバーが画面を出す。
@@ -249,6 +251,13 @@ export function startMain(electron: MainElectron, env: EnvLike): Promise<void> {
       return withCsp(await net.fetch(pathToFileURL(file).toString()), connectPolicy);
     });
     // 画面はこの接続先へ直接 fetch する（ADR 0014）。上の connectPolicy と同じ設定から決める。
+    // 画面を出せない版からも直した版へ更新できるように、復旧の窓や画面より先に始める。
+    // 2 つ目のプロセスは、1 つ目と同じ場所へ取って入れ替えようとするので、確かめない。
+    const update = startUpdate(
+      { isPackaged: app.isPackaged && isFirstInstance, platform: process.platform },
+      loadUpdater,
+      log,
+    );
     const tokenStore = createServerTokenStore(userDataDir, safeStorage);
     registerDeclaredIpcHandlers({
       [SERVER_CONFIG_CHANNEL]: () => registerServerConfigIpc(ipcMain, trustedOrigin, env),
@@ -257,6 +266,7 @@ export function startMain(electron: MainElectron, env: EnvLike): Promise<void> {
         registerPreviousExitIpc(ipcMain, trustedOrigin, { isUnclean: start?.previousUnclean ?? false }, () =>
           start?.succeeded(),
         ),
+      [UPDATE_CHANNEL]: () => registerUpdateIpc(ipcMain, trustedOrigin, update),
       [SERVER_TOKEN_SAVE_CHANNEL]: () => registerServerTokenSaveIpc(ipcMain, trustedOrigin, tokenStore, redactor),
       [SERVER_TOKEN_LOAD_CHANNEL]: () => registerServerTokenLoadIpc(ipcMain, trustedOrigin, tokenStore, redactor),
       [SERVER_TOKEN_CLEAR_CHANNEL]: () => registerServerTokenClearIpc(ipcMain, trustedOrigin, tokenStore),

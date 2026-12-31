@@ -10,6 +10,7 @@ import {
   SERVER_TOKEN_CLEAR_CHANNEL,
   SERVER_TOKEN_LOAD_CHANNEL,
   SERVER_TOKEN_SAVE_CHANNEL,
+  UPDATE_CHANNEL,
 } from "@pelway/contracts";
 import {
   createServerTokenStore,
@@ -331,6 +332,7 @@ describe("トークンの IPC ハンドラ", () => {
       SERVER_CONFIG_CHANNEL,
       OPEN_LINK_CHANNEL,
       PREVIOUS_EXIT_CHANNEL,
+      UPDATE_CHANNEL,
       SERVER_TOKEN_SAVE_CHANNEL,
       SERVER_TOKEN_LOAD_CHANNEL,
       SERVER_TOKEN_CLEAR_CHANNEL,

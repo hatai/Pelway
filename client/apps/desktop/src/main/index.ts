@@ -12,9 +12,12 @@ import {
   session,
   shell,
 } from "electron";
+import electronUpdater from "electron-updater";
 import { startMain } from "./start-main";
 
 void startMain(
   { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, net, protocol, safeStorage, session, shell },
   process.env,
+  // 読むと OS に合わせた更新の処理が作られるので、使うときまで読まない。
+  () => electronUpdater.autoUpdater,
 );

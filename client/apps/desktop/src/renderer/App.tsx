@@ -2,10 +2,12 @@ import { useInvokeState } from "@octanejs/electron";
 import {
   PREVIOUS_EXIT_CHANNEL,
   SERVER_CONFIG_CHANNEL,
+  UPDATE_CHANNEL,
   type FetchLike,
   type MemberKind,
   type PreviousExit,
   type ServerConfigReply,
+  type UpdateReply,
 } from "@pelway/contracts";
 import { messageContents } from "@pelway/core";
 import { initialLocale, message, type Locale } from "@pelway/i18n";
@@ -49,6 +51,17 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
       show({ tone: "warning", text: message(locale, "previous-exit-unclean"), isPersistent: true });
     }
   }, [isPreviousExitUnclean]);
+  const update = useInvokeState<UpdateReply>(UPDATE_CHANNEL).data;
+  useEffect(() => {
+    if (update === undefined) return;
+    if ("error" in update) {
+      const text = message(locale, "update-failed", { reason: userErrorMessage(locale, update.error) });
+      show({ tone: "warning", text, isPersistent: true });
+    } else if (update.readyVersion !== null) {
+      const text = message(locale, "update-ready", { version: update.readyVersion });
+      show({ tone: "info", text, isPersistent: true });
+    }
+  }, [update]);
   /** 失敗の理由には URL などが入りうるので、画面にもログにも出さない。 */
   const open = async (href: string) => {
     try {
