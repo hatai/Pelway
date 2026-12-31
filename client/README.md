@@ -149,7 +149,7 @@ mise run desktop:upgrade-check
 
 ### リリースの配布物を作る
 
-`.github/workflows/desktop-release.yml` が、3 つの OS の配布物を同じコミットから作り、`SHA256SUMS`・SBOM・artifact attestation を付ける。始めるのは手動か、ほかの workflow からの `workflow_dispatch` だけ。
+`.github/workflows/desktop-release.yml` が、3 つの OS の配布物を同じコミットから作り、`SHA256SUMS`・SBOM・artifact attestation・Windows と Linux の更新の manifest（`latest.yml`・`latest-linux.yml`）を付ける。始めるのは手動か、ほかの workflow からの `workflow_dispatch` だけ。
 
 ```bash
 gh workflow run desktop-release.yml --ref <ブランチ>          # dry-run。配布物は実行の成果物に残り、Release とタグには触れない
