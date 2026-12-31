@@ -9,7 +9,7 @@
 //! 担当の記録と、カードと決定の結び付きは、まだ保存していない（#542）。再起動すると
 //! 担当は依頼した人に戻り、決まったことは空になる。
 
-use crate::approval::{ApprovalCard, ConfirmedResult, SendAttempt, SendResult};
+use crate::approval::{ApprovalCard, ConfirmedResult, SendAttempt, SendResult, SendRouteKind};
 use crate::decision::DecisionOutcome;
 use crate::ids::{CardId, MemberId};
 use crate::snapshot::ActionPayload;
@@ -84,6 +84,8 @@ pub struct Handover {
 pub struct SentContent {
     /// 疑似送信か（実際には何も送っていない）。
     pub simulated: bool,
+    /// どこへ送ったか。送信の記録の写しで、記録に無ければ `None`（[`SendAttempt::route`]）。
+    pub route: Option<SendRouteKind>,
     /// 承認で確定した操作の中身。
     pub payload: ActionPayload,
     /// 送信を始めた時刻。疑似送信は時刻を記録していないので `None`。
@@ -159,12 +161,14 @@ pub fn build_handover(
         .filter(|a| was_sent(a))
         .map(|a| SentContent {
             simulated: false,
+            route: a.route,
             payload: a.payload.clone(),
             started_at: Some(a.started_at),
         });
     // 疑似送信の後はカードを直せないので、カードの中身が送った中身と同じ。
     let simulated = card.simulated_send_id.iter().map(|_| SentContent {
         simulated: true,
+        route: Some(SendRouteKind::Simulated),
         payload: card.payload.clone(),
         started_at: None,
     });

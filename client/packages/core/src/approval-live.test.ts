@@ -364,6 +364,24 @@ describe("外部への送信", () => {
     expect(view(session).card).toMatchObject({ state: "outcome_unknown", send_attempts: [{ operation_id: "op-1" }] });
   });
 
+  test("送り先の種類を返さない前の版のサーバーでも、会話とほかのカードを出し、送り先は分からないとする", async () => {
+    await (await open()).approve(CARD);
+    server.addCard("card-msg-2", "ほかの下書き");
+    server.responder = async (request, serve) => {
+      const reply = await serve(request);
+      if (request.path !== `/v1/approvals/${CARD}`) return reply;
+      return new Response((await reply.text()).replaceAll('"route":"live",', ""));
+    };
+    const session = await open();
+    const { connection, messages, approvals } = session.getSnapshot();
+    expect(connection).toBe("connected");
+    expect(messages).toHaveLength(server.messages.length);
+    expect(approvals.map(({ card }) => [card.card_id, card.send_attempts.map((a) => a.route)])).toEqual([
+      [CARD, [null]],
+      ["card-msg-2", []],
+    ]);
+  });
+
   test("送信の記録を取れなければ状態だけを出し、次の取り直しで記録を出す", async () => {
     server.mailResult = { kind: "not_sent", reason: "bounced" };
     const session = await open();

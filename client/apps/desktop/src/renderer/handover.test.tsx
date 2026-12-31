@@ -137,6 +137,21 @@ test("担当変更が断られたら、操作した人にだけ知らせる", as
   expect(within(region()).queryByText(ja("handover-refused"))).toBeNull();
 });
 
+test("模擬サーバーへ送ったメールは、引き継ぎ欄でも外部には出ていないと出す", async () => {
+  const loopback = ja("approval-sent-loopback");
+  server.sendRoute = { kind: "loopback", from: "hal@example.com" };
+  await openAfterSend();
+  expect(fact("handover-sent")).toContain(loopback);
+  const saved = server.cards.get(CARD);
+  if (saved === undefined) throw new Error("カードが無い");
+  for (const route of ["live", null] as const) {
+    server.cards.set(CARD, { ...saved, send_attempts: saved.send_attempts.map((a) => ({ ...a, route })) });
+    await poll();
+    expect(fact("handover-sent"), String(route)).toContain(BODY);
+    expect(fact("handover-sent"), String(route)).not.toContain(loopback);
+  }
+});
+
 test("送信の結果が分からない間は、送ったと言い切らず、承認者の確認を待ち先に出す", async () => {
   server.sendRoute = { kind: "live", from: "hal@example.com" };
   server.mailResult = { kind: "unknown", reason: "timeout" };

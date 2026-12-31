@@ -583,6 +583,7 @@ fn demo_script_runs_over_http_from_request_to_handover() {
     let sent = after["sent"].as_array().expect("sent");
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["simulated"], true);
+    assert_eq!(sent[0]["route"], "simulated");
     assert_eq!(sent[0]["payload"]["recipient"], "B社 ご担当者");
     assert_eq!(sent[0]["payload"]["subject"], "案件B 納期変更のお願い");
     assert_eq!(sent[0]["payload"]["body"], sent_body, "直した後の本文");

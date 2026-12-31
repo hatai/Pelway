@@ -18,6 +18,8 @@ const CHANGED = {
 };
 
 export const Assignee = withItem({});
+/** 模擬サーバーへ送ったメール。 */
+export const SentLoopback = withItem({ sent: HANDOVER_ITEM.sent.map((mail) => ({ ...mail, route: "loopback" })) });
 export const Changed = withItem({ ...CHANGED, candidates: [] });
 export const Changing = withItem({ changing: true });
 export const Refused = withItem({ ...CHANGED, candidates: [], problem: "refused" });

@@ -27,11 +27,11 @@ export function handoverItem(view: HandoverView, viewerId: string, members: read
       decider: nameOf(decider),
       decidedAt: decided_at,
     })),
-    sent: handover.sent.map(({ simulated, payload }) => ({
+    sent: handover.sent.map(({ simulated, route, payload }) => ({
       recipient: payload.recipient,
       subject: payload.subject ?? null,
       body: payload.body,
-      simulated,
+      route: simulated ? "simulated" : route,
     })),
     status: mailStatus(handover.current_state),
     waitingOn:

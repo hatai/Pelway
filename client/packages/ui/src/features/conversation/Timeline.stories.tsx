@@ -35,7 +35,7 @@ export const WithApproval: Story<TimelineProps> = { args: { approvals: [APPROVAL
 export const WithDecision: Story<TimelineProps> = { args: { decisions: [DECISION_ITEM] } };
 export const WithHandover: Story<TimelineProps> = {
   args: {
-    approvals: [{ ...APPROVAL_ITEM, status: "sent", simulated: true, canAct: false }],
+    approvals: [{ ...APPROVAL_ITEM, status: "sent", sentRoute: "simulated", canAct: false }],
     handovers: [HANDOVER_ITEM],
   },
 };

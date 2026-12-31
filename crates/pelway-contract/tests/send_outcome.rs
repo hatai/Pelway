@@ -5,7 +5,7 @@ use pelway_contract::approval::{
     ConfirmOutcomeResponse, ConfirmedResult, Decider, OUTCOME_BASIS_MAX_CHARS, SendResult,
     SendRouteKind,
 };
-use pelway_contract::assignee::{Handover, WaitingOn};
+use pelway_contract::assignee::{Handover, WaitingOn, build_handover};
 use pelway_contract::handoff::{HandoffContext, HandoffRequest};
 use pelway_contract::ids::{IdempotencyKey, MemberId};
 use pelway_contract::ledger::{ApprovalLedger, BeginApproval, NewCard, SendTicket};
@@ -66,15 +66,19 @@ fn reserve(ledger: &mut ApprovalLedger, req: &ApproveRequest) -> SendTicket {
 
 /// 承認して外部への送信を始め、`result` を記録する。
 fn send(ledger: &mut ApprovalLedger, key: &str, result: SendResult) -> ApproveRequest {
+    send_via(ledger, key, SendRouteKind::Live, result)
+}
+
+fn send_via(
+    ledger: &mut ApprovalLedger,
+    key: &str,
+    route: SendRouteKind,
+    result: SendResult,
+) -> ApproveRequest {
     let req = approval(ledger, key);
     let ticket = reserve(ledger, &req);
     let started = ledger
-        .start_send(
-            ticket,
-            format!("op-{key}").as_str().into(),
-            SendRouteKind::Live,
-            100,
-        )
+        .start_send(ticket, format!("op-{key}").as_str().into(), route, 100)
         .expect("started");
     let outcome = ledger.finish_send(started, result).expect("finished");
     assert_eq!(outcome.state, card(ledger).state);
@@ -371,17 +375,27 @@ fn handover_lists_only_sends_known_to_have_gone_out() {
 }
 
 #[test]
-fn handover_lists_an_accepted_external_send() {
-    let mut ledger = ledger();
-    let provider_message_id = "pm-1".to_owned();
-    send(
-        &mut ledger,
-        "a",
-        SendResult::Sent {
-            provider_message_id,
-        },
-    );
-    let handover = ledger.handover(&CARD.into()).expect("card");
-    assert_eq!(handover.sent.len(), 1);
-    assert!(!handover.sent[0].simulated);
+fn handover_carries_the_recorded_route() {
+    for route in [SendRouteKind::Loopback, SendRouteKind::Live] {
+        let mut ledger = ledger();
+        let provider_message_id = "pm-1".to_owned();
+        send_via(
+            &mut ledger,
+            "a",
+            route,
+            SendResult::Sent {
+                provider_message_id,
+            },
+        );
+        let handover = ledger.handover(&CARD.into()).expect("card");
+        let [content] = &handover.sent[..] else {
+            panic!("送った内容は 1 件");
+        };
+        assert_eq!((content.simulated, content.route), (false, Some(route)));
+
+        // 送り先を記録する前の送信は、分からないまま渡す。
+        let mut old = card(&ledger).clone();
+        old.send_attempts[0].route = None;
+        assert_eq!(build_handover(&old, &[], Vec::new()).sent[0].route, None);
+    }
 }

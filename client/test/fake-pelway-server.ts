@@ -446,8 +446,11 @@ export function createFakePelwayServer(): FakePelwayServer {
     const { payload, state } = card;
     const external = card.send_attempts
       .filter((a) => (a.confirmation === null ? a.result?.kind : a.confirmation.result) === "sent")
-      .map((a) => ({ simulated: false, payload: a.payload, started_at: a.started_at }));
-    const simulated = card.simulated_send_id === null ? [] : [{ simulated: true, payload, started_at: null }];
+      .map((a) => ({ simulated: false, route: a.route, payload: a.payload, started_at: a.started_at }));
+    const simulated =
+      card.simulated_send_id === null
+        ? []
+        : [{ simulated: true, route: "simulated" as const, payload, started_at: null }];
     const isMemberNext = ["awaiting_decision", "awaiting_send_approval", "outcome_unknown"].includes(state);
     const handover: Handover = {
       card_id: cardId,

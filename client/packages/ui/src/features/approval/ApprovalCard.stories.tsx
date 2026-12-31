@@ -98,7 +98,7 @@ export const SentOpened: Story<ApprovalCardProps> = {
     item: {
       ...APPROVAL_ITEM,
       status: "sent",
-      route: { kind: "live", from: "agent@example.com" },
+      sentRoute: "live",
       approvedAt: Date.UTC(2026, 11, 28, 1, 5),
       canAct: false,
     },
@@ -108,7 +108,7 @@ export const SentOpened: Story<ApprovalCardProps> = {
     await waitFor(() => expect(canvas.getByText(APPROVAL_ITEM.body, { normalizer: (text) => text })).toBeVisible());
   },
 };
-export const SentSimulated = withItem({ status: "sent", simulated: true, canAct: false });
-export const SentLoopback = withItem({ status: "sent", loopback: true, canAct: false });
+export const SentSimulated = withItem({ status: "sent", sentRoute: "simulated", canAct: false });
+export const SentLoopback = withItem({ status: "sent", sentRoute: "loopback", canAct: false });
 export const Unknown = withItem({ status: "unknown", operationId: "op-1", canAct: false });
 export const Closed = withItem({ status: "other", canAct: false });

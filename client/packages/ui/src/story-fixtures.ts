@@ -18,8 +18,7 @@ export const APPROVAL_ITEM: ApprovalCardItem = {
   decider: "田中",
   isDecider: true,
   status: "awaiting",
-  simulated: false,
-  loopback: false,
+  sentRoute: null,
   approvedAt: null,
   route: { kind: "simulated" },
   notSentReason: null,
@@ -57,7 +56,7 @@ export const HANDOVER_ITEM: HandoverItem = {
   assignee: "田中",
   changes: [],
   decisions: [{ id: "decision-1", label: "A", body: "納期を1週間延ばし、全機能をまとめて納品する。", ...BY_TANAKA }],
-  sent: [{ recipient: APPROVAL_ITEM.recipient, subject: "納期のご相談", body: APPROVAL_ITEM.body, simulated: true }],
+  sent: [{ recipient: APPROVAL_ITEM.recipient, subject: "納期のご相談", body: APPROVAL_ITEM.body, route: "simulated" }],
   status: "sent",
   waitingOn: { kind: "recipient", name: APPROVAL_ITEM.recipient },
   candidates: [

@@ -1,5 +1,5 @@
 // 引き継ぎ欄と担当変更の通信（`LiveSession` の changeAssignee と取り直し）の試験。
-import { beforeEach, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { createFakePelwayServer, type FakePelwayServer } from "../../../test/fake-pelway-server";
 import type { HandoverView } from "./handover-desk";
 import { LiveSession } from "./live";
@@ -185,4 +185,25 @@ test("引き継ぎ欄が 5xx のときは、カードの取得と同じく切断
   await expect(session.refresh()).rejects.toThrow("live session: status 503");
   expect(session.getSnapshot().connection).toBe("offline");
   expect(view(session)).toEqual(before);
+});
+
+describe("送り先の種類", () => {
+  const sentOver = (route: unknown) => {
+    server.responder = async (request, serve) => {
+      const reply = await serve(request);
+      if (!request.path.endsWith("/handover")) return reply;
+      const handover = (await reply.json()) as { sent: object[] };
+      return Response.json({ ...handover, sent: handover.sent.map((content) => ({ ...content, route })) });
+    };
+  };
+
+  test("前の版のサーバーが返さなくても引き継ぎ欄を出し、分からないとする", async () => {
+    sentOver(undefined);
+    expect(view(await open()).handover.sent).toMatchObject([{ simulated: true, route: null }]);
+  });
+
+  test("知らない種類は受け入れない", async () => {
+    sentOver("other");
+    await expect(open()).rejects.toThrow("live session: response");
+  });
 });
