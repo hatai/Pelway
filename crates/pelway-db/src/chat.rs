@@ -389,8 +389,7 @@ impl AttachmentColumns {
             origin_kind: OriginKind::parse(&self.origin_kind)
                 .ok_or_else(|| invalid("origin_kind"))?,
             origin_ref: self.origin_ref.map(AttachmentId),
-            inspect_result: InspectResult::parse(&self.inspect_result)
-                .ok_or_else(|| invalid("inspect_result"))?,
+            inspect_result: InspectResult::parse(self.inspect_result),
             created_at: to_u64("created_at", self.created_ms)?,
         })
     }
