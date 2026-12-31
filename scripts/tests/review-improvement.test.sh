@@ -693,6 +693,26 @@ classification = {"schema_version": 3, "outcome_rubric_version": 1, "outcome_jud
 (week / "extract.json").write_text(json.dumps(extract, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 (week / "classification.json").write_text(json.dumps(classification, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PYOUTCOMEBASE
+# 週ディレクトリの extract.json・classification.json が通常ファイルへの symlink なら、archive はリンク先を
+# たどらず、終了コード 0 にならず、週次機械記録を保存先に投稿しない（Issue #1146）。
+SYMLINK_TARGET="$ROOT/symlink-file-target"
+cp -R "$OUTCOME_BAD_BASE/2027-03-01-2027-03-07" "$SYMLINK_TARGET"
+for symlinked in extract classification; do
+  SYMLINK_FILE="$ROOT/symlink-file-$symlinked/digest"
+  mkdir -p "$SYMLINK_FILE/2027-03-01-2027-03-07"
+  if [ "$symlinked" = extract ]; then
+    ln -s "$SYMLINK_TARGET/extract.json" "$SYMLINK_FILE/2027-03-01-2027-03-07/extract.json"
+    label="extraction 2027-03-01-2027-03-07"
+  else
+    cp "$SYMLINK_TARGET/extract.json" "$SYMLINK_FILE/2027-03-01-2027-03-07/extract.json"
+    ln -s "$SYMLINK_TARGET/classification.json" "$SYMLINK_FILE/2027-03-01-2027-03-07/classification.json"
+    label="classification 2027-03-01-2027-03-07"
+  fi
+  run_tool archive --digest-dir "$SYMLINK_FILE" --state-issue 2026 --apply
+  rc=$?
+  check "symlinked $symlinked.json is rejected by archive" bash -c 'test "$1" -ne 0 && test -L "$2" && grep -q "cannot read $3: " "$4"' _ "$rc" "$SYMLINK_FILE/2027-03-01-2027-03-07/$symlinked.json" "$label" "$ROOT/stderr"
+  check "symlinked $symlinked.json posts no weekly record" bash -c 'test "$(jq "[.[] | select(.issue == 2026)] | length" "$1")" -eq 0' _ "$FIXTURE/created-comments.json"
+done
 for bad_case in missing unknown duplicate bad-cause empty-basis bad-judgment bad-rubric; do
   BAD_OUTCOME="$ROOT/outcome-bad-$bad_case/digest"
   mkdir -p "$BAD_OUTCOME"
