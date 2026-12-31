@@ -7,11 +7,16 @@ use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::{Arc, Mutex};
 
+use pelway_contract::approval::CHANNEL_APPROVALS_PATH;
+use pelway_contract::bot_status::CHANNEL_BOT_STATUS_PATH;
+use pelway_contract::decision::{DECISIONS_PATH, decisions_path};
 use pelway_contract::ids::{ChannelId, MemberId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::member::{ChannelMember, MemberKind};
 use pelway_contract::message::{
-    Channel, channel_messages_path, channel_path, channel_reply_guard_settings_path, channels_path,
+    CHANNEL_ATTACHMENT_PATH, CHANNEL_MESSAGES_PATH, CHANNEL_PATH,
+    CHANNEL_REPLY_GUARD_SETTINGS_PATH, Channel, ChannelVisibility, channel_messages_path,
+    channel_path, channel_reply_guard_settings_path, channels_path,
 };
 use pelway_contract::reply_guard_pipeline::REPLY_GUARD_AI_REJECTION;
 use pelway_contract::store::DataStore;
@@ -61,6 +66,8 @@ fn spawn_server() -> (SocketAddr, SharedDataStore) {
         workspace_id: ws,
         channel_id: ChannelId::from(CH),
         name: "合成チャンネル".to_owned(),
+        visibility: ChannelVisibility::Private,
+        description: String::new(),
         members: vec![
             ChannelMember {
                 member_id: MemberId::from(ME),
@@ -558,6 +565,258 @@ fn channel_admin_can_read_current_relaxation_and_last_actor() {
         assert_eq!(status, 403, "管理者でない操作者は読めない: {resp}");
     }
     assert_eq!(read("ch-absent", ME, "human").0, 404);
+}
+
+// ---- 参加していない人の読み書き（#1935） ----
+
+const OPEN: &str = "ch-synthetic-open";
+const CLOSED: &str = "ch-synthetic-closed";
+/// 会社のメンバーだが、`CH`・`OPEN`・`CLOSED` には参加していない人と AI Bot。
+const OUTSIDER: &str = "m-outsider";
+const OUTSIDE_BOT: &str = "m-outside-bot";
+
+/// [`spawn_server`] に、公開と非公開のチャンネルと、参加していない 2 人の居場所を足す。
+fn spawn_with_open_and_closed() -> (SocketAddr, SharedDataStore) {
+    let (addr, store) = spawn_server();
+    for (id, visibility, members) in [
+        (
+            OPEN,
+            ChannelVisibility::Public,
+            [(ME, MemberKind::Human), (BOT, MemberKind::Bot)],
+        ),
+        (
+            CLOSED,
+            ChannelVisibility::Private,
+            [(ME, MemberKind::Human), (BOT, MemberKind::Bot)],
+        ),
+        (
+            "ch-synthetic-elsewhere",
+            ChannelVisibility::Private,
+            [
+                (OUTSIDER, MemberKind::Human),
+                (OUTSIDE_BOT, MemberKind::Bot),
+            ],
+        ),
+    ] {
+        let members = members.map(|(id, member_kind)| ChannelMember {
+            member_id: MemberId::from(id),
+            display_name: id.to_owned(),
+            member_kind,
+        });
+        let channel = Channel {
+            workspace_id: WorkspaceId::from(WS),
+            channel_id: ChannelId::from(id),
+            name: format!("{id} の名前"),
+            visibility,
+            description: format!("{id} の説明"),
+            members: members.to_vec(),
+        };
+        store
+            .lock()
+            .unwrap()
+            .add_channel(channel)
+            .expect("保存できる");
+    }
+    (addr, store)
+}
+
+fn listed(addr: SocketAddr, actor: &str) -> Vec<(String, String)> {
+    let (status, list) = get_channels(addr, WS, actor);
+    assert_eq!(status, 200, "{list}");
+    let text = |value: &Value| value.as_str().expect("string").to_owned();
+    let entries = list.as_array().expect("array").iter();
+    entries
+        .map(|c| (text(&c["channel_id"]), text(&c["membership"])))
+        .collect()
+}
+
+fn pairs<const N: usize>(expected: [(&str, &str); N]) -> Vec<(String, String)> {
+    expected
+        .map(|(id, m)| (id.to_owned(), m.to_owned()))
+        .to_vec()
+}
+
+#[test]
+fn list_includes_joined_channels() {
+    let (addr, _store) = spawn_with_open_and_closed();
+    let joined = pairs([(CH, "joined"), (OPEN, "joined"), (CLOSED, "joined")]);
+    assert_eq!(listed(addr, ME), joined);
+    let (_, info) = get_channel(addr, CLOSED, ME);
+    assert_eq!(info["visibility"], "private");
+    assert_eq!(info["description"], format!("{CLOSED} の説明"));
+    assert_eq!(info["members"].as_array().map(Vec::len), Some(2), "{info}");
+}
+
+#[test]
+fn private_channel_is_hidden_from_non_member() {
+    let (addr, _store) = spawn_with_open_and_closed();
+    let elsewhere = ("ch-synthetic-elsewhere", "joined");
+    assert_eq!(
+        listed(addr, OUTSIDER),
+        pairs([(OPEN, "not_joined"), elsewhere])
+    );
+    let absent = get_channel(addr, "ch-absent", OUTSIDER);
+    assert_eq!(absent.0, 404);
+    assert_eq!(get_channel(addr, CLOSED, OUTSIDER), absent);
+}
+
+#[test]
+fn public_channel_shows_only_summary_to_non_member() {
+    let (addr, _store) = spawn_with_open_and_closed();
+    let summary = json!({
+        "membership": "not_joined",
+        "workspace_id": WS,
+        "channel_id": OPEN,
+        "name": format!("{OPEN} の名前"),
+        "description": format!("{OPEN} の説明"),
+        "member_count": 2,
+    });
+    let (_, list) = get_channels(addr, WS, OUTSIDER);
+    assert_eq!(list[0], summary);
+    assert_eq!(get_channel(addr, OPEN, OUTSIDER), (200, summary));
+    // 会社のどのチャンネルにもいない人には、公開チャンネルも見せない。
+    assert_eq!(listed(addr, "m-stranger"), []);
+    assert_eq!(get_channel(addr, OPEN, "m-stranger").0, 404);
+}
+
+#[test]
+fn messages_require_membership() {
+    let (addr, _store) = spawn_with_open_and_closed();
+    for channel in [OPEN, CLOSED] {
+        let body = message_body(&format!("cm-{channel}"), "中の話");
+        let sent = post_message(addr, channel, ME, "human", &body);
+        assert_eq!(sent.0, 200, "{}", sent.1);
+        let path = channel_messages_path(&ChannelId::from(channel));
+        assert_eq!(get(addr, &path, ME).1[0]["body"], "中の話");
+        let refused = get(addr, &path, OUTSIDER);
+        assert_eq!(refused, (404, json!({"code": "not_found"})), "{channel}");
+    }
+}
+
+#[test]
+fn post_requires_membership() {
+    let (addr, store) = spawn_with_open_and_closed();
+    for channel in [OPEN, CLOSED] {
+        let body = message_body("cm-outsider", "外からの投稿");
+        let (status, resp) = post_message(addr, channel, OUTSIDER, "human", &body);
+        assert_eq!(status, 404, "{channel}: {resp}");
+        let store = store.lock().unwrap();
+        assert_eq!(store.channel_messages(&ChannelId::from(channel)).len(), 0);
+    }
+}
+
+/// チャンネルを指定する経路。[`every_channel_route_checks_membership`] が、契約にある経路が
+/// 全部ここにあることも確かめる。
+const CHANNEL_ROUTES: [(&str, &str); 9] = [
+    ("GET", CHANNEL_PATH),
+    ("GET", CHANNEL_MESSAGES_PATH),
+    ("POST", CHANNEL_MESSAGES_PATH),
+    ("GET", CHANNEL_ATTACHMENT_PATH),
+    ("GET", CHANNEL_REPLY_GUARD_SETTINGS_PATH),
+    ("POST", CHANNEL_REPLY_GUARD_SETTINGS_PATH),
+    ("GET", CHANNEL_APPROVALS_PATH),
+    ("GET", CHANNEL_BOT_STATUS_PATH),
+    // チャンネルは本文で指定する。
+    ("POST", DECISIONS_PATH),
+];
+
+fn request_as(
+    addr: SocketAddr,
+    (method, template): (&str, &str),
+    channel: &str,
+    (member, kind): (&str, &str),
+) -> (u16, String) {
+    let path = template
+        .replace("{channel_id}", channel)
+        .replace("{workspace_id}", WS)
+        .replace("{attachment_id}", "att-1");
+    let body = match (method, template) {
+        ("GET", _) => String::new(),
+        (_, CHANNEL_MESSAGES_PATH) => message_body("cm-route", "経路の確認"),
+        (_, DECISIONS_PATH) => json!({
+            "channel_id": channel,
+            "request_message_id": "msg-route",
+            "requester": member,
+            "decider": ME,
+            "question": "経路の確認",
+            "options": [{"option_id": "a", "body": "案A"}, {"option_id": "b", "body": "案B"}],
+        })
+        .to_string(),
+        _ => r#"{"relax_code_paste":true}"#.to_owned(),
+    };
+    let headers = [
+        ("x-pelway-member-id", member),
+        ("x-pelway-member-kind", kind),
+    ];
+    let path = format!("{path}?actor={member}");
+    http(addr, method, &path, &headers, body.as_bytes())
+}
+
+fn assert_routes_refuse(addr: SocketAddr, member: (&str, &str)) {
+    for route in CHANNEL_ROUTES {
+        let absent = request_as(addr, route, "ch-absent", member);
+        assert_eq!(absent.0, 404, "{route:?}");
+        let closed = request_as(addr, route, CLOSED, member);
+        assert_eq!(closed, absent, "{route:?}: 無いチャンネルと区別できない");
+        if route != ("GET", CHANNEL_PATH) {
+            assert_eq!(request_as(addr, route, OPEN, member), absent, "{route:?}");
+        }
+    }
+}
+
+#[test]
+fn every_channel_route_checks_membership() {
+    let (addr, _store) = spawn_with_open_and_closed();
+    assert_routes_refuse(addr, (OUTSIDER, "human"));
+    let decisions = decisions_path(&WorkspaceId::from(WS));
+    assert_eq!(
+        get(addr, &decisions, ME),
+        (200, json!([])),
+        "断った判断待ちは残らない"
+    );
+    for route in CHANNEL_ROUTES {
+        // 添付の保存層が無いので、添付だけは参加者にも 404（tests/attachments.rs が確かめる）。
+        let expected = if route.1 == CHANNEL_ATTACHMENT_PATH {
+            404
+        } else {
+            200
+        };
+        let (status, body) = request_as(addr, route, CLOSED, (ME, "human"));
+        assert_eq!(status, expected, "{route:?}: {body}");
+    }
+
+    let contract = concat!(env!("CARGO_MANIFEST_DIR"), "/../pelway-contract/src");
+    let mut declared = 0;
+    for entry in std::fs::read_dir(contract).expect("契約の src") {
+        let path = entry.expect("entry").path();
+        if path.extension().is_none_or(|ext| ext != "rs") {
+            continue;
+        }
+        let source = std::fs::read_to_string(&path).expect("read");
+        for literal in source
+            .split('"')
+            .filter(|s| s.starts_with("/v1/channels/{channel_id}"))
+        {
+            declared += 1;
+            let covered = CHANNEL_ROUTES.iter().any(|(_, route)| *route == literal);
+            assert!(covered, "{literal} を CHANNEL_ROUTES に足す");
+        }
+    }
+    assert!(declared >= 6, "契約の経路を読めていない");
+}
+
+#[test]
+fn bot_follows_same_read_check() {
+    let (addr, _store) = spawn_with_open_and_closed();
+    assert_routes_refuse(addr, (OUTSIDE_BOT, "bot"));
+    let elsewhere = ("ch-synthetic-elsewhere", "joined");
+    assert_eq!(
+        listed(addr, OUTSIDE_BOT),
+        pairs([(OPEN, "not_joined"), elsewhere])
+    );
+    assert_eq!(listed(addr, BOT), listed(addr, ME));
+    let path = channel_messages_path(&ChannelId::from(CLOSED));
+    assert_eq!(get(addr, &path, BOT).0, 200);
 }
 
 /// ブラウザや curl の素の GET は `Content-Length` を付けない。

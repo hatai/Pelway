@@ -15,13 +15,31 @@ export interface ChannelMember {
   member_kind: MemberKind;
 }
 
+/** チャンネルにだれが参加できるか。 */
+export type ChannelVisibility = "public" | "private";
+
 /** チャンネル。 */
 export interface Channel {
   workspace_id: string;
   channel_id: string;
   name: string;
+  visibility: ChannelVisibility;
+  /** 空なら説明なし。 */
+  description: string;
   members: ChannelMember[];
 }
+
+/** 参加していない人に見せる、公開チャンネルの要約。 */
+export interface ChannelSummary {
+  workspace_id: string;
+  channel_id: string;
+  name: string;
+  description: string;
+  member_count: number;
+}
+
+/** チャンネルの一覧の 1 件と、チャンネル情報の応答。見る人が参加しているかで中身が変わる。 */
+export type ChannelListing = ({ membership: "joined" } & Channel) | ({ membership: "not_joined" } & ChannelSummary);
 
 /** 保存済みメッセージ。`seq` はチャンネル内の発言順。`client_msg_id` は投稿に付いたときだけ出る。 */
 export interface StoredMessage {

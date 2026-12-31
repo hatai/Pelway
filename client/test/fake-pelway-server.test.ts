@@ -55,10 +55,12 @@ describe("偽の Pelway サーバー", () => {
       expect((await get(server, `${route}?actor=m-tanaka`)).status).toBe(200);
       // 実サーバーの trim が除くのは Rust の White_Space。U+0085 だけなら空なので 400、U+FEFF は残るので 200。
       expect(await code(await get(server, `${route}?actor=%C2%85`))).toEqual(BAD_REQUEST);
-      expect((await get(server, `${route}?actor=%EF%BB%BF`)).status).toBe(route.endsWith("/bot-status") ? 404 : 200);
+      expect((await get(server, `${route}?actor=%EF%BB%BF`)).status).toBe(
+        route.startsWith("/v1/channels/") ? 404 : 200,
+      );
     }
-    // `+` は実サーバーではデコードしない（空白にはならないので、空ではない actor として通る）。
-    expect((await get(server, `${MESSAGES}?actor=+`)).status).toBe(200);
+    // `+` は実サーバーではデコードしない（空白にはならないので、空ではない actor として通り、参加していない人になる）。
+    expect((await get(server, `${MESSAGES}?actor=+`)).status).toBe(404);
   });
 
   test("ページ引数は u64 として読める 10 進数（先頭に + を 1 つ付けてもよい）で、それ以外は 400", async () => {
@@ -111,6 +113,18 @@ describe("偽の Pelway サーバー", () => {
         { code: "method_not_allowed" },
       ]);
     }
+  });
+
+  test("参加していない人には、チャンネルの経路はどれも無いチャンネルと同じ 404 で、投稿も保存しない", async () => {
+    const server = createFakePelwayServer();
+    const absent = [404, { code: "not_found" }] as const;
+    for (const route of GET_ROUTES.filter((path) => path.startsWith("/v1/channels/"))) {
+      expect(await code(await get(server, `${route}?actor=m-outsider`))).toEqual(absent);
+    }
+    expect(await code(await get(server, `${CHANNELS}?actor=m-outsider`))).toEqual([200, []]);
+    const outsider = { ...MEMBER, "x-pelway-member-id": "m-outsider" };
+    expect(await code(await post(server, JSON.stringify(REQUEST), outsider))).toEqual(absent);
+    expect(server.messages).toHaveLength(3);
   });
 
   test("POST は合成ヘッダーが両方必須で、種別は 4 値のどれか。クエリ actor は要求しない", async () => {

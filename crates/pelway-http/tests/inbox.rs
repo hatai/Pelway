@@ -9,10 +9,12 @@ use std::sync::{Arc, Mutex};
 use pelway_contract::approval::{Decider, channel_approvals_path};
 use pelway_contract::ids::{CardId, MemberId, WorkspaceId};
 use pelway_contract::ledger::{ApprovalLedger, NewCard};
+use pelway_contract::member::{ChannelMember, MemberKind};
+use pelway_contract::message::{Channel, ChannelVisibility};
 use pelway_contract::snapshot::ActionPayload;
-use pelway_contract::store::TsMs;
+use pelway_contract::store::{DataStore, TsMs};
 use pelway_contract::task::{ActionKind, TaskState};
-use pelway_http::{SharedLedger, serve};
+use pelway_http::{SharedLedger, serve_with_store};
 use serde_json::Value;
 
 const WS: &str = "ws-synthetic-inbox";
@@ -42,8 +44,25 @@ fn new_card(id: &str, decider: &str, requester: &str, deadline: Option<TsMs>) ->
     }
 }
 
+/// 台帳のカードと同じチャンネルに、`ME` と `OTHER` が参加している。
 fn spawn_server(ledger: SharedLedger) -> SocketAddr {
-    serve("127.0.0.1:0".parse().unwrap(), ledger)
+    let mut store = DataStore::new();
+    let members = [ME, OTHER].map(|id| ChannelMember {
+        member_id: id.into(),
+        display_name: id.to_owned(),
+        member_kind: MemberKind::Human,
+    });
+    let channel = Channel {
+        workspace_id: WS.into(),
+        channel_id: "ch-synthetic-inbox".into(),
+        name: "合成チャンネル".to_owned(),
+        visibility: ChannelVisibility::Private,
+        description: String::new(),
+        members: members.to_vec(),
+    };
+    store.add_channel(channel).expect("channel");
+    let store = Arc::new(Mutex::new(store));
+    serve_with_store("127.0.0.1:0".parse().unwrap(), ledger, store)
         .expect("serve on 127.0.0.1:0")
         .local_addr()
 }
@@ -241,9 +260,9 @@ fn channel_approvals(addr: SocketAddr, channel: &str, actor: &str) -> (u16, Valu
     (status, serde_json::from_str(&body).unwrap_or(Value::Null))
 }
 
-// チャンネルのカードの一覧は、見る人と状態によらず同じで、ほかのチャンネルのカードを含まない。
+// チャンネルのカードの一覧は、どの参加者にも、状態によらず同じで、ほかのチャンネルのカードを含まない。
 #[test]
-fn channel_approvals_list_every_card_in_the_channel_for_any_viewer() {
+fn channel_approvals_list_every_card_in_the_channel_for_any_member() {
     let shared = ledger();
     {
         let mut ledger = shared.lock().expect("ledger lock");
@@ -270,7 +289,7 @@ fn channel_approvals_list_every_card_in_the_channel_for_any_viewer() {
         );
     }
     let addr = spawn_server(shared);
-    for actor in [ME, OTHER, "m-human-third"] {
+    for actor in [ME, OTHER] {
         let (status, ids) = channel_approvals(addr, "ch-synthetic-inbox", actor);
         assert_eq!(status, 200);
         assert_eq!(
@@ -285,8 +304,12 @@ fn channel_approvals_list_every_card_in_the_channel_for_any_viewer() {
             "{actor}"
         );
     }
-    let (status, ids) = channel_approvals(addr, "ch-absent", ME);
-    assert_eq!((status, ids), (200, serde_json::json!([])));
+    // 参加していないチャンネルは、カードがあっても、無いチャンネルと同じ。
+    let absent = channel_approvals(addr, "ch-absent", ME);
+    assert_eq!(absent.0, 404);
+    assert_eq!(channel_approvals(addr, "ch-synthetic-other", ME), absent);
+    let outsider = channel_approvals(addr, "ch-synthetic-inbox", "m-human-third");
+    assert_eq!(outsider, absent);
 }
 
 #[test]

@@ -11,7 +11,7 @@ use pelway_at_rest::publish::{AttachmentRow, InspectResult, OriginKind};
 use pelway_at_rest::vault::{AttachmentVault, StagedUpload};
 use pelway_contract::ids::{AttachmentId, ClientMsgId, WorkspaceId};
 use pelway_contract::member::MemberKind;
-use pelway_contract::message::Channel;
+use pelway_contract::message::{Channel, ChannelVisibility};
 use pelway_contract::store::{
     AttachmentStorage, ChatPersistence, DataStore, NewAttachment, NewMessage, PersistError,
     PurposeId, SavedChat, StoreError, StoredMessage, StoredWorkspace,
@@ -83,6 +83,8 @@ fn channel(workspace: &str) -> Channel {
         workspace_id: workspace.into(),
         channel_id: "ch-1".into(),
         name: "案件".to_owned(),
+        visibility: ChannelVisibility::Private,
+        description: String::new(),
         members: vec![],
     }
 }

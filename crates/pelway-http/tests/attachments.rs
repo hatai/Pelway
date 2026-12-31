@@ -69,7 +69,7 @@ fn removed_member_loses_access_at_once() {
     assert_eq!(f.download(CH, &id, READER).status, 200);
     f.remove_member(READER);
     assert_eq!(f.download(CH, &id, READER).status, 404);
-    assert_eq!(f.list(CH, READER)[0].get("attachments"), None);
+    assert_eq!(f.list(CH, READER)["code"], "not_found");
     assert_eq!(f.download(CH, &id, AUTHOR).status, 200);
 }
 
@@ -83,8 +83,12 @@ fn guest_reads_only_the_allowed_history() {
     assert_eq!(f.download(CH, &before, GUEST).status, 404);
     assert_eq!(f.download(CH, &after, GUEST).status, 200);
     let listed = f.list(CH, GUEST);
-    assert_eq!(listed[0].get("attachments"), None);
-    assert_eq!(listed[1]["attachments"][0]["attachment_id"], after);
+    assert_eq!(
+        listed.as_array().map(Vec::len),
+        Some(1),
+        "範囲より前の発言は出ない"
+    );
+    assert_eq!(listed[0]["attachments"][0]["attachment_id"], after);
 }
 
 #[test]

@@ -21,7 +21,7 @@ use pelway_contract::decision::{
 use pelway_contract::ids::{ChannelId, MemberId, OptionId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::member::{ChannelMember, MemberKind};
-use pelway_contract::message::Channel;
+use pelway_contract::message::{Channel, ChannelVisibility};
 use pelway_contract::reply_guard_pipeline::{REPLY_GUARD_AI_REJECTION, rate_limits};
 use pelway_contract::store::{
     DEMO_CHANNEL_ID, DEMO_HAL_MEMBER_ID, DEMO_WORKSPACE_ID, DataStore, NewMessage, PurposeId,
@@ -881,6 +881,8 @@ fn without_configured_basis_stops_before_calling_llm() {
             workspace_id: WorkspaceId::from(WS),
             channel_id: ChannelId::from(CH),
             name: "案件B".to_owned(),
+            visibility: ChannelVisibility::Private,
+            description: String::new(),
             members: vec![
                 member(REQUESTER, "田中", MemberKind::Human),
                 member(HAL, "ハル", MemberKind::Bot),

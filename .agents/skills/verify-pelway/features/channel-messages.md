@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-- チャンネル一覧（メンバーと種別つき）: `GET /v1/workspaces/{workspace_id}/channels?actor=<member_id>`
+- チャンネル一覧: `GET /v1/workspaces/{workspace_id}/channels?actor=<member_id>`。参加しているチャンネルはメンバーと種別つきで、参加していない公開チャンネルは要約だけで返る（形は `crates/pelway-contract/src/message.rs` の `ChannelListing`）
 - 投稿: `POST /v1/channels/{channel_id}/messages`。本文は `{"client_msg_id", "body", "thread_root"}`。操作者は合成ヘッダー `x-pelway-member-id`・`x-pelway-member-kind: human`
 - 取得と差分: `GET /v1/channels/{channel_id}/messages?actor=<member_id>&after_seq=<seq>`（`seq` より後だけ）
 - メッセージの形（`crates/pelway-contract/src/store.rs` の `StoredMessage`）: `seq` はチャンネル内で単調に進む採番で、発言の順序はこれで決まる。`member_kind` は必須で 4 値（`human` / `bot` / `external_agent` / `external_tool`）。`client_msg_id` は冪等のための利用者側の ID で、HTTP の投稿の入力（`PostMessageRequest`）では必須だが、保存型では `Option` で、応答は保存型をそのまま返すため、無い発言ではキー自体が省略される。HTTP の投稿経路を通らない発言（デモの初期発言・Bot の投稿）は `client_msg_id` を持たず、GET の応答でも省略される。`thread_root` はスレッドの根のメッセージ ID で、無ければ無しで保存される。`attachments` は添付の参照の列で、添付が無い発言と、`actor` がいま読めない添付では、応答にキーが出ない。契約の `Message` 型（`message.rs`）は `client_msg_id` を必須とするが、保存部は意図的にそちらを使わず `StoredMessage` を使う（store.rs の冒頭の注記）
@@ -25,6 +25,7 @@
 - 同じ `client_msg_id`・同じ内容の再送は同じメッセージを返し、記録は増えない。冪等のキーは workspace × 投稿者 × `client_msg_id` で、内容の比較にはチャンネル・`member_kind`・`purpose_id`・本文・`thread_root`・添付が入る。どれかが違う再送は 409 で記録しない。API では `client_msg_id` は必須で、無い投稿は 400 で保存されない（store の API では無しも許すが、その経路は HTTP に出ていない）。run ごとに `cm-verify-<run_id>` を使う。
 - 証拠の `.req`・`.resp` では `body` を `<redacted len=N>` に伏せている。本文には demo-check の canary を埋めてあり、証拠に出たら run が FAIL になる。
 - メンバーを外す操作と、読める履歴の範囲を決める操作は、保存部（`crates/pelway-contract/src/store/access.rs`）にだけあり、HTTP の経路は無い。DB を保存先にしたサーバーでは、どちらも断る。
-- 発言の本文の一覧は、メンバーかどうかを確かめない。確かめるのは添付の参照と中身だけ。
+- チャンネルを指定する経路は、参加していない `actor` に、無いチャンネルと同じ 404 を返す（公開チャンネルの 1 件の取得だけは要約を返す）。404 だけでは、チャンネルが無いのか、参加していないのかを区別できない。
+- 公開チャンネルを作る・参加する HTTP の経路はまだ無い。`pelway-demo-server` のチャンネルは非公開の #案件B だけなので、公開の見え方は `crates/pelway-http/tests/channels.rs` で確かめる。
 - 保存はメモリだけ。プロセスを止めると投稿は消える（後片付けで消すべき一時状態はこれだけ）。
 - reply-guard の設定・通知・監査もメモリだけ。再起動すると、緩和は消えて厳しい既定へ戻る。通知と監査には上限（`crates/pelway-contract/src/reply_guard_pipeline.rs` の `retention`）があり、超えた分は古い順に消える。欠けた件数は `DataStore` の `reply_guard_notices_dropped`・`reply_guard_audit_dropped` で分かり、HTTP で読む口は無い。止めた発言の本文は既定の通知レコードか差し替えた通知先に残り、監査には理由コードと本文の鍵付き hash だけが残る。

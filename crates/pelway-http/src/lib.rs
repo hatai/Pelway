@@ -24,14 +24,14 @@
 //!   その場で組み立てる。
 //! - チャンネルの承認カードの ID の一覧
 //!   （[`CHANNEL_APPROVALS_PATH`](pelway_contract::approval::CHANNEL_APPROVALS_PATH)。`GET`、
-//!   actor はクエリで必須）。判断待ち一覧と違い、見る人とカードの状態では絞らない。
+//!   actor はクエリで必須）。判断待ち一覧と違い、承認者とカードの状態では絞らない。
 //! - チャンネルの AI Bot の状態
 //!   （[`CHANNEL_BOT_STATUS_PATH`](pelway_contract::bot_status::CHANNEL_BOT_STATUS_PATH)。`GET`、
-//!   actor はクエリで必須）。参加者でない actor には、無いチャンネルと同じ 404 を返す。
+//!   actor はクエリで必須）。
 //! - #328 で加えた **A/B 決定（判断待ち）の経路**（送信承認 API とは別。
 //!   経路は契約のテンプレート定数 `pelway_contract::decision::DECISIONS_PATH` /
 //!   `DECIDE_PATH` と照合）:
-//!   `POST /v1/workspaces/{workspace_id}/decisions`（作成）、
+//!   `POST /v1/workspaces/{workspace_id}/decisions`（作成。作る人は合成ヘッダー）、
 //!   `GET /v1/workspaces/{workspace_id}/decisions?actor={member_id}`（自分が
 //!   決定者の未確定一覧。確定済みは出ない。待ち時間は `waiting_since` から）、
 //!   `POST /v1/decisions/{decision_id}/decide`（確定。操作者は合成ヘッダー。
@@ -43,6 +43,8 @@
 //!   （投稿・取得。取得は `after_seq` で差分だけを取る）。GET 系は actor が
 //!   クエリで必須、投稿は合成ヘッダー・`purpose_id` は P01 固定・
 //!   `client_msg_id` 必須（再送は冪等、違う内容は 409）。
+//! - チャンネルを指定する経路はどれも、参加していない人に、無いチャンネルと同じ 404 を返す
+//!   （[`DataStore::readable_channel`]）。公開チャンネルの情報だけは要約を返す（#1935）。
 //! - #460 で加えた **添付** （[`attachments`]。[`serve_with_attachments`] で保存層を付けたとき
 //!   だけ）: 発言の投稿は `multipart/form-data` でも受け取り、
 //!   `GET /v1/channels/{c}/attachments/{a}?actor={member_id}` で中身を返す。添付の参照と中身は、
@@ -1501,7 +1503,7 @@ fn route_inner(
             card: None,
         });
         let resp = match req.method.as_str() {
-            "POST" => handle_create_decision(req, workspace, ledger, logger),
+            "POST" => handle_create_decision(req, workspace, store, ledger, logger),
             "GET" => handle_list_decisions(req, workspace, ledger, logger),
             _ => Response::error(
                 405,
@@ -1601,7 +1603,7 @@ fn route_inner(
             card: None,
         });
         let resp = match req.method.as_str() {
-            "GET" => handle_list_channel_approvals(req, params[0], ledger, logger),
+            "GET" => handle_list_channel_approvals(req, params[0], store, ledger, logger),
             _ => HttpError::MethodNotAllowed.response(log::Code::MethodNotAllowed),
         };
         return (resp, log::Route::ChannelApprovals);
@@ -2088,7 +2090,7 @@ fn handle_confirm_outcome(
 
 /// 承認カードの読み取り（#332）: `GET /v1/approvals/{card_id}?actor={member_id}`。
 /// 応答は [`ApprovalCardDetail`]。actor は
-/// 記録用で、ほかの GET 経路と同じく閲覧の可否は検査しない（認証の無いデモ用）。
+/// 記録用で、閲覧の可否は検査しない（認証の無いデモ用）。
 fn handle_get_card(
     req: &Request,
     path_card: &str,
@@ -2431,21 +2433,32 @@ fn handle_list_use_policies(
     Response::json(200, &policies)
 }
 
-/// チャンネルの承認カードの ID の一覧（#1623）。`actor` は記録用で、カードの読み取り
-/// （[`handle_get_card`]）と同じく閲覧の可否は検査しない。
+/// チャンネルの承認カードの ID の一覧（#1623）。
 fn handle_list_channel_approvals(
     req: &Request,
     channel: &str,
+    store: &SharedDataStore,
     ledger: &SharedLedger,
     logger: &log::Logger,
 ) -> Response {
     let Some(actor) = query_param_decoded(&req.path, "actor").filter(|a| !a.is_empty()) else {
         return bad_request();
     };
+    let channel_id = ChannelId::from(channel);
+    // 保存部と台帳のロックは重ねない。
+    match store.lock() {
+        Ok(store) => {
+            let actor = MemberId::from(actor.as_str());
+            if store.readable_channel(&actor, &channel_id).is_none() {
+                return attachments::not_found();
+            }
+        }
+        Err(_) => return internal_error(),
+    }
     let Ok(ledger) = ledger.lock() else {
         return internal_error();
     };
-    let ids = ledger.channel_card_ids(&ChannelId::from(channel));
+    let ids = ledger.channel_card_ids(&channel_id);
     logger.emit(log::Event::ChannelApprovalsListed {
         channel: logger.id(channel),
         actor: logger.id(&actor),
@@ -2453,7 +2466,7 @@ fn handle_list_channel_approvals(
     Response::json(200, &ids)
 }
 
-/// チャンネルの AI Bot の状態（#1747）。参加者でない `actor` には、チャンネルの有無も伝えない。
+/// チャンネルの AI Bot の状態（#1747）。
 /// 判断待ちの記録はどの AI Bot のものかを持たないので、このサーバーが動かす AI Bot の分とする。
 /// 動かしていない AI Bot は待機中になる。
 fn handle_bot_status(
@@ -2472,15 +2485,15 @@ fn handle_bot_status(
         let Ok(store) = store.lock() else {
             return internal_error();
         };
-        let members = store.channel(&channel_id).map(|c| c.members.as_slice());
-        match members {
-            Some(members) if members.iter().any(|m| m.member_id.as_str() == actor) => members
-                .iter()
-                .filter(|m| m.member_kind == MemberKind::Bot)
-                .map(|m| m.member_id.clone())
-                .collect(),
-            _ => return Response::error(404, &HttpError::NotFound, log::Code::NotFound),
-        }
+        let actor = MemberId::from(actor.as_str());
+        let Some(channel) = store.readable_channel(&actor, &channel_id) else {
+            return attachments::not_found();
+        };
+        let members = channel.members.iter();
+        members
+            .filter(|m| m.member_kind == MemberKind::Bot)
+            .map(|m| m.member_id.clone())
+            .collect()
     };
     let mut statuses = Vec::with_capacity(bots.len());
     for member_id in bots {
@@ -2541,16 +2554,31 @@ fn handle_inbox(
 /// A/B 決定の判断待ちの作成（#328）。`decision_id`・`version`・`waiting_since` は
 /// サーバーが付ける（要求に入れても `deny_unknown_fields` で 400）。workspace は
 /// 経路から取り、本文の値とは照合しない（本文には workspace 欄が無い）。
+/// 作る人は合成ヘッダーで受け、対象チャンネルを読めなければ 404。
 /// 論点・選択肢の検査は台帳の [`ApprovalLedger::create_decision`] が行う。
 fn handle_create_decision(
     req: &Request,
     workspace: &str,
+    store: &SharedDataStore,
     ledger: &SharedLedger,
     logger: &log::Logger,
 ) -> Response {
+    let Some((member_id, _)) = member_headers(req) else {
+        return bad_request();
+    };
     let Ok(input) = serde_json::from_slice::<CreateDecisionRequest>(&req.body) else {
         return bad_request();
     };
+    // 保存部と台帳のロックは重ねない。
+    match store.lock() {
+        Ok(store) => {
+            let channel = store.readable_channel(&MemberId::from(member_id), &input.channel_id);
+            if channel.is_none_or(|channel| channel.workspace_id.as_str() != workspace) {
+                return attachments::not_found();
+            }
+        }
+        Err(_) => return internal_error(),
+    }
     let workspace_pid = logger.id(workspace);
     let Ok(mut ledger) = ledger.lock() else {
         return internal_error();
@@ -2666,7 +2694,8 @@ fn handle_list_decisions(
 }
 
 /// チャンネル一覧（#327）。`GET /v1/workspaces/{workspace_id}/channels`。
-/// actor はクエリ（ほかの GET 経路と同じ）。未知の workspace では空の一覧。
+/// actor はクエリ（ほかの GET 経路と同じ）。参加していないチャンネルの見せ方は
+/// [`DataStore::listed_channels`]。未知の workspace では空の一覧。
 fn handle_list_channels(
     req: &Request,
     workspace: &str,
@@ -2681,7 +2710,8 @@ fn handle_list_channels(
     let Ok(store) = store.lock() else {
         return internal_error();
     };
-    let channels = store.channels(&WorkspaceId::from(workspace));
+    let actor = MemberId::from(actor.as_str());
+    let channels = store.listed_channels(&actor, &WorkspaceId::from(workspace));
     logger.emit(log::Event::ChannelsListed {
         workspace: workspace_pid,
         actor: actor_pid,
@@ -2689,7 +2719,8 @@ fn handle_list_channels(
     Response::json(200, &channels)
 }
 
-/// チャンネル情報（#327）。`GET /v1/channels/{channel_id}`。無ければ 404。
+/// チャンネル情報（#327）。`GET /v1/channels/{channel_id}`。無いチャンネルと、actor に見せない
+/// チャンネルは 404。
 fn handle_get_channel(
     req: &Request,
     path_channel: &str,
@@ -2704,13 +2735,14 @@ fn handle_get_channel(
     let Ok(store) = store.lock() else {
         return internal_error();
     };
-    match store.channel(&ChannelId::from(path_channel)) {
+    let actor = MemberId::from(actor.as_str());
+    match store.listed_channel(&actor, &ChannelId::from(path_channel)) {
         Some(channel) => {
             logger.emit(log::Event::ChannelRead {
                 channel: channel_pid,
                 actor: actor_pid,
             });
-            Response::json(200, channel)
+            Response::json(200, &channel)
         }
         None => Response::error(404, &HttpError::NotFound, log::Code::NotFound),
     }
@@ -2788,8 +2820,8 @@ fn reply_guard_settings_error(error: ReplyGuardSettingsError) -> Response {
 
 /// メッセージ投稿（#327。04 §3 の `POST /v1/channels/{id}/messages`）。投稿者は
 /// 合成ヘッダー、`purpose_id` は P01（指定参加者への保存・配送）に固定。
-/// 無いチャンネルは 404。同じ `client_msg_id` の再送は冪等、違う内容は 409。
-/// 添付を付けた投稿は、チャンネルのメンバーの人だけができる（[`uploads::check_uploader`]）。
+/// 無いチャンネルと、投稿者が参加していないチャンネルは 404。同じ `client_msg_id` の再送は冪等、
+/// 違う内容は 409。添付を付けた投稿は、参加している人だけができる（[`uploads::check_uploader`]）。
 fn handle_post_message(
     req: &Request,
     path_channel: &str,
@@ -2801,8 +2833,10 @@ fn handle_post_message(
         return bad_request();
     };
     let channel_id = ChannelId::from(path_channel);
+    let author_id = MemberId::from(member_id);
     let check_uploader = |store: &DataStore| {
-        uploads::check_uploader(store.channel(&channel_id), member_id, member_kind)
+        let channel = store.readable_channel(&author_id, &channel_id);
+        uploads::check_uploader(channel, &author_id, member_kind)
     };
 
     let (post_req, files) = match (&req.upload, &integrations.attachments) {
@@ -2814,7 +2848,6 @@ fn handle_post_message(
             };
             let received = checked.and_then(|workspace_id| {
                 let is_sent = |message: &PostMessageRequest| {
-                    let author_id = MemberId::from(member_id);
                     store.lock().is_ok_and(|store| {
                         store.is_sent(&workspace_id, &author_id, &message.client_msg_id)
                     })
@@ -2844,7 +2877,7 @@ fn handle_post_message(
             return response;
         }
         let Some((workspace_id, channel_id)) = store
-            .channel(&channel_id)
+            .readable_channel(&author_id, &channel_id)
             .map(|c| (c.workspace_id.clone(), c.channel_id.clone()))
         else {
             return Response::error(404, &HttpError::NotFound, log::Code::NotFound);
@@ -2861,7 +2894,7 @@ fn handle_post_message(
         let input = NewMessage {
             workspace_id,
             channel_id,
-            author_id: MemberId::from(member_id),
+            author_id,
             member_kind,
             purpose_id: PurposeId::P01,
             body: post_req.body,
@@ -2921,7 +2954,8 @@ fn handle_post_message(
 
 /// メッセージ取得（#327）。`after_seq` より後・`before_seq` より前を seq の
 /// 昇順で最大 `limit` 件返す（ポーリングは `after_seq` で差分だけを取る）。
-/// 数値でないクエリは 400、無いチャンネルは 404。actor がいま読めない添付の参照は除く。
+/// 数値でないクエリは 400、無いチャンネルと actor が参加していないチャンネルは 404。
+/// actor がいま読めない発言と添付の参照は除く。
 fn handle_list_channel_messages(
     req: &Request,
     path_channel: &str,
@@ -2954,11 +2988,11 @@ fn handle_list_channel_messages(
         return internal_error();
     };
     let channel_id = ChannelId::from(path_channel);
-    if store.channel(&channel_id).is_none() {
-        return Response::error(404, &HttpError::NotFound, log::Code::NotFound);
-    }
-    let messages: Vec<_> = store
-        .channel_messages_between(&channel_id, after_seq, before_seq)
+    let Some(messages) = store.readable_messages(&actor_id, &channel_id, after_seq, before_seq)
+    else {
+        return attachments::not_found();
+    };
+    let messages: Vec<_> = messages
         .take(limit.unwrap_or(u64::MAX) as usize)
         .map(|message| {
             if message.attachments.is_empty() {

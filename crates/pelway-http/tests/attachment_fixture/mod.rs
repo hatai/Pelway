@@ -9,7 +9,9 @@ use std::sync::{Arc, Mutex};
 
 use pelway_at_rest::vault::AttachmentVault;
 use pelway_contract::member::{ChannelMember, MemberKind};
-use pelway_contract::message::{Channel, channel_attachment_path, channel_messages_path};
+use pelway_contract::message::{
+    Channel, ChannelVisibility, channel_attachment_path, channel_messages_path,
+};
 use pelway_contract::store::{DataStore, NewAttachment, NewMessage, PurposeId};
 use pelway_http::attachments::Attachments;
 use pelway_http::log::MemorySink;
@@ -71,6 +73,8 @@ pub fn channel(workspace: &str, id: &str, members: &[(&str, MemberKind)]) -> Cha
         workspace_id: workspace.into(),
         channel_id: id.into(),
         name: id.to_owned(),
+        visibility: ChannelVisibility::Private,
+        description: String::new(),
         members: members.collect(),
     }
 }

@@ -148,6 +148,7 @@ mod tests {
     use super::*;
     use crate::ids::{ChannelId, ClientMsgId, MemberId};
     use crate::member::MemberKind;
+    use crate::message::ChannelVisibility;
     use crate::store::{DEMO_CHANNEL_ID, DEMO_WORKSPACE_ID, NewMessage, PurposeId};
 
     /// 次の `save` の壊れ方。
@@ -317,6 +318,8 @@ mod tests {
             workspace_id: WorkspaceId::from("ws-unregistered"),
             channel_id: ChannelId::from("ch-x"),
             name: "x".to_owned(),
+            visibility: ChannelVisibility::Private,
+            description: String::new(),
             members: vec![],
         });
         assert_eq!(added, Err(StoreError::NotFound));
@@ -331,6 +334,8 @@ mod tests {
             workspace_id: WorkspaceId::from(DEMO_WORKSPACE_ID),
             channel_id: ChannelId::from("ch-added"),
             name: "後から足した".to_owned(),
+            visibility: ChannelVisibility::Private,
+            description: String::new(),
             members: vec![],
         };
         store.add_channel(channel.clone()).expect("保存できる");

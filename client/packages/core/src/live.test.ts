@@ -127,7 +127,7 @@ describe("取得", () => {
   });
 
   test("最初の取得では、メッセージを待つ間も取れなかった後も、取れたチャンネルを持つ", async () => {
-    const { server, session } = setup({ actorId: "m-unknown" });
+    const { server, session } = setup({ actorId: "m-hal" });
     let whileLoading = session.getSnapshot();
     server.responder = (request, serve) => {
       if (request.path !== MESSAGES) return serve(request);
@@ -148,11 +148,21 @@ describe("取得", () => {
     expect(server.requests.map((r) => r.path)).toEqual([STATUS, CHANNELS, INBOX, APPROVALS, DECISIONS, MESSAGES, BOTS]);
   });
 
-  test("最初の表示ユーザーがメンバーに居ないとき、替わりの人として 1 回だけ取る", async () => {
-    const { server, session } = setup({ actorId: "m-unknown" });
+  test("最初の表示ユーザーが AI Bot のとき、替わりの人として 1 回だけ取る", async () => {
+    const { server, session } = setup({ actorId: "m-hal" });
     await session.refresh();
     expect(session.getSnapshot().actorId).toBe("m-tanaka");
     expect(server.requests.map((r) => r.path)).toEqual([STATUS, CHANNELS, INBOX, APPROVALS, DECISIONS, MESSAGES, BOTS]);
+  });
+
+  test("参加しているチャンネルが無ければ、参加していない公開チャンネルを開かず、チャンネルなしにする", async () => {
+    const { server, session } = setup({ actorId: "m-unknown" });
+    const summary = { workspace_id: DEMO_WORKSPACE_ID, channel_id: "ch-open", name: "全社", description: "" };
+    const open = { membership: "not_joined", ...summary, member_count: 3 };
+    server.responder = (request, serve) => (request.path === CHANNELS ? json([open]) : serve(request));
+    await session.refresh();
+    expect(session.getSnapshot()).toMatchObject({ connection: "connected", channel: null, messages: [] });
+    expect(server.requests.map((r) => r.path)).toEqual([STATUS, CHANNELS]);
   });
 
   test("1 ページに収まらない履歴は、after_seq で続きを取る", async () => {
@@ -309,12 +319,13 @@ describe("表示ユーザー", () => {
     expect(session.getSnapshot()).toMatchObject({ actorId: "m-sato", connection: "connected" });
   });
 
-  test("最初の表示ユーザーがチャンネルに居なければ、先頭の人として取る", async () => {
-    const { server, session } = setup({ actorId: "居ない 人" });
+  test("最初の表示ユーザーが AI Bot なら、チャンネルの先頭の人として取る", async () => {
+    const { server, session } = setup({ actorId: "別の Bot" });
+    server.channel.members.push({ member_id: "別の Bot", display_name: "別の Bot", member_kind: "bot" });
     await session.refresh();
     expect(server.requests.map((r) => r.query.get("actor"))).toEqual([
       null,
-      "居ない 人",
+      "別の Bot",
       "m-tanaka",
       "m-tanaka",
       "m-tanaka",

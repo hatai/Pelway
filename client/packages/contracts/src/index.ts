@@ -27,7 +27,17 @@ export type {
   UserErrorKind,
   UserErrorReply,
 } from "./ipc";
-export type { Channel, ChannelMember, FetchLike, PostMessageRequest, PurposeId, StoredMessage } from "./wire";
+export type {
+  Channel,
+  ChannelListing,
+  ChannelMember,
+  ChannelSummary,
+  ChannelVisibility,
+  FetchLike,
+  PostMessageRequest,
+  PurposeId,
+  StoredMessage,
+} from "./wire";
 
 export type { CardId } from "./generated/ids";
 export type { ChannelId } from "./generated/ids";

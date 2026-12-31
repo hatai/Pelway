@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use common::TestDb;
 use pelway_contract::ids::WorkspaceId;
+use pelway_contract::message::ChannelVisibility;
 use pelway_contract::store::ChatPersistence;
 use pelway_db::chat::ChatDb;
 use sqlx::migrate::Migrator;
@@ -287,7 +288,12 @@ async fn chat_loads_after_upgrading_rows_with_unknown_inspect_result() {
     });
     for chat in loading.await.expect("join") {
         let chat = chat.expect("読めること").expect("会社があること");
-        assert_eq!(chat.channels.len(), 1);
+        let channels = chat.channels.iter();
+        let channels: Vec<_> = channels
+            .map(|c| (c.channel_id.as_str(), c.visibility, c.description.as_str()))
+            .collect();
+        // 0011 より前からあるチャンネルは、非公開になる。
+        assert_eq!(channels, [("general", ChannelVisibility::Private, "")]);
         let messages = chat.messages.iter();
         let attached: Vec<_> = messages
             .map(|m| (m.message_id.as_str(), m.attachments.len()))

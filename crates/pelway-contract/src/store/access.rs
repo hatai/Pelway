@@ -1,21 +1,104 @@
-//! 発言を読める人の判定（#460）。規則の正本は `docs/technical.md`「添付の保存（提案）」の
-//! 「読める人の規則」。
+//! 会話と発言を読める人の判定（#460・#1935）。添付の規則の正本は `docs/technical.md`
+//! 「添付の保存（提案）」の「読める人の規則」。
 
 use super::{DataStore, StoreError, StoredMessage};
-use crate::ids::{ChannelId, MemberId};
+use crate::ids::{ChannelId, MemberId, WorkspaceId};
+use crate::member::MemberKind;
+use crate::message::{Channel, ChannelListing, ChannelSummary, ChannelVisibility};
 
 impl DataStore {
+    /// `member_id` がこの会話を読み書きできるなら、そのチャンネル。チャンネルを指定する操作は、
+    /// すべてここを通す。無いチャンネルと、参加していないチャンネルは区別しない。
+    #[must_use]
+    pub fn readable_channel(
+        &self,
+        member_id: &MemberId,
+        channel_id: &ChannelId,
+    ) -> Option<&Channel> {
+        self.channel(channel_id)
+            .filter(|channel| is_member(channel, member_id))
+    }
+
     /// `member_id` が `message` をいま読めるか。チャンネルのメンバーで、許可された履歴の範囲に
     /// あるときだけ読める。
     #[must_use]
     pub fn can_read(&self, member_id: &MemberId, message: &StoredMessage) -> bool {
-        let key = (message.channel_id.clone(), member_id.clone());
-        let first_seq = self.history_starts.get(&key).copied().unwrap_or_default();
-        message.seq >= first_seq
-            && self.channel(&message.channel_id).is_some_and(|channel| {
-                channel.workspace_id == message.workspace_id
-                    && channel.members.iter().any(|m| &m.member_id == member_id)
+        self.readable_channel(member_id, &message.channel_id)
+            .is_some_and(|channel| channel.workspace_id == message.workspace_id)
+            && message.seq >= self.first_readable_seq(member_id, &message.channel_id)
+    }
+
+    /// チャンネルの発言のうち、`member_id` がいま読めるもの。範囲と順は
+    /// [`channel_messages_between`](Self::channel_messages_between) と同じ。会話を読めなければ
+    /// `None`。
+    pub fn readable_messages(
+        &self,
+        member_id: &MemberId,
+        channel_id: &ChannelId,
+        after_seq: Option<u64>,
+        before_seq: Option<u64>,
+    ) -> Option<impl Iterator<Item = &StoredMessage>> {
+        self.readable_channel(member_id, channel_id)?;
+        let first_seq = self.first_readable_seq(member_id, channel_id);
+        let messages = self.channel_messages_between(channel_id, after_seq, before_seq);
+        Some(messages.filter(move |message| message.seq >= first_seq))
+    }
+
+    fn first_readable_seq(&self, member_id: &MemberId, channel_id: &ChannelId) -> u64 {
+        let key = (channel_id.clone(), member_id.clone());
+        self.history_starts.get(&key).copied().unwrap_or_default()
+    }
+
+    /// `member_id` に見せる会社のチャンネル。参加しているものは全部、参加していない公開
+    /// チャンネルは要約だけ。
+    #[must_use]
+    pub fn listed_channels(
+        &self,
+        member_id: &MemberId,
+        workspace_id: &WorkspaceId,
+    ) -> Vec<ChannelListing> {
+        let channels = self.channels(workspace_id).into_iter();
+        channels
+            .filter_map(|channel| self.listing(member_id, channel))
+            .collect()
+    }
+
+    /// `member_id` に見せるチャンネル 1 件。見せないときは、無いチャンネルと同じ `None`。
+    #[must_use]
+    pub fn listed_channel(
+        &self,
+        member_id: &MemberId,
+        channel_id: &ChannelId,
+    ) -> Option<ChannelListing> {
+        self.listing(member_id, self.channel(channel_id)?)
+    }
+
+    fn listing(&self, member_id: &MemberId, channel: &Channel) -> Option<ChannelListing> {
+        if is_member(channel, member_id) {
+            return Some(ChannelListing::Joined(channel.clone()));
+        }
+        let visible = channel.visibility == ChannelVisibility::Public
+            && self.is_company_member(member_id, &channel.workspace_id);
+        visible.then(|| {
+            ChannelListing::NotJoined(ChannelSummary {
+                workspace_id: channel.workspace_id.clone(),
+                channel_id: channel.channel_id.clone(),
+                name: channel.name.clone(),
+                description: channel.description.clone(),
+                member_count: channel.members.len(),
             })
+        })
+    }
+
+    /// 会社のメンバーの名簿はまだ無いので、その会社のどれかのチャンネルに参加している人と
+    /// AI Bot をメンバーとみなす。外部の主体は含めない。
+    fn is_company_member(&self, member_id: &MemberId, workspace_id: &WorkspaceId) -> bool {
+        self.channels(workspace_id).into_iter().any(|channel| {
+            channel.members.iter().any(|member| {
+                &member.member_id == member_id
+                    && matches!(member.member_kind, MemberKind::Human | MemberKind::Bot)
+            })
+        })
     }
 
     /// guest など、途中からの履歴だけを許すメンバーの範囲を決める。`first_seq` より前の発言は
@@ -69,9 +152,14 @@ impl DataStore {
     }
 }
 
+fn is_member(channel: &Channel, member_id: &MemberId) -> bool {
+    channel.members.iter().any(|m| &m.member_id == member_id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::member::ChannelMember;
     use crate::store::{
         ChatPersistence, DEMO_CHANNEL_ID, DEMO_WORKSPACE_ID, PersistError, SavedChat,
     };
@@ -93,7 +181,12 @@ mod tests {
         let readable = messages
             .iter()
             .filter(|m| store.can_read(&member.into(), m));
-        readable.map(|m| m.seq).collect()
+        let seqs: Vec<u64> = readable.map(|m| m.seq).collect();
+        let (member, channel) = (member.into(), DEMO_CHANNEL_ID.into());
+        let listed = store.readable_messages(&member, &channel, None, None);
+        let listed = listed.into_iter().flatten().map(|m| m.seq);
+        assert_eq!(listed.collect::<Vec<_>>(), seqs, "一覧も同じ判定");
+        seqs
     }
 
     #[test]
@@ -117,6 +210,96 @@ mod tests {
         let found = store.message(&DEMO_WORKSPACE_ID.into(), id);
         assert_eq!(found.map(|m| m.seq), Some(1));
         assert!(store.message(&foreign.workspace_id, id).is_none());
+    }
+
+    fn add(
+        store: &mut DataStore,
+        workspace: &str,
+        id: &str,
+        visibility: ChannelVisibility,
+        member: (&str, MemberKind),
+    ) {
+        let channel = Channel {
+            workspace_id: workspace.into(),
+            channel_id: id.into(),
+            name: id.to_owned(),
+            visibility,
+            description: format!("{id} の説明"),
+            members: vec![ChannelMember {
+                member_id: member.0.into(),
+                display_name: member.0.to_owned(),
+                member_kind: member.1,
+            }],
+        };
+        store.add_channel(channel).expect("add");
+    }
+
+    #[test]
+    fn listing_shows_joined_channels_and_public_summaries_only_inside_the_company() {
+        use ChannelVisibility::{Private, Public};
+        let mut store = DataStore::new();
+        add(
+            &mut store,
+            "ws-a",
+            "open",
+            Public,
+            ("m-a", MemberKind::Human),
+        );
+        add(
+            &mut store,
+            "ws-a",
+            "closed",
+            Private,
+            ("m-b", MemberKind::Bot),
+        );
+        let agent = ("m-agent", MemberKind::ExternalAgent);
+        add(&mut store, "ws-a", "shared", Private, agent);
+        add(
+            &mut store,
+            "ws-b",
+            "foreign",
+            Public,
+            ("m-c", MemberKind::Human),
+        );
+        let listed = |member: &str| -> Vec<(String, bool)> {
+            let listed = store.listed_channels(&member.into(), &"ws-a".into());
+            let entries = listed.into_iter().map(|entry| match entry {
+                ChannelListing::Joined(channel) => (channel.channel_id.0, true),
+                ChannelListing::NotJoined(summary) => (summary.channel_id.0, false),
+            });
+            entries.collect()
+        };
+        assert_eq!(listed("m-a"), [("open".to_owned(), true)]);
+        let expected = [("open".to_owned(), false), ("closed".to_owned(), true)];
+        assert_eq!(listed("m-b"), expected);
+        assert_eq!(
+            listed("m-agent"),
+            [("shared".to_owned(), true)],
+            "外部の主体"
+        );
+        assert_eq!(listed("m-c"), [], "別の会社の人");
+        assert_eq!(listed("m-nobody"), []);
+
+        let one =
+            |member: &str, channel: &str| store.listed_channel(&member.into(), &channel.into());
+        let summary = ChannelSummary {
+            workspace_id: "ws-a".into(),
+            channel_id: "open".into(),
+            name: "open".to_owned(),
+            description: "open の説明".to_owned(),
+            member_count: 1,
+        };
+        assert_eq!(one("m-b", "open"), Some(ChannelListing::NotJoined(summary)));
+        for (member, channel) in [("m-a", "closed"), ("m-c", "open"), ("m-a", "absent")] {
+            assert_eq!(one(member, channel), None, "{member} {channel}");
+        }
+        let readable = |member: &str| {
+            store
+                .readable_channel(&member.into(), &"open".into())
+                .is_some()
+        };
+        assert!(readable("m-a"));
+        assert!(!readable("m-b"), "公開でも、参加するまで発言は読めない");
     }
 
     #[test]

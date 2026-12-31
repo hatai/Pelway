@@ -123,7 +123,7 @@ export interface LiveSessionOptions {
   /** `http://127.0.0.1:<port>`。末尾に `/` を付けない。 */
   serverUrl: string;
   workspaceId: string;
-  /** 最初の表示ユーザー。チャンネルの人のメンバーに居なければ、先頭の人に替わる。 */
+  /** 最初の表示ユーザー。チャンネルに参加している必要がある。人でなければ、先頭の人に替わる。 */
   actorId: string;
   fetch: FetchLike;
   requestTimeoutMs?: number;
@@ -429,7 +429,8 @@ export class LiveSession {
     // サーバーは起動し直すとモードが変わりうるので、毎回取る。
     const status = parseServerStatus(await this.#request(SERVER_STATUS_PATH, { method: "GET" }));
     const llmMode = status.status === "ready" ? status.llm : null;
-    const channels = parseArray(await this.#get(`/v1/workspaces/${workspace}/channels`, actorId), parseChannel);
+    const listed = parseArray(await this.#get(`/v1/workspaces/${workspace}/channels`, actorId), parseJoinedChannel);
+    const channels = listed.filter((c) => c !== null);
     const selected = this.#snapshot.channel?.channel_id;
     const channel = channels.find((c) => c.channel_id === selected) ?? channels[0] ?? null;
     if (channel === null) {
@@ -466,7 +467,7 @@ export class LiveSession {
     const handovers = loaded.filter((handover) => handover !== null);
     const statusPath = channelBotStatusPath(encodeURIComponent(channel.channel_id));
     const parseStatuses = (value: unknown) => parseArray(value, parseBotStatus);
-    // 参加者に人が居ないチャンネルでは 404 になる。
+    // 読み込みの途中でチャンネルから外れると 404 になる。
     const botStatuses = (await this.#getOrNull(statusPath, viewerId, parseStatuses)) ?? [];
     return { channel, messages, cards: shown, handovers, waiting, inbox, actorId: viewerId, llmMode, botStatuses };
   }
@@ -596,10 +597,18 @@ function parseMember(value: unknown): ChannelMember {
   return { member_id, display_name, member_kind };
 }
 
-function parseChannel(value: unknown): Channel {
-  const { workspace_id, channel_id, name, members } = fields(value);
-  if (!isString(workspace_id) || !isString(channel_id) || !isString(name)) throw new LiveError("response");
-  return { workspace_id, channel_id, name, members: parseArray(members, parseMember) };
+/** 参加していない公開チャンネルは null。まだ画面に出す場所が無い。 */
+function parseJoinedChannel(value: unknown): Channel | null {
+  const { membership, workspace_id, channel_id, name, visibility, description, members } = fields(value);
+  if (membership === "not_joined") return null;
+  const valid =
+    membership === "joined" &&
+    isString(workspace_id) &&
+    isString(channel_id) &&
+    isString(name) &&
+    isString(description);
+  if (!valid || (visibility !== "public" && visibility !== "private")) throw new LiveError("response");
+  return { workspace_id, channel_id, name, visibility, description, members: parseArray(members, parseMember) };
 }
 
 function parseMessage(value: unknown): StoredMessage {

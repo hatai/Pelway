@@ -138,7 +138,7 @@ pub const OUTCOME_PATH: &str = "/v1/approvals/{card_id}/outcome";
 pub const CARD_PATH: &str = "/v1/approvals/{card_id}";
 
 /// チャンネルにある承認カードの ID の一覧（`GET`。応答は `Vec<CardId>`）。判断待ち一覧
-/// （[`crate::inbox`]）と違い、見る人とカードの状態では絞らない。
+/// （[`crate::inbox`]）と違い、承認者とカードの状態では絞らない。
 pub const CHANNEL_APPROVALS_PATH: &str = "/v1/channels/{channel_id}/approvals";
 
 /// [`COMMENTS_PATH`] の `{card_id}` を差し替えて、要求に使う実際の経路を作る。
