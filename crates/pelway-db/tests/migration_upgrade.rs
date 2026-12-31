@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 
 use common::TestDb;
 use pelway_contract::ids::WorkspaceId;
+use pelway_contract::store::ChatPersistence;
+use pelway_db::chat::ChatDb;
 use sqlx::migrate::Migrator;
 use sqlx::{AssertSqlSafe, PgPool, Row};
 
@@ -250,4 +252,47 @@ async fn every_shipped_schema_upgrades_to_latest_with_rows_kept() {
         check_rls(&db, &shipped, from).await;
         db.dispose().await;
     }
+}
+
+/// `0007.sql` の検査結果の値は、このサーバーの知らない値（#1864）。
+#[tokio::test]
+async fn chat_loads_after_upgrading_rows_with_unknown_inspect_result() {
+    let migrator = Migrator::new(crate_path("migrations"))
+        .await
+        .expect("移行を読めること");
+    let Some(db) = TestDb::prepared(async |owner| {
+        build_shipped(owner, &migrator, 7).await;
+        // 0005 より前の発言は、この 2 列が NULL だと読めない（0005_chat_persistence.sql）。
+        sqlx::query(
+            "UPDATE messages SET member_kind = 'human', purpose_id = 'P01' \
+             WHERE member_kind IS NULL",
+        )
+        .execute(owner)
+        .await
+        .expect("発言の列を埋められること");
+        pelway_db::migrate(owner)
+            .await
+            .expect("最新まで上げられること");
+    })
+    .await
+    else {
+        eprintln!("skip: PELWAY_DATABASE_URL が未設定（PostgreSQL が必要）");
+        return;
+    };
+    let url = db.url();
+    // ChatDb は自分のランタイムで待つので、非同期の外で動かす。
+    let loading = tokio::task::spawn_blocking(move || {
+        let chat_db = ChatDb::connect(&url).expect("接続できること");
+        ["ws-a", "ws-b"].map(|workspace| chat_db.load(&workspace.into()))
+    });
+    for chat in loading.await.expect("join") {
+        let chat = chat.expect("読めること").expect("会社があること");
+        assert_eq!(chat.channels.len(), 1);
+        let messages = chat.messages.iter();
+        let attached: Vec<_> = messages
+            .map(|m| (m.message_id.as_str(), m.attachments.len()))
+            .collect();
+        assert_eq!(attached, [("m1", 2), ("m2", 0)]);
+    }
+    db.dispose().await;
 }

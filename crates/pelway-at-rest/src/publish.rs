@@ -51,25 +51,30 @@ impl OriginKind {
 }
 
 /// 出口検査の結果。検査器をつなぐ #461 が、検査した後の値を足す。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InspectResult {
     NotInspected,
+    /// この版の知らない値。値を足した版から戻したときに読む。検査を通ったとも未検査とも
+    /// 扱わない。元の値を保つのは、別の値に書き換えないため。
+    Unknown(String),
 }
 
 impl InspectResult {
     /// DB の列の値。[`Self::parse`] と対になる。
     #[must_use]
-    pub fn as_str(self) -> &'static str {
+    pub fn as_str(&self) -> &str {
         match self {
             Self::NotInspected => "not_inspected",
+            Self::Unknown(value) => value,
         }
     }
 
+    /// 失敗しない。1 行の知らない値で、その会社の読み込み全体を止めないため。
     #[must_use]
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "not_inspected" => Some(Self::NotInspected),
-            _ => None,
+    pub fn parse(value: String) -> Self {
+        match value.as_str() {
+            "not_inspected" => Self::NotInspected,
+            _ => Self::Unknown(value),
         }
     }
 }

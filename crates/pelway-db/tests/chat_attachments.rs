@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use common::TestDb;
-use pelway_at_rest::publish::{AttachmentRow, OriginKind};
+use pelway_at_rest::publish::{AttachmentRow, InspectResult, OriginKind};
 use pelway_at_rest::vault::{AttachmentVault, StagedUpload};
 use pelway_contract::ids::{AttachmentId, ClientMsgId, WorkspaceId};
 use pelway_contract::member::MemberKind;
@@ -335,6 +335,42 @@ fn other_workspaces_attachment_rows_are_not_loaded() {
             assert!(vault.row(&workspace.into(), &id(&b)).is_none());
         }
         assert_eq!(chat_db.load(&WS_B.into()), Ok(Some(b)));
+    });
+}
+
+/// 検査結果の値を足した版が書いた行を、その値を知らない版で読む場合（#1864）。
+#[test]
+fn unknown_inspect_result_does_not_block_loading() {
+    const UNKNOWN: &str = "written_by_newer_server";
+    with_db("inspect", |runtime, db, volume| {
+        let mut before = open(db, volume);
+        let files = [("a.txt", "1 件目"), ("b.txt", "2 件目")];
+        let posted = before.post("cm-1", &files).expect("投稿できる");
+        before.post("cm-2", &[]).expect("投稿できる");
+        let saved = before.listed();
+        drop(before);
+        let [unknown, known] = [0, 1].map(|at| &posted.attachments[at].attachment_id);
+        let update = "UPDATE message_attachments SET inspect_result = $1 WHERE attachment_id = $2";
+        let update = sqlx::query(update).bind(UNKNOWN).bind(unknown.as_str());
+        let updated = runtime.block_on(update.execute(&db.owner));
+        assert_eq!(updated.expect("書ける").rows_affected(), 1);
+
+        let mut after = open(db, volume);
+        assert_eq!(after.store.channels(&WS_A.into()), [&channel(WS_A)]);
+        assert_eq!(after.listed(), saved);
+        let result = |id| {
+            let row = after.vault.row(&WS_A.into(), id).expect("行がある");
+            row.inspect_result
+        };
+        assert_ne!(result(unknown), InspectResult::NotInspected);
+        assert_eq!(result(unknown).as_str(), UNKNOWN, "元の値を保つ");
+        assert_eq!(result(known), InspectResult::NotInspected);
+
+        after.post("cm-3", &[]).expect("続けて投稿できる");
+        let stored = "SELECT inspect_result FROM message_attachments ORDER BY position";
+        let stored = sqlx::query_scalar::<_, String>(stored).fetch_all(&db.owner);
+        let stored = runtime.block_on(stored).expect("読める");
+        assert_eq!(stored, [UNKNOWN, "not_inspected"]);
     });
 }
 
