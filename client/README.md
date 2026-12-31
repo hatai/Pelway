@@ -143,6 +143,10 @@ Windows と Linux の配布版は、起動のときに新しい版を確かめ�
 mise run desktop:upgrade-check
 ```
 
+### 配布の割合を確かめる
+
+割合を入れた更新の manifest を手元に作るときは `mise run desktop:rollout` を使う。正本と検査の規則は [ADR 0014](../docs/adr/0014-desktop-client-electron.md) の「配布経路」「段階的な公開」、試験用の環境変数は `apps/desktop/packaging/rollout.ts` を見る。
+
 ### リリースの配布物を作る
 
 `.github/workflows/desktop-release.yml` が、3 つの OS の配布物を同じコミットから作り、`SHA256SUMS`・SBOM・artifact attestation を付ける。始めるのは手動か、ほかの workflow からの `workflow_dispatch` だけ。

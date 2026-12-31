@@ -440,6 +440,11 @@ run = [
   "xvfb-run -a bun packaging/upgrade.ts",
 ]
 
+[tasks."desktop:rollout"]
+description = "公開済み Release の配布物を読み、client/apps/desktop/rollout.json の割合を入れた更新の manifest を手元に作る（Release は読むだけ）"
+dir = "{{config_root}}/client/apps/desktop"
+run = "bun packaging/rollout.ts"
+
 [tasks."desktop:sbom"]
 description = "desktop:package で作った配布物ごとに、SBOM（CycloneDX）を <配布物の名前>.cdx.json に書く"
 depends = ["client:bootstrap"]
