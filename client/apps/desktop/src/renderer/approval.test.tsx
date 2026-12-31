@@ -465,6 +465,38 @@ describe("本物の送信", () => {
     expect(sent.textContent).not.toContain(ja("approval-sent-loopback"));
   });
 
+  test.each([
+    { status: "approval-sent", mailResult: { kind: "sent", provider_message_id: "provider-1" } },
+    { status: "approval-unknown", mailResult: { kind: "unknown", reason: "no_response" } },
+  ] as const)(
+    "本物で送ったカードの枠は、後で送り先の設定が変わっても残る（$status）",
+    async ({ status, mailResult }) => {
+      server.mailResult = mailResult;
+      await open();
+      fireEvent.click(button("ext-send"));
+      const shown = await screen.findByRole("region", { name: titled(status) });
+      for (const route of [
+        { kind: "live", from: FROM },
+        { kind: "loopback", from: FROM },
+        { kind: "simulated" },
+      ] as const) {
+        server.sendRoute = route;
+        await poll();
+        expect(shown.textContent, route.kind).toContain(ja("boundary-selected-external"));
+      }
+      // 送り先を記録する前の送信は、設定が何であっても、本物とも模擬とも言わない。
+      const saved = server.cards.get(CARD);
+      if (saved === undefined) throw new Error("カードが無い");
+      server.cards.set(CARD, { ...saved, send_attempts: saved.send_attempts.map((a) => ({ ...a, route: null })) });
+      for (const kind of ["live", "loopback"] as const) {
+        server.sendRoute = { kind, from: FROM };
+        await poll();
+        expect(shown.textContent, kind).not.toContain(ja("boundary-selected-external"));
+        expect(shown.textContent, kind).not.toContain(ja("approval-sent-loopback"));
+      }
+    },
+  );
+
   test("模擬サーバーで届かなかった後に設定が本物へ変わると、次は外部へ送ると見せる", async () => {
     server.sendRoute = { kind: "loopback", from: FROM };
     server.mailResult = { kind: "not_sent", reason: "bounced" };

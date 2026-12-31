@@ -743,10 +743,11 @@ function parseAssigneeChange(value: unknown, request: ChangeAssigneeRequest): As
 }
 
 function isSentContent(value: unknown): value is SentContent {
-  const { simulated, payload, started_at } = fields(value);
+  const { simulated, route, payload, started_at } = fields(value);
   const { recipient, body, subject } = fields(payload);
   return (
     typeof simulated === "boolean" &&
+    isRecordedRoute(route) &&
     isString(recipient) &&
     isString(body) &&
     (subject === undefined || isString(subject)) &&
@@ -770,7 +771,7 @@ function parseHandover(value: unknown): Handover {
     isTaskState(current_state) &&
     (waiting_on === null || isWaitingOn(waiting_on));
   if (!valid) throw new LiveError("response");
-  return value as Handover;
+  return { ...(value as Handover), sent: (sent as SentContent[]).map(withRoute) };
 }
 
 /** 送り方が読めないカードは受け入れない。本物の送信を、疑似送信として見せないため。 */
@@ -780,11 +781,18 @@ function isSendRoute(value: unknown): value is SendRoute {
 }
 
 const SEND_ROUTE_KINDS: readonly unknown[] = ["simulated", "loopback", "live"] satisfies SendRouteKind[];
+/** 送信の記録にある送り先。この欄を返さない前の版のサーバーにもつながるように、欄が無くても受け入れる。 */
+const isRecordedRoute = (route: unknown) => route === undefined || route === null || SEND_ROUTE_KINDS.includes(route);
+/** 欄が無い記録を、送り先が分からない記録（null）にそろえる。 */
+const withRoute = <T extends { route: SendRouteKind | null }>(record: T): T => ({
+  ...record,
+  route: record.route ?? null,
+});
 
 function isSendAttempt(value: unknown): value is SendAttempt {
   const { operation_id, card_version_approved, route, result, confirmation } = fields(value);
   return (
-    (route === null || SEND_ROUTE_KINDS.includes(route)) &&
+    isRecordedRoute(route) &&
     isString(operation_id) &&
     Number.isSafeInteger(card_version_approved) &&
     (result === null || isSendResult(fields(result))) &&
@@ -811,7 +819,7 @@ function parseCard(value: unknown): ApprovalCardDetail {
     Array.isArray(send_attempts) &&
     send_attempts.every(isSendAttempt);
   if (!valid) throw new LiveError("response");
-  return value as ApprovalCardDetail;
+  return { ...(value as ApprovalCardDetail), send_attempts: send_attempts.map(withRoute) };
 }
 
 function parseApproveOutcome(value: unknown): ApproveOutcome {

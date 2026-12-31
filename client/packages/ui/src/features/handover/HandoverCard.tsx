@@ -13,8 +13,13 @@ export interface HandoverItem {
   changes: readonly { from: string; to: string; changedAt: number }[];
   /** 決まった案。`label` は案の呼び名（A、B、…）で、分からなければ null。 */
   decisions: readonly { id: string; label: string | null; body: string; decider: string; decidedAt: number }[];
-  /** 送ったと分かっている内容（古い順）。 */
-  sent: readonly { recipient: string; subject: string | null; body: string; simulated: boolean }[];
+  /** 送ったと分かっている内容（古い順）。どこへ送ったか分からなければ、`route` は null。 */
+  sent: readonly {
+    recipient: string;
+    subject: string | null;
+    body: string;
+    route: ApprovalCardItem["sentRoute"];
+  }[];
   status: ApprovalCardItem["status"];
   waitingOn: { kind: "member" | "recipient"; name: string } | null;
   /** 引き継ぐ相手に選べる人。表示ユーザーが担当を変えられないときは空。 */
@@ -109,7 +114,7 @@ export function HandoverCard({ locale, item, onChangeAssignee }: HandoverCardPro
         </Fact>
         <Fact label={message(locale, "handover-sent")}>
           {sent.length === 0 ? message(locale, "handover-sent-none") : null}
-          {sent.map(({ recipient, subject, body, simulated }, index) => (
+          {sent.map(({ recipient, subject, body, route }, index) => (
             <div key={index}>
               <div class="pw-handover-label">
                 {message(locale, "ext-address-label")} {recipient}
@@ -120,7 +125,12 @@ export function HandoverCard({ locale, item, onChangeAssignee }: HandoverCardPro
                 </div>
               )}
               {body}
-              {simulated ? <div class="pw-handover-label">{message(locale, "approval-simulated")}</div> : null}
+              {route === "simulated" ? (
+                <div class="pw-handover-label">{message(locale, "approval-simulated")}</div>
+              ) : null}
+              {route === "loopback" ? (
+                <div class="pw-handover-label">{message(locale, "approval-sent-loopback")}</div>
+              ) : null}
             </div>
           ))}
         </Fact>

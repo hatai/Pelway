@@ -23,10 +23,8 @@ export interface ApprovalCardItem {
   isDecider: boolean;
   /** `other` は、承認待ちでも送信の側でもない状態。 */
   status: "awaiting" | "sending" | "sent" | "unknown" | "other";
-  /** 疑似送信で送信済みになった。 */
-  simulated: boolean;
-  /** 見せている内容の送信が、手元の模擬サーバーへのものだった。記録に無ければ false。 */
-  loopback: boolean;
+  /** 見せている内容を、どこへ送ったか。まだ送っていないか、記録に無くて分からなければ null。 */
+  sentRoute: ApprovalCardItem["route"]["kind"] | null;
   /** 見せている内容が承認されていれば、その送信を始めた時刻。疑似送信のように記録が無ければ null。 */
   approvedAt: number | null;
   /** 今承認したときの送り方。サーバーが決める。 */
@@ -90,7 +88,7 @@ const FIXED_BY_SETTINGS: readonly ApprovalCardItem["problem"][] = ["recipient_no
  */
 export function ApprovalCard(props: ApprovalCardProps) {
   const { locale, item, onApprove, onRevise, onShowLatest, onConfirmOutcome } = props;
-  const { id, version, recipient, subject, body, decider, isDecider, status, canAct, route } = item;
+  const { id, version, recipient, subject, body, decider, isDecider, status, canAct, route, sentRoute } = item;
   const headingId = useId();
   const editorId = useId();
   /** 直している途中の本文と、もとにした版。直していなければ null。 */
@@ -104,6 +102,8 @@ export function ApprovalCard(props: ApprovalCardProps) {
   const nextFocus = useRef<"editor" | "fix" | null>(null);
   const isAwaiting = status === "awaiting";
   const isApproved = !isAwaiting && status !== "other";
+  // 承認した後は、送ったときの記録で決める。今の設定で決めると、設定を変えただけで、本物と模擬を取り違えて見せる。
+  const isExternal = (isApproved ? sentRoute : route.kind) === "live";
   const canSendLater =
     item.problem === null || item.problem === "cannot_check" || FIXED_BY_SETTINGS.includes(item.problem);
   // 古い版をもとに書いた文は、版が変わったら捨てる。残すと、今の版への変更を気づかずに上書きできてしまう。
@@ -188,9 +188,11 @@ export function ApprovalCard(props: ApprovalCardProps) {
           <div>{item.reason}</div>
         </div>
       )}
-      {item.simulated ? <div class="pw-approval-label">{message(locale, "approval-simulated")}</div> : null}
-      {item.loopback ? <div class="pw-approval-label">{message(locale, "approval-sent-loopback")}</div> : null}
-      {route.kind === "live" && !item.simulated && !item.loopback ? (
+      {sentRoute === "simulated" ? <div class="pw-approval-label">{message(locale, "approval-simulated")}</div> : null}
+      {sentRoute === "loopback" ? (
+        <div class="pw-approval-label">{message(locale, "approval-sent-loopback")}</div>
+      ) : null}
+      {isExternal ? (
         <div class="pw-approval-boundary">
           <strong>{message(locale, "boundary-selected-external")}</strong>
           <div>{message(locale, "boundary-selected-external-desc")}</div>

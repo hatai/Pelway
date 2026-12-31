@@ -302,7 +302,7 @@ const en = {
   "approval-sending": "Sending",
   "approval-sent": "✓ Sent · awaiting customer reply",
   "approval-simulated": "This was a simulated send. No real email went out.",
-  "approval-sent-loopback": "This went to a local mock server. Nothing left this machine.",
+  "approval-sent-loopback": "This is a send to a mock server. No email goes to the real recipient.",
   "approval-unknown": "The result of the send is unknown",
   "approval-closed": "This send is not awaiting approval",
   "approval-checking": "Checking the result of the approval",
@@ -320,7 +320,7 @@ const en = {
   "approval-route-simulated": "This is a simulated send. Pressing Send does not send a real email.",
   "approval-route-live": "Pressing Send sends a real email. From: { $address }",
   "approval-route-loopback":
-    "Pressing Send goes to a local mock server. Nothing leaves this machine. From: { $address }",
+    "Pressing Send goes to a mock server. No email goes to the real recipient. From: { $address }",
   "boundary-selected-external": "Outside Pelway's domestic-only scope",
   "approval-provider": "Integration: Cloudflare Email Service",
   "approval-responsibility":
