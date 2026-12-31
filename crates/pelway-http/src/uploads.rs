@@ -10,7 +10,7 @@ use std::net::TcpStream;
 use std::time::Instant;
 
 use pelway_at_rest::vault::{MAX_ATTACHMENT_BYTES, StageError, StagedUpload};
-use pelway_contract::ids::WorkspaceId;
+use pelway_contract::ids::{MemberId, WorkspaceId};
 use pelway_contract::member::MemberKind;
 use pelway_contract::message::{Channel, PostMessageRequest};
 
@@ -106,16 +106,16 @@ impl Attachments {
     }
 }
 
-/// 添付を付けてよい投稿者か。種別は要求の申告ではなく、チャンネルのメンバーの記録で決める。
-/// 人以外の添付は、出口検査（#461）が入るまで受け付けない。
+/// 添付を付けてよい投稿者か。`channel` は、投稿者が読めるチャンネル。種別は要求の申告ではなく、
+/// チャンネルのメンバーの記録で決める。人以外の添付は、出口検査（#461）が入るまで受け付けない。
 pub(crate) fn check_uploader(
     channel: Option<&Channel>,
-    member_id: &str,
+    member_id: &MemberId,
     declared: MemberKind,
 ) -> Result<WorkspaceId, Response> {
     let member = channel.and_then(|channel| {
         let mut members = channel.members.iter();
-        let member = members.find(|m| m.member_id.as_str() == member_id)?;
+        let member = members.find(|m| &m.member_id == member_id)?;
         Some((channel, member.member_kind))
     });
     match member {

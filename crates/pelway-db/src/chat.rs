@@ -17,7 +17,7 @@ use pelway_contract::ids::{
     AttachmentId, ChannelId, ClientMsgId, MemberId, MessageId, WorkspaceId,
 };
 use pelway_contract::member::{ChannelMember, MemberKind};
-use pelway_contract::message::Channel;
+use pelway_contract::message::{Channel, ChannelVisibility};
 use pelway_contract::server_status::SafeModeReason;
 use pelway_contract::store::{
     AttachmentRef, ChatPersistence, PersistError, PurposeId, SavedChat, StoredMessage,
@@ -235,21 +235,27 @@ async fn load(
         return Ok(None);
     };
 
-    let rows: Vec<(String, String)> = sqlx::query_as(
-        "SELECT id, name FROM channels WHERE workspace_id = $1 ORDER BY created_at, id",
+    let rows: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT id, name, visibility, description FROM channels WHERE workspace_id = $1 \
+         ORDER BY created_at, id",
     )
     .bind(id)
     .fetch_all(&mut *tx)
     .await?;
     let mut channels: Vec<Channel> = rows
         .into_iter()
-        .map(|(channel_id, name)| Channel {
-            workspace_id: workspace_id.clone(),
-            channel_id: ChannelId(channel_id),
-            name,
-            members: Vec::new(),
+        .map(|(channel_id, name, visibility, description)| {
+            Ok(Channel {
+                workspace_id: workspace_id.clone(),
+                channel_id: ChannelId(channel_id),
+                name,
+                visibility: ChannelVisibility::parse(&visibility)
+                    .ok_or_else(|| invalid("visibility"))?,
+                description,
+                members: Vec::new(),
+            })
         })
-        .collect();
+        .collect::<sqlx::Result<_>>()?;
     let rows: Vec<(String, String, String, String)> = sqlx::query_as(
         "SELECT channel_id, member_id, display_name, member_kind FROM channel_members \
          WHERE workspace_id = $1 ORDER BY channel_id, position",
@@ -415,12 +421,14 @@ async fn save(
     for channel in &chat.channels {
         // now() は 1 つのトランザクションの中で同じ値になり、足した順が残らない。
         sqlx::query(
-            "INSERT INTO channels (workspace_id, id, name, created_at) \
-             VALUES ($1, $2, $3, clock_timestamp())",
+            "INSERT INTO channels (workspace_id, id, name, visibility, description, created_at) \
+             VALUES ($1, $2, $3, $4, $5, clock_timestamp())",
         )
         .bind(channel.workspace_id.as_str())
         .bind(channel.channel_id.as_str())
         .bind(&channel.name)
+        .bind(channel.visibility.as_str())
+        .bind(&channel.description)
         .execute(&mut *tx)
         .await?;
         for (position, member) in (0_i32..).zip(&channel.members) {

@@ -12,6 +12,7 @@ import type {
   AssigneeChange,
   AssigneeError,
   Channel,
+  ChannelListing,
   ConfirmOutcomeRequest,
   DecideRequest,
   DecisionCard,
@@ -315,6 +316,8 @@ export function createFakePelwayServer(): FakePelwayServer {
     workspace_id: DEMO_WORKSPACE_ID,
     channel_id: DEMO_CHANNEL_ID,
     name: "案件B",
+    visibility: "private",
+    description: "",
     members: [
       { member_id: "m-tanaka", display_name: "田中", member_kind: "human" },
       { member_id: "m-yamamoto", display_name: "山本", member_kind: "human" },
@@ -607,6 +610,9 @@ export function createFakePelwayServer(): FakePelwayServer {
   const responder: { current: Responder | null } = { current: null };
   const channelsPath = `/v1/workspaces/${DEMO_WORKSPACE_ID}/channels`;
   const messagesPath = `/v1/channels/${DEMO_CHANNEL_ID}/messages`;
+  // 参加していない人には、どの経路も無いチャンネルと同じ 404（実サーバーの readable_channel）。
+  const isMember = (id: string | null | undefined) => channel.members.some(({ member_id }) => member_id === id);
+  const joined = (): ChannelListing => ({ membership: "joined", ...channel });
   const isChannelPath = (path: string) => /^\/v1\/channels\/[^/]+$/.test(path);
   const isMessagesPath = (path: string) => /^\/v1\/channels\/[^/]+\/messages$/.test(path);
 
@@ -615,7 +621,7 @@ export function createFakePelwayServer(): FakePelwayServer {
     const page = pageParams(request);
     if (page === undefined) return badRequest();
     // この偽サーバーにチャンネルは 1 つしか無い。ほかのチャンネル ID は実サーバーと同じ 404。
-    if (request.path !== messagesPath) return notFound();
+    if (request.path !== messagesPath || !isMember(actorOf(request))) return notFound();
     const listed = messages.filter(
       (m) => (page.afterSeq === null || m.seq > page.afterSeq) && (page.beforeSeq === null || m.seq < page.beforeSeq),
     );
@@ -630,7 +636,7 @@ export function createFakePelwayServer(): FakePelwayServer {
     if (kind === null || !(MEMBER_KINDS as readonly string[]).includes(kind)) return badRequest();
     const input = parsePostBody(request.rawBody);
     if (input === undefined) return badRequest();
-    if (request.path !== messagesPath) return notFound();
+    if (request.path !== messagesPath || !isMember(memberId)) return notFound();
     // 冪等の単位は workspace × author × client_msg_id。同じ単位の再投稿は、内容がすべて同じときだけ
     // 既存の投稿を返し、違えば 409（store.rs の post_message）。
     const existing = messages.find((m) => m.author_id === memberId && m.client_msg_id === input.client_msg_id);
@@ -650,9 +656,10 @@ export function createFakePelwayServer(): FakePelwayServer {
     }
     if (/^\/v1\/workspaces\/[^/]+\/channels$/.test(request.path)) {
       if (request.method !== "GET") return methodNotAllowed();
-      if (actorOf(request) === undefined) return badRequest();
+      const actor = actorOf(request);
+      if (actor === undefined) return badRequest();
       // 無い workspace のチャンネル一覧は 200 の空配列（実サーバーと同じ）。
-      return json(200, request.path === channelsPath ? [channel] : []);
+      return json(200, request.path === channelsPath && isMember(actor) ? [joined()] : []);
     }
     if (/^\/v1\/workspaces\/[^/]+\/inbox$/.test(request.path)) {
       const actor = actorOf(request);
@@ -676,8 +683,10 @@ export function createFakePelwayServer(): FakePelwayServer {
     const listed = /^\/v1\/channels\/([^/]+)\/approvals$/.exec(request.path);
     if (listed !== null) {
       if (request.method !== "GET") return methodNotAllowed();
-      if (actorOf(request) === undefined) return badRequest();
+      const actor = actorOf(request);
+      if (actor === undefined) return badRequest();
       const channelId = decodeURIComponent(listed[1] ?? "");
+      if (channelId !== DEMO_CHANNEL_ID || !isMember(actor)) return notFound();
       const inChannel = [...cards.values()].filter((card) => card.channel_id === channelId);
       return json(200, inChannel.map((card) => card.card_id).sort());
     }
@@ -686,8 +695,7 @@ export function createFakePelwayServer(): FakePelwayServer {
       if (request.method !== "GET") return methodNotAllowed();
       const actor = actorOf(request);
       if (actor === undefined) return badRequest();
-      const isParticipant = channel.members.some(({ member_id }) => member_id === actor);
-      if (decodeURIComponent(botStatus[1] ?? "") !== DEMO_CHANNEL_ID || !isParticipant) return notFound();
+      if (decodeURIComponent(botStatus[1] ?? "") !== DEMO_CHANNEL_ID || !isMember(actor)) return notFound();
       const waitingCards = [...cards.values()].filter(({ state }) =>
         ["awaiting_send_approval", "outcome_unknown"].includes(state),
       );
@@ -700,8 +708,9 @@ export function createFakePelwayServer(): FakePelwayServer {
     }
     if (isChannelPath(request.path)) {
       if (request.method !== "GET") return methodNotAllowed();
-      if (actorOf(request) === undefined) return badRequest();
-      return request.path === `/v1/channels/${DEMO_CHANNEL_ID}` ? json(200, channel) : notFound();
+      const actor = actorOf(request);
+      if (actor === undefined) return badRequest();
+      return request.path === `/v1/channels/${DEMO_CHANNEL_ID}` && isMember(actor) ? json(200, joined()) : notFound();
     }
     if (isMessagesPath(request.path)) {
       if (request.method === "GET") return listMessages(request);

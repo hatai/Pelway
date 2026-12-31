@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use pelway_contract::ids::{ChannelId, MemberId, WorkspaceId};
 use pelway_contract::member::MemberKind::{Bot, ExternalAgent, ExternalTool, Human};
 use pelway_contract::member::{ChannelMember, MemberKind};
-use pelway_contract::message::Channel;
+use pelway_contract::message::{Channel, ChannelVisibility};
 use pelway_contract::reply_guard::ReplyGuardPattern::*;
 use pelway_contract::reply_guard::{ReplyGuardClass, ReplyGuardSettings};
 use pelway_contract::reply_guard_pipeline::{
@@ -198,12 +198,13 @@ fn relaxed_channel_still_blocks_leak_and_runaway() {
         .collect::<Vec<_>>()
         .join("\n");
     post_blocked(&mut store, paste.clone(), 1_000);
-    for (actor, kind) in [
-        (BOT, Bot),
-        (BOT, Human),
-        ("m-yamamoto", Human),
-        ("m-not-in-channel", Human),
-        (ADMIN, Bot),
+    use pelway_contract::store::ReplyGuardSettingsError::{ChannelNotFound, Forbidden};
+    for (actor, kind, refused) in [
+        (BOT, Bot, Forbidden),
+        (BOT, Human, Forbidden),
+        ("m-yamamoto", Human, Forbidden),
+        ("m-not-in-channel", Human, ChannelNotFound),
+        (ADMIN, Bot, Forbidden),
     ] {
         assert_eq!(
             store.set_reply_guard_settings(
@@ -212,7 +213,7 @@ fn relaxed_channel_still_blocks_leak_and_runaway() {
                 kind,
                 RELAXED
             ),
-            Err(pelway_contract::store::ReplyGuardSettingsError::Forbidden),
+            Err(refused),
             "サーバー側のメンバー記録と食い違う申告、または管理者でない操作者は緩和できない"
         );
     }
@@ -227,6 +228,8 @@ fn relaxed_channel_still_blocks_leak_and_runaway() {
             workspace_id: WorkspaceId::from(WS),
             channel_id: other_channel.clone(),
             name: "緩和していないチャンネル".to_owned(),
+            visibility: ChannelVisibility::Private,
+            description: String::new(),
             members: vec![
                 ChannelMember {
                     member_id: MemberId::from(ADMIN),

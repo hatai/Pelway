@@ -59,6 +59,38 @@ pub fn channel_reply_guard_settings_path(channel_id: &ChannelId) -> String {
     CHANNEL_REPLY_GUARD_SETTINGS_PATH.replace("{channel_id}", channel_id.as_str())
 }
 
+/// チャンネルにだれが参加できるか。発言は、どちらでも参加者だけが読める。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum ChannelVisibility {
+    /// 会社のメンバーが見つけて、自分で参加できる。
+    Public,
+    /// 参加者のほかには、あることも伝えない。
+    Private,
+}
+
+impl ChannelVisibility {
+    /// ワイヤと保存先での値。[`ChannelVisibility::parse`] とペア。
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Public => "public",
+            Self::Private => "private",
+        }
+    }
+
+    /// 未知の値は `None`。
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "public" => Some(Self::Public),
+            "private" => Some(Self::Private),
+            _ => None,
+        }
+    }
+}
+
 /// チャンネル。
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -67,7 +99,34 @@ pub struct Channel {
     pub workspace_id: WorkspaceId,
     pub channel_id: ChannelId,
     pub name: String,
+    pub visibility: ChannelVisibility,
+    /// 空なら説明なし。
+    pub description: String,
     pub members: Vec<ChannelMember>,
+}
+
+/// 参加していない人に見せる、公開チャンネルの要約。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
+pub struct ChannelSummary {
+    pub workspace_id: WorkspaceId,
+    pub channel_id: ChannelId,
+    pub name: String,
+    pub description: String,
+    pub member_count: usize,
+}
+
+/// チャンネルの一覧の 1 件と、チャンネル情報の応答。見る人が参加しているかで中身が変わる。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    serde(tag = "membership", rename_all = "snake_case")
+)]
+pub enum ChannelListing {
+    Joined(Channel),
+    NotJoined(ChannelSummary),
 }
 
 /// 保存済みメッセージ。`seq` はチャンネル内の発言順（04 §4）。

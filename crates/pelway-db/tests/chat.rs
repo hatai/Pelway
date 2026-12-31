@@ -5,7 +5,7 @@ mod common;
 use common::TestDb;
 use pelway_contract::ids::{ChannelId, ClientMsgId, MemberId, MessageId, WorkspaceId};
 use pelway_contract::member::{ChannelMember, MemberKind};
-use pelway_contract::message::Channel;
+use pelway_contract::message::{Channel, ChannelVisibility};
 use pelway_contract::store::{
     AttachmentRef, ChatPersistence, PurposeId, SavedChat, StoredMessage, StoredWorkspace,
 };
@@ -45,6 +45,8 @@ fn chat(workspace: &str) -> SavedChat {
                 workspace_id: workspace_id.clone(),
                 channel_id: ChannelId::from("ch-1"),
                 name: "案件".to_owned(),
+                visibility: ChannelVisibility::Public,
+                description: "だれでも参加できる".to_owned(),
                 members: vec![
                     member("m-z", MemberKind::Human),
                     member("m-a", MemberKind::Bot),
@@ -54,6 +56,8 @@ fn chat(workspace: &str) -> SavedChat {
                 workspace_id: workspace_id.clone(),
                 channel_id: ChannelId::from("ch-0"),
                 name: "後から足した".to_owned(),
+                visibility: ChannelVisibility::Private,
+                description: String::new(),
                 members: vec![],
             },
         ],
@@ -94,6 +98,27 @@ fn saved_chat_is_loaded_unchanged_and_only_for_its_workspace() {
         let reopened = ChatDb::connect(&db.url()).expect("接続し直せる");
         assert_eq!(reopened.load(&a.workspace.workspace_id), Ok(Some(a)));
         assert_eq!(reopened.load(&b.workspace.workspace_id), Ok(Some(b)));
+    });
+}
+
+#[test]
+fn channel_visibility_survives_reload() {
+    with_db(|_, db, chat_db| {
+        let chat = chat(WS_A);
+        chat_db.save(&chat).expect("保存できる");
+        drop(chat_db);
+        let reopened = ChatDb::connect(&db.url()).expect("接続し直せる");
+        let loaded = reopened.load(&chat.workspace.workspace_id);
+        let channels = loaded.expect("読める").expect("会社がある").channels;
+        let kept: Vec<_> = channels
+            .iter()
+            .map(|c| (c.visibility, c.description.as_str()))
+            .collect();
+        let expected = [
+            (ChannelVisibility::Public, "だれでも参加できる"),
+            (ChannelVisibility::Private, ""),
+        ];
+        assert_eq!(kept, expected);
     });
 }
 

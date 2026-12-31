@@ -43,7 +43,7 @@ use crate::ids::{
     WorkspaceId,
 };
 use crate::member::{ChannelMember, MemberKind};
-use crate::message::Channel;
+use crate::message::{Channel, ChannelVisibility};
 use crate::reply_guard::{
     ReplyGuardPattern, ReplyGuardReason, ReplyGuardSettings, ReplyGuardVerdict, check_reply_body,
 };
@@ -597,7 +597,7 @@ pub enum StoreError {
 /// reply-guard のチャンネル設定を変えられない理由。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ReplyGuardSettingsError {
-    /// チャンネルが無い。
+    /// チャンネルが無いか、操作者が参加していない。
     #[error("channel not found")]
     ChannelNotFound,
     /// サーバー側のチャンネルメンバー記録で、人間のチャンネル管理者と確認できない。
@@ -874,6 +874,8 @@ impl DataStore {
             workspace_id: workspace_id.clone(),
             channel_id: channel_id.clone(),
             name: "案件B".to_owned(),
+            visibility: ChannelVisibility::Private,
+            description: String::new(),
             members: vec![
                 ChannelMember {
                     member_id: MemberId::from("m-tanaka"),
@@ -1061,7 +1063,7 @@ impl DataStore {
         actor: &MemberId,
         actor_kind: MemberKind,
     ) -> Result<(), ReplyGuardSettingsError> {
-        if self.channel(channel_id).is_none() {
+        if self.readable_channel(actor, channel_id).is_none() {
             return Err(ReplyGuardSettingsError::ChannelNotFound);
         }
         self.reply_guard_admin(channel_id)
@@ -1094,7 +1096,7 @@ impl DataStore {
     /// 設定はメモリだけに置く。再起動すると緩和は消え、厳しい既定へ戻る。
     ///
     /// # Errors
-    /// チャンネルが無い、操作者がメンバーでない、人間でない、または管理者でないとき
+    /// チャンネルが無い、操作者が参加していない、人間でない、または管理者でないとき
     /// [`ReplyGuardSettingsError`]。
     pub fn set_reply_guard_settings(
         &mut self,
@@ -1697,6 +1699,8 @@ mod tests {
                 workspace_id: ws(),
                 channel_id: ChannelId::from("ch-synthetic-02"),
                 name: "合成チャンネル".to_owned(),
+                visibility: ChannelVisibility::Private,
+                description: String::new(),
                 members: Vec::new(),
             })
             .expect("保存できる");

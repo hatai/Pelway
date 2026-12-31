@@ -684,7 +684,7 @@ fn http_rejects_body_canary_in_scope_and_ref_columns() {
 fn message_route_logs_have_no_body_or_client_msg_id_canary() {
     use pelway_contract::ids::{ChannelId, MemberId};
     use pelway_contract::member::{ChannelMember, MemberKind};
-    use pelway_contract::message::{Channel, channel_messages_path};
+    use pelway_contract::message::{Channel, ChannelVisibility, channel_messages_path};
 
     let sink = Arc::new(MemorySink::new());
     let (addr, store) = spawn_logged(&sink);
@@ -696,6 +696,8 @@ fn message_route_logs_have_no_body_or_client_msg_id_canary() {
                 workspace_id: WorkspaceId::from(WS),
                 channel_id: ChannelId::from(channel),
                 name: "合成チャンネル".to_owned(),
+                visibility: ChannelVisibility::Private,
+                description: String::new(),
                 members: vec![ChannelMember {
                     member_id: MemberId::from(ACTOR),
                     display_name: "合成 一郎".to_owned(),
