@@ -1,8 +1,8 @@
 // 公開済み Release の配布物を読み、main の rollout.json の割合を入れた更新の manifest を手元に作る。
 // Release の添付は読むだけで変えない。国内ホストが配る manifest の作り直しと同じ形を、偽の GitHub で確かめられるようにする。
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import packageJson from "../package.json" with { type: "json" };
 
 const UPDATE_MANIFESTS = ["latest.yml", "latest-linux.yml"] as const;
@@ -69,12 +69,21 @@ function assertInputs(repo: string, tag: string): void {
   if (!/^desktop-v\d+\.\d+\.\d+$/.test(tag)) throw new Error(`タグは desktop-vX.Y.Z の形にする: ${tag}`);
 }
 
-function headers(token: string | undefined, accept: string): Record<string, string> {
-  return { accept, ...(token ? { authorization: `Bearer ${token}` } : {}) };
+function canSendToken(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.origin === "https://api.github.com";
+  } catch {
+    return false;
+  }
+}
+
+function headers(url: string, token: string | undefined, accept: string): Record<string, string> {
+  return { accept, ...(token && canSendToken(url) ? { authorization: `Bearer ${token}` } : {}) };
 }
 
 async function fetchJson<T>(url: string, token: string | undefined, fetchImpl: typeof fetch): Promise<T> {
-  const response = await fetchImpl(url, { headers: headers(token, "application/vnd.github+json") });
+  const response = await fetchImpl(url, { headers: headers(url, token, "application/vnd.github+json") });
   if (!response.ok) throw new Error(`GitHub が ${response.status} を返した: ${url}`);
   return (await response.json()) as T;
 }
@@ -93,7 +102,7 @@ async function listAssets(
   const assets: { name: string; url: string }[] = [];
   let url: string | undefined = `${apiUrl}/repos/${repo}/releases/${release.id}/assets?per_page=100`;
   while (url) {
-    const response = await fetchImpl(url, { headers: headers(token, "application/vnd.github+json") });
+    const response = await fetchImpl(url, { headers: headers(url, token, "application/vnd.github+json") });
     if (!response.ok) throw new Error(`GitHub が ${response.status} を返した: ${url}`);
     const page = (await response.json()) as ReleaseAsset[];
     for (const asset of page) {
@@ -110,9 +119,21 @@ async function downloadAsset(
   token: string | undefined,
   fetchImpl: typeof fetch,
 ): Promise<Uint8Array> {
-  const response = await fetchImpl(asset.url, { headers: headers(token, "application/octet-stream") });
-  if (!response.ok) throw new Error(`${asset.name} を取れない: ${response.status}`);
-  return new Uint8Array(await response.arrayBuffer());
+  let url = asset.url;
+  for (let redirects = 0; redirects <= 10; redirects += 1) {
+    const response = await fetchImpl(url, {
+      headers: headers(url, token, "application/octet-stream"),
+      redirect: "manual",
+    });
+    if (![301, 302, 303, 307, 308].includes(response.status)) {
+      if (!response.ok) throw new Error(`${asset.name} を取れない: ${response.status}`);
+      return new Uint8Array(await response.arrayBuffer());
+    }
+    const location = response.headers.get("location");
+    if (!location) throw new Error(`${asset.name} のリダイレクト先が無い`);
+    url = new URL(location, url).toString();
+  }
+  throw new Error(`${asset.name} のリダイレクトが多すぎる`);
 }
 
 function artifactName(manifestName: string, value: unknown): string {
@@ -164,9 +185,15 @@ function renderManifest(manifest: UpdateManifest, releaseDate: string, percentag
 }
 
 function writeAtomically(path: string, bytes: Uint8Array | string): void {
-  const temporary = `${path}.tmp`;
-  writeFileSync(temporary, bytes);
-  renameSync(temporary, path);
+  // 並行実行や既存ファイルに左右されない一時領域に書き切ってから置き換える。
+  const staging = mkdtempSync(join(dirname(path), `.${basename(path)}-`));
+  try {
+    const temporary = join(staging, basename(path));
+    writeFileSync(temporary, bytes);
+    renameSync(temporary, path);
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
 }
 
 /** 公開済み Release を読み、検証した配布物と同じ sha512/size だけを持つ manifest を outDir に作る。 */

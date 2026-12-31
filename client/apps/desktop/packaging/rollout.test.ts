@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readRolloutConfig, runRollout } from "./rollout";
@@ -31,13 +31,13 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-function originalManifest(artifact: typeof windows, url = artifact.name): string {
+function originalManifest(artifact: typeof windows, url = artifact.name, size = artifact.bytes.length): string {
   return [
     `version: ${VERSION}`,
     "files:",
     `  - url: ${url}`,
     `    sha512: ${sha512(artifact.bytes)}`,
-    `    size: ${artifact.bytes.length}`,
+    `    size: ${size}`,
     `path: ${artifact.name}`,
     `sha512: ${sha512(artifact.bytes)}`,
     "releaseDate: 2026-01-01T00:00:00.000Z",
@@ -51,17 +51,27 @@ async function fakeGitHub({
   draft = false,
   artifactBytes = {},
   windowsUrl = windows.name,
-}: { draft?: boolean; artifactBytes?: Record<string, Uint8Array>; windowsUrl?: string } = {}) {
+  linuxSize = linux.bytes.length,
+  redirectAssets = false,
+}: {
+  draft?: boolean;
+  artifactBytes?: Record<string, Uint8Array>;
+  windowsUrl?: string;
+  linuxSize?: number;
+  redirectAssets?: boolean;
+} = {}) {
   const requests: string[] = [];
+  const authorizations: (string | undefined)[] = [];
   const payloads = new Map<string, Uint8Array>([
     ["1", new TextEncoder().encode(originalManifest(windows, windowsUrl))],
-    ["2", new TextEncoder().encode(originalManifest(linux))],
+    ["2", new TextEncoder().encode(originalManifest(linux, linux.name, linuxSize))],
     ["3", artifactBytes[windows.name] ?? windows.bytes],
     ["4", artifactBytes[linux.name] ?? linux.bytes],
   ]);
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://fake.invalid");
     requests.push(`${request.method} ${url.pathname}`);
+    authorizations.push(request.headers.authorization);
     if (request.method !== "GET") {
       response.writeHead(405).end("mutation");
       return;
@@ -86,9 +96,12 @@ async function fakeGitHub({
         );
       return;
     }
-    const id = url.pathname.match(/^\/assets\/(\d+)$/)?.[1];
+    const download = url.pathname.match(/^\/download\/(\d+)$/)?.[1];
+    const id = url.pathname.match(/^\/assets\/(\d+)$/)?.[1] ?? download;
     const payload = id ? payloads.get(id) : undefined;
-    if (payload) response.writeHead(200).end(payload);
+    if (payload && redirectAssets && !download && (id === "3" || id === "4")) {
+      response.writeHead(302, { location: `/download/${id}` }).end();
+    } else if (payload) response.writeHead(200).end(payload);
     else response.writeHead(404).end();
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -97,6 +110,7 @@ async function fakeGitHub({
   return {
     apiUrl: `http://127.0.0.1:${address.port}`,
     requests,
+    authorizations,
     stop: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
@@ -189,8 +203,7 @@ test("本体が元の sha512 と違うときは manifest を作らない", async
 });
 
 test("本体が元の大きさと違うときは manifest を作らない", async () => {
-  const changed = new TextEncoder().encode("linux artifact with another size");
-  const github = await fakeGitHub({ artifactBytes: { [linux.name]: changed } });
+  const github = await fakeGitHub({ linuxSize: linux.bytes.length + 1 });
   try {
     await expect(runRollout({ ...rolloutOptions(github.apiUrl, configFile(20)) })).rejects.toThrow("大きさ");
   } finally {
@@ -203,6 +216,41 @@ test("公開した Release の添付を書き換えない", async () => {
   try {
     await runRollout({ ...rolloutOptions(github.apiUrl, configFile(20)) });
     expect(github.requests.filter((line) => !line.startsWith("GET "))).toEqual([]);
+  } finally {
+    await github.stop();
+  }
+});
+
+test("配布物の asset のリダイレクトをたどって manifest を作る", async () => {
+  const github = await fakeGitHub({ redirectAssets: true });
+  try {
+    await runRollout({ ...rolloutOptions(github.apiUrl, configFile(20)) });
+    expect(readGenerated("latest-linux.yml").stagingPercentage).toBe(20);
+  } finally {
+    await github.stop();
+  }
+});
+
+test("試験用の API には GitHub の token を送らない", async () => {
+  const github = await fakeGitHub();
+  try {
+    await runRollout({ ...rolloutOptions(github.apiUrl, configFile(20)), token: "secret-token" });
+    expect(github.authorizations.length).toBeGreaterThan(0);
+    expect(github.authorizations.every((value) => value === undefined)).toBe(true);
+  } finally {
+    await github.stop();
+  }
+});
+
+test("出力先に残った固定名の一時ファイルを巻き込まない", async () => {
+  const github = await fakeGitHub();
+  try {
+    const options = rolloutOptions(github.apiUrl, configFile(20));
+    mkdirSync(options.outDir, { recursive: true });
+    const stale = join(options.outDir, "latest.yml.tmp");
+    writeFileSync(stale, "残った一時ファイル");
+    await runRollout(options);
+    expect(readFileSync(stale, "utf8")).toBe("残った一時ファイル");
   } finally {
     await github.stop();
   }
@@ -257,6 +305,20 @@ test("CLI は本体を変えたときは 0 以外で終わる", async () => {
     const result = await runCli(github.apiUrl, join(root, "cli-out"));
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("desktop:rollout");
+  } finally {
+    await github.stop();
+  }
+});
+
+test("CLI は大きさだけが元と違うときも 0 以外で終わり、出力を作らない", async () => {
+  const github = await fakeGitHub({ linuxSize: linux.bytes.length + 1 });
+  const outDir = join(root, "cli-size-out");
+  try {
+    const result = await runCli(github.apiUrl, outDir);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("大きさ");
+    expect(result.stderr).not.toContain("sha512 と違う");
+    expect(existsSync(join(outDir, "latest-linux.yml"))).toBe(false);
   } finally {
     await github.stop();
   }
