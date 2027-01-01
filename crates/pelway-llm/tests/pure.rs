@@ -5,7 +5,7 @@
 use pelway_llm::config::{ProviderConfig, ResponseFormatCapability};
 use pelway_llm::token::{FnoxEnvTokenSource, SecretToken, TokenSource};
 use pelway_llm::{LlmError, SecretToken as ReexportedSecretToken};
-use rig_core::error::ProviderError;
+use rig_core::error::{LinkError, ProviderError, ResponseFault};
 use rig_core::{ProviderResponseError, http_client::StatusCode};
 
 /// `config.rs` は demo-check external-refs の走査から外れているので、接続先が増えたことをここで見つける。
@@ -137,12 +137,32 @@ fn error_mapping_invalid_for_parse_and_shape_failures() {
         LlmError::Invalid(_)
     ));
     assert!(matches!(
-        LlmError::from(ProviderError::Response("missing usage".to_string())),
+        LlmError::from(ProviderError::Response(
+            ResponseFault::Missing.error("missing usage")
+        )),
         LlmError::Invalid(_)
     ));
     assert!(matches!(
         LlmError::from(ProviderError::Truncated),
         LlmError::Invalid(_)
+    ));
+}
+
+/// エラーの分類: rig 0.48 で増えた期限切れ・応答サイズ超過・リンク失敗を4分類へ写す。
+/// 送信後の失敗を除外できないものは結果不明、読み切れなかった応答は不正。
+#[test]
+fn error_mapping_new_rig_048_variants() {
+    assert!(matches!(
+        LlmError::from(ProviderError::TimedOut(std::time::Duration::from_millis(1))),
+        LlmError::OutcomeUnknown(_)
+    ));
+    assert!(matches!(
+        LlmError::from(ProviderError::TooLarge { limit: 64 * 1024 }),
+        LlmError::Invalid(_)
+    ));
+    assert!(matches!(
+        LlmError::from(ProviderError::Link(LinkError::unsupported("send"))),
+        LlmError::OutcomeUnknown(_)
     ));
 }
 

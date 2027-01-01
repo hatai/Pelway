@@ -553,7 +553,10 @@ async fn rejected_responses_are_returned_without_retry() {
         );
         let err = chat(&gateway, "要約して").await.unwrap_err();
         match err {
-            LlmError::Rejected { status: got, .. } => assert_eq!(got, status),
+            LlmError::Rejected { status: got, body } => {
+                assert_eq!(got, status);
+                assert_eq!(body, format!("{{\"error\":{{\"status\":{status}}}}}"));
+            }
             other => panic!("{status} は Rejected になるべき: {other:?}"),
         }
         // 自動再送も提供元の切替もしない: 設定した1つのオリジンへ1回だけ。

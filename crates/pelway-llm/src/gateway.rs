@@ -11,9 +11,7 @@ use std::time::Duration;
 
 use rig_core::completion::{CompletionRequest, Message};
 use rig_core::http_client::middleware::{Exchange, HttpMiddleware};
-use rig_core::http_client::{
-    DynHttpClient, Error as TransportError, HeaderValue, Result as TransportResult,
-};
+use rig_core::http_client::{DynHttpClient, Error as TransportError, HeaderValue};
 use rig_core::providers::openai::OpenAIConfig;
 use rig_core::providers::openai::wire::Auth;
 use rig_reqwest::ReqwestClient;
@@ -300,7 +298,7 @@ impl HttpMiddleware for BearerHook {
         &'a self,
         _exchange: Exchange<'a>,
         headers: &'a mut rig_core::http_client::HeaderMap,
-    ) -> rig_core::wasm_compat::WasmBoxedFuture<'a, TransportResult<()>> {
+    ) -> rig_core::wasm_compat::WasmBoxedFuture<'a, Result<(), TransportError>> {
         Box::pin(async move {
             let token = self.0.token().map_err(|e| {
                 // io::Error で包む: error.rs はこれを未送信に分類する。
