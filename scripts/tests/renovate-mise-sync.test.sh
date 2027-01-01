@@ -91,7 +91,15 @@ for rule in rig_rules:
     extra_keys = sorted(set(rule) - {"description", "matchDepNames", "groupName"})
     if extra_keys:
         fail(f"groupName == rig のルールがグループ化以外の設定を持つ: {extra_keys}")
-    patterns = [strip_slashes(p) for p in (rule.get("matchDepNames") or [])]
+    # Renovate は "/" で囲まない文字列を正規表現ではなく glob として扱うため、
+    # 区切りが落ちた指定はここで落とす (strip_slashes に通さない)。
+    raw_patterns = [p for p in (rule.get("matchDepNames") or []) if isinstance(p, str)]
+    patterns = []
+    for raw in raw_patterns:
+        if len(raw) >= 2 and raw[0] == "/" and raw[-1] == "/":
+            patterns.append(raw[1:-1])
+        else:
+            fail(f"groupName == rig のルールの matchDepNames {raw!r} が / で囲まれた正規表現でない")
     if not patterns:
         fail("groupName == rig のルールに matchDepNames が無い")
     for dep in ["rig-core", "rig-reqwest", "rig-http", "rig-foo"]:
@@ -329,6 +337,28 @@ with open(sys.argv[2], "w", encoding="utf-8") as f:
 PY
   if RENOVATE_MISE_SYNC_SKIP_SELFTEST=1 bash "$SCRIPT_PATH" "$neg5" >/dev/null 2>&1; then
     echo "FAIL rig の規則に年齢制限を足した fixture が成功した" >&2
+    exit 1
+  fi
+
+  # 陰性 6: rig の規則の正規表現の区切り (/) を落としたら失敗すること
+  neg6="$tmp_base/neg-rig-glob"
+  mkdir -p "$neg6/.github/workflows" "$neg6/docs"
+  cp "$ROOT/.github/workflows/"*.yml "$neg6/.github/workflows/"
+  cp "$ROOT/docs/dev-environment.md" "$neg6/docs/"
+  python3 -I - "$ROOT/renovate.json" "$neg6/renovate.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as f:
+    cfg = json.load(f)
+for rule in cfg.get("packageRules", []):
+    if rule.get("groupName") == "rig":
+        rule["matchDepNames"] = [p.strip("/") for p in rule.get("matchDepNames", [])]
+with open(sys.argv[2], "w", encoding="utf-8") as f:
+    json.dump(cfg, f, ensure_ascii=False, indent=2)
+PY
+  if RENOVATE_MISE_SYNC_SKIP_SELFTEST=1 bash "$SCRIPT_PATH" "$neg6" >/dev/null 2>&1; then
+    echo "FAIL rig の規則の正規表現の区切りを落とした fixture が成功した" >&2
     exit 1
   fi
 fi
