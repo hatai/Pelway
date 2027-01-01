@@ -123,7 +123,7 @@
     "@fontsource-variable/noto-emoji": "5.3.3",
     "@fontsource-variable/noto-sans-jp": "5.3.2",
     "@happy-dom/global-registrator": "21.0.4",
-    "@octanejs/electron": "0.0.74",
+    "@octanejs/electron": "0.0.75",
     "@octanejs/testing-library": "0.1.97",
     "@storybook/react-vite": "11.1.0",
     "@testing-library/dom": "10.4.2",
@@ -342,7 +342,7 @@
 
     "@noble/hashes": ["@noble/hashes@2.5.0", "", {}, "sha512-SJV8dKyHXdSX3YveupF9LGoP5fzCZVsB0uC9m30zc0b3/K6yElQq4VKAaCnw06yr2/sznoE7FrBBFRVtiUi7nA=="],
 
-    "@octanejs/electron": ["@octanejs/electron@0.0.74", "", { "peerDependencies": { "electron": ">=33.0.0", "octane": "^0.45.0" } }, "sha512-6Po17KG0ibIb0aARJMUOp4PaRbwA/YmUJS8SKApbQArp33QKpVVGQCtizOgX2OdE6FApXt4Zw3yD04/Ft+xEGA=="],
+    "@octanejs/electron": ["@octanejs/electron@0.0.75", "", { "peerDependencies": { "electron": ">=33.0.0", "octane": "^0.46.0" } }, "sha512-CnnH/WG9KWD6h+78MMTdm0hbGIdCuCiiweMRBi4IIl+8Ahoi8kCYa8ePpD4kbcQWTGGlbXT65afaK6ayzKFnFA=="],
 
     "@octanejs/testing-library": ["@octanejs/testing-library@0.1.97", "", { "peerDependencies": { "@testing-library/dom": "^10.4.1", "octane": "^0.45.0" } }, "sha512-BrVZmeYJSJaY0mXytURiyiyXm8Lnsy8d7SLk7z5p+49JrfTaAQsIae/HlgJc3/qb3PN3yUgtyFKwq6X54RA26Q=="],
 
