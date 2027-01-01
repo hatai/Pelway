@@ -78,6 +78,29 @@ group_rules = [
 if not group_rules:
     fail("packageRules に matchPackageNames: [\"jdx/mise\"] と非空 groupName のルールが無い")
 
+# rig 系 crate は rig-http の版が揃わないと単独でコンパイルできないため、1 つの PR にまとめる。
+# 既存の npm の 7 日待ち・除外設定に影響しないよう、規則はグループ化だけを持つ。
+rig_rules = [
+    r
+    for r in cfg.get("packageRules", [])
+    if isinstance(r, dict) and r.get("groupName") == "rig"
+]
+if len(rig_rules) != 1:
+    fail(f"packageRules に groupName == rig のルールが 1 つ無い (件数: {len(rig_rules)})")
+for rule in rig_rules:
+    extra_keys = sorted(set(rule) - {"description", "matchDepNames", "groupName"})
+    if extra_keys:
+        fail(f"groupName == rig のルールがグループ化以外の設定を持つ: {extra_keys}")
+    patterns = [strip_slashes(p) for p in (rule.get("matchDepNames") or [])]
+    if not patterns:
+        fail("groupName == rig のルールに matchDepNames が無い")
+    for dep in ["rig-core", "rig-reqwest", "rig-http", "rig-foo"]:
+        if not any(re.search(p, dep) for p in patterns):
+            fail(f"groupName == rig のルールの matchDepNames {patterns} が {dep} に一致しない")
+    for dep in ["tracing", "right", "@rig/x", "cargo-rig"]:
+        if any(re.search(p, dep) for p in patterns):
+            fail(f"groupName == rig のルールの matchDepNames {patterns} が {dep} に誤一致した")
+
 wf_files = sorted(
     glob.glob(os.path.join(root, ".github", "workflows", "*.yml"))
     + glob.glob(os.path.join(root, ".github", "workflows", "*.yaml"))
@@ -242,6 +265,70 @@ PY
   sed 's/version: v2026\./ver: v2026./' "$ROOT/docs/dev-environment.md" >"$neg2/docs/dev-environment.md"
   if RENOVATE_MISE_SYNC_SKIP_SELFTEST=1 bash "$SCRIPT_PATH" "$neg2" >/dev/null 2>&1; then
     echo "FAIL docs/dev-environment.md を崩した fixture が成功した" >&2
+    exit 1
+  fi
+
+  # 陰性 3: rig 系のグループ化の規則を消したら失敗すること
+  neg3="$tmp_base/neg-norig"
+  mkdir -p "$neg3/.github/workflows" "$neg3/docs"
+  cp "$ROOT/.github/workflows/"*.yml "$neg3/.github/workflows/"
+  cp "$ROOT/docs/dev-environment.md" "$neg3/docs/"
+  python3 -I - "$ROOT/renovate.json" "$neg3/renovate.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as f:
+    cfg = json.load(f)
+cfg["packageRules"] = [r for r in cfg.get("packageRules", []) if r.get("groupName") != "rig"]
+with open(sys.argv[2], "w", encoding="utf-8") as f:
+    json.dump(cfg, f, ensure_ascii=False, indent=2)
+PY
+  if RENOVATE_MISE_SYNC_SKIP_SELFTEST=1 bash "$SCRIPT_PATH" "$neg3" >/dev/null 2>&1; then
+    echo "FAIL rig の規則を削除した fixture が成功した" >&2
+    exit 1
+  fi
+
+  # 陰性 4: rig の規則を固定名の列挙に置き換えたら失敗すること
+  neg4="$tmp_base/neg-rig-literal"
+  mkdir -p "$neg4/.github/workflows" "$neg4/docs"
+  cp "$ROOT/.github/workflows/"*.yml "$neg4/.github/workflows/"
+  cp "$ROOT/docs/dev-environment.md" "$neg4/docs/"
+  python3 -I - "$ROOT/renovate.json" "$neg4/renovate.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as f:
+    cfg = json.load(f)
+for rule in cfg.get("packageRules", []):
+    if rule.get("groupName") == "rig":
+        rule["matchDepNames"] = ["rig-core", "rig-reqwest"]
+with open(sys.argv[2], "w", encoding="utf-8") as f:
+    json.dump(cfg, f, ensure_ascii=False, indent=2)
+PY
+  if RENOVATE_MISE_SYNC_SKIP_SELFTEST=1 bash "$SCRIPT_PATH" "$neg4" >/dev/null 2>&1; then
+    echo "FAIL rig の規則を固定名に置き換えた fixture が成功した" >&2
+    exit 1
+  fi
+
+  # 陰性 5: rig の規則に年齢制限を足したら失敗すること
+  neg5="$tmp_base/neg-rig-age"
+  mkdir -p "$neg5/.github/workflows" "$neg5/docs"
+  cp "$ROOT/.github/workflows/"*.yml "$neg5/.github/workflows/"
+  cp "$ROOT/docs/dev-environment.md" "$neg5/docs/"
+  python3 -I - "$ROOT/renovate.json" "$neg5/renovate.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as f:
+    cfg = json.load(f)
+for rule in cfg.get("packageRules", []):
+    if rule.get("groupName") == "rig":
+        rule["minimumReleaseAge"] = "3 days"
+with open(sys.argv[2], "w", encoding="utf-8") as f:
+    json.dump(cfg, f, ensure_ascii=False, indent=2)
+PY
+  if RENOVATE_MISE_SYNC_SKIP_SELFTEST=1 bash "$SCRIPT_PATH" "$neg5" >/dev/null 2>&1; then
+    echo "FAIL rig の規則に年齢制限を足した fixture が成功した" >&2
     exit 1
   fi
 fi

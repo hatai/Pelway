@@ -101,6 +101,13 @@
         "hk"
       ],
       "groupName": "hk"
+    },
+    {
+      "description": "rig-core・rig-reqwest は rig-http の版が揃わないと単独ではコンパイルできないため、rig- 始まりの crate を必ず 1 つの PR で同時更新する",
+      "matchDepNames": [
+        "/^rig-/"
+      ],
+      "groupName": "rig"
     }
   ]
 }
