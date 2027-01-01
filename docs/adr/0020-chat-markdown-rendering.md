@@ -94,7 +94,7 @@ micromark は、入れ子が深い入力で処理時間が長さの 2 乗に近�
 |---|---|---|---|
 | `mdast-util-from-markdown` | 2.1.0 | 2026-10-03 | micromark（CommonMark 準拠）で読み、位置の付いた mdast を返す。HTML を作らない。構文ごとに止められる |
 | `mdast-util-gfm-strikethrough` | 2.0.1 | 2026-09-27 | 取り消し線を mdast の `delete` にする |
-| `micromark-extension-cjk-friendly` | 2.0.3 | 2026-12-16 | CommonMark の規則では `**「強調」**です` が太字にならない。日本語に接する記号の判定を直す |
+| `micromark-extension-cjk-friendly` | 2.0.4 | 2026-12-24 | CommonMark の規則では `**「強調」**です` が太字にならない。日本語に接する記号の判定を直す |
 | `micromark-extension-cjk-friendly-gfm-strikethrough` | 2.0.2 | 2026-12-16 | 取り消し線の構文と、同じ判定の直し |
 | `decode-named-character-reference` | 1.3.0 | 2026-01-19 | 間接の依存。下の差し替えのために直接の依存にする |
 | `@types/mdast` | 4.0.4 | 2024-05-14 | 型だけ（devDependencies） |
