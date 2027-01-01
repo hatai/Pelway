@@ -84,10 +84,15 @@ impl From<ProviderError> for LlmError {
             | ProviderError::Response(_)
             | ProviderError::Provider(_)
             | ProviderError::Truncated
+            | ProviderError::TooLarge { .. }
             | ProviderError::MismatchedDimensions { .. } => LlmError::Invalid(err.to_string()),
             // 送る前の段階で失敗したもの。
             ProviderError::Url(_) | ProviderError::UnsupportedOption(_) => {
                 LlmError::NotSent(err.to_string())
+            }
+            // 期限切れと通信用リンクの失敗は拒否応答ではなく、送った後の失敗を除外できない。
+            ProviderError::TimedOut(_) | ProviderError::Link(_) => {
+                LlmError::OutcomeUnknown(err.to_string())
             }
             // 送ったかどうか分からないものは保守的に結果不明へ。
             _ => LlmError::OutcomeUnknown(err.to_string()),

@@ -69,7 +69,8 @@ async fn mock_server() -> String {
                     let inputs = request["input"].as_array().unwrap();
                     let data: Vec<String> = inputs
                         .iter()
-                        .map(|v| {
+                        .enumerate()
+                        .map(|(index, v)| {
                             let sum: usize = v
                                 .as_str()
                                 .map(|s| s.bytes().map(usize::from).sum())
@@ -78,7 +79,8 @@ async fn mock_server() -> String {
                                 .map(|i| format!("{:.3}", ((sum >> (i * 3)) % 7) as f64 / 7.0))
                                 .collect();
                             format!(
-                                r#"{{"object":"embedding","index":0,"embedding":[{}]}}"#,
+                                r#"{{"object":"embedding","index":{},"embedding":[{}]}}"#,
+                                index,
                                 vector.join(",")
                             )
                         })
