@@ -54,7 +54,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.9.0
+        uses: jdx/mise-action@v5.9.1
         with:
           version: v2026.12.23
           install: true
@@ -91,7 +91,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.9.0
+        uses: jdx/mise-action@v5.9.1
         with:
           version: v2026.12.23
           install: true
@@ -123,7 +123,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.9.0
+        uses: jdx/mise-action@v5.9.1
         with:
           version: v2026.12.23
           install: true
