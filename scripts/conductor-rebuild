@@ -30,6 +30,9 @@
 #   PELWAY_REBUILD_SHOW_FIRST_TIMEOUT  残り時間が尽きたあとも必ず行う 1 回目の読み取りの
 #                                    上限（秒。既定 2。正の数・60 以下以外は起動時に拒否）
 #   PELWAY_REBUILD_NOW_US_OFFSET     単調時計への加算（マイクロ秒。試験用。既定 0）
+#   PELWAY_REBUILD_NOW_US_FILE       単調時計の値として読むファイル（マイクロ秒。試験用。
+#                                    指定すると実時間の代わりにファイルの値を使い、
+#                                    読み直しごとに読む。読めない・整数でないときは実時間に戻す）
 # やり直すのは読み取りの thread show だけ。thread send は二重送信を防ぐためやり直さない。
 # 旧指揮役の settle と巡回の scheduled task の作り直しは、新しい指揮役が引き継ぎの確認の後に行う
 # （t3 CLI には settle が無い。権限は確認の完了で移る）。
@@ -120,7 +123,17 @@ trap 'rm -f "$SHOW_OUT" "$SHOW_ERR"' EXIT
 
 # 経過時間はロケールに左右されない単調時計で測る（EPOCHREALTIME は壁時計で、
 # 小数点がコンマのロケールでは整数化に使えないため）
-now_us() { echo $(( $(/usr/bin/python3 -I -c 'import time; print(int(time.monotonic() * 1000000))') + ${PELWAY_REBUILD_NOW_US_OFFSET:-0} )); }
+now_us() {
+  local file_offset=0
+  if [[ -n "${PELWAY_REBUILD_NOW_US_FILE:-}" && -r "$PELWAY_REBUILD_NOW_US_FILE" ]]; then
+    read -r file_offset < "$PELWAY_REBUILD_NOW_US_FILE" || :
+    if [[ "$file_offset" =~ ^-?[0-9]+$ ]]; then
+      echo $(( file_offset + ${PELWAY_REBUILD_NOW_US_OFFSET:-0} ))
+      return
+    fi
+  fi
+  echo $(( $(/usr/bin/python3 -I -c 'import time; print(int(time.monotonic() * 1000000))') + ${PELWAY_REBUILD_NOW_US_OFFSET:-0} ))
+}
 
 # sleep <a 秒>・<b マイクロ秒> の小さい方だけ待つ（b が 0 以下なら待たない）。
 # 読み直しの間隔とやり直しの待ちを残り時間内に収めるために使う

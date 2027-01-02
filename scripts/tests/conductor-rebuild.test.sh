@@ -48,6 +48,8 @@ START_WANT="あなたは新しい指揮役。skill command-team と docs/agents/
 # T3_SHOW_DELAY=<秒> で全部の thread show の応答を遅らせる（遅い計算機の演出）。
 # T3_SHOW_DELAY に加えて、$(dirname "$LOG")/show-delay があればその値（秒）を毎回読んで待つ
 # （試験の途中で読み取りが遅くなる演出。CONDUCTOR_TEST_MID_SHOW_DELAY が書く）。
+# T3_FAKE_CLOCK_STEP_US=<マイクロ秒> と PELWAY_REBUILD_NOW_US_FILE=<パス> があるときは、
+# 新しい指揮役の thread show 1 回ごとに、そのファイルの試験用の単調時計を進める。
 # T3_SHOW_FAIL=<n> で先頭 n 回の thread show を lock 以外の失敗にする。
 cat > "$ROOT/t3" <<'T3'
 #!/usr/bin/env bash
@@ -59,6 +61,14 @@ case "$1 $2" in
       kn=$(( $(cat "$LOG.show-new" 2>/dev/null || echo 0) + 1 )); echo "$kn" > "$LOG.show-new"
     fi
     [[ "$3" == *new* && -n "${NEW_TERM_IGNORE:-}" ]] && trap '' TERM
+    # 試験用の単調時計を 1 周分ずつ進める。実時間の速さで読み取り回数が変わらないようにする。
+    # 遅れで打ち切られる読み取りでも実時間は進むため、応答より前に進める
+    if [[ "$3" == *new* && -n "${T3_FAKE_CLOCK_STEP_US:-}" && -n "${PELWAY_REBUILD_NOW_US_FILE:-}" ]]; then
+      now_file="$PELWAY_REBUILD_NOW_US_FILE"
+      now_offset="$(cat "$now_file" 2>/dev/null || echo 0)"
+      printf '%s\n' "$(( now_offset + T3_FAKE_CLOCK_STEP_US ))" > "$now_file.tmp"
+      mv "$now_file.tmp" "$now_file"
+    fi
     [[ "$3" == *new* && -n "${NEW_SHOW_DELAY:-}" && "$kn" -ge "${NEW_SHOW_DELAY_FROM:-1}" ]] && sleep "$NEW_SHOW_DELAY"
     # T3_SHOW_DELAY=<秒> ですべての thread show の応答を遅らせる（計算機が混んでいて 1 回の読み取りが遅い演出）
     extra="$(cat "$(dirname "$LOG")/show-delay" 2>/dev/null || true)"
@@ -288,10 +298,17 @@ measure_cost
 # CONDUCTOR_TEST_MID_SHOW_DELAY 秒遅くする（試験の途中で計算機が混み始める演出）
 printf 'mcp:launch:kept\n' > "$FILE"
 measure_cost
-NEW_WT="" PELWAY_REBUILD_WT_WAIT="$WT_WAIT" PELWAY_REBUILD_WT_INTERVAL=0.1 run "" --from "$OLD" --to "$NEW"; rc=$?
+# 1 回の読み取りで待機上限 2 秒の半分（1 秒）だけ仮想時計が進む条件では、
+# 1 回目のあとにもう 1 回だけ読み、3 回目は期限に達して始めない。実時間ではなく
+# 仮想時計で決まるため、計算機が混んでいても読み取り回数は 2 回で変わらない。
+# 残り時間をそのまま実時間の打ち切りに使うため、1 秒は混んだ計算機でも読み取りが
+# 終わる幅を残す値にする
+printf '0\n' > "$ROOT/now-us"
+NEW_WT="" T3_FAKE_CLOCK_STEP_US=1000000 PELWAY_REBUILD_NOW_US_FILE="$ROOT/now-us" \
+  PELWAY_REBUILD_WT_WAIT=2 PELWAY_REBUILD_WT_INTERVAL=0.1 run "" --from "$OLD" --to "$NEW"; rc=$?
 [[ -n "${CONDUCTOR_TEST_MID_SHOW_DELAY:-}" ]] && mid_delay="$CONDUCTOR_TEST_MID_SHOW_DELAY" && echo "$mid_delay" > "$ROOT/show-delay"
 check "no worktree until the limit: exits non-zero" [ "$rc" -ne 0 ]
-check "no worktree until the limit: rereads the new conductor" [ "$(count "thread show $NEW --json")" -gt 1 ]
+check "no worktree until the limit: rereads the new conductor" [ "$(count "thread show $NEW --json")" -eq 2 ]
 check "no worktree until the limit: nothing sent to either conductor" no_line "thread send"
 check "no worktree until the limit: no thread start" no_line "thread start"
 check "no worktree until the limit: registration unchanged" [ "$(cat "$FILE")" = "mcp:launch:kept" ]
@@ -368,8 +385,11 @@ check "read killed at the limit: stderr reports the timeout" \
 printf 'mcp:launch:kept\n' > "$FILE"
 measure_cost
 start=$SECONDS
+# 1 回目の lock とやり直しの 1 回で仮想時計を 1 秒ずつ進め、やり直しの回数を実時間から切り離す
+printf '0\n' > "$ROOT/now-us"
 NEW_LOCK_TIMES=1 NEW_SHOW_DELAY=12 NEW_SHOW_DELAY_FROM=2 PELWAY_REBUILD_SHOW_RETRY_SLEEP=0.1 \
-  PELWAY_REBUILD_WT_WAIT="$WT_WAIT" PELWAY_REBUILD_WT_INTERVAL=0.1 run "" --from "$OLD" --to "$NEW"; rc=$?
+  T3_FAKE_CLOCK_STEP_US=1000000 PELWAY_REBUILD_NOW_US_FILE="$ROOT/now-us" \
+  PELWAY_REBUILD_WT_WAIT=2 PELWAY_REBUILD_WT_INTERVAL=0.1 run "" --from "$OLD" --to "$NEW"; rc=$?
 check "retry read killed at the limit: exits non-zero" [ "$rc" -ne 0 ]
 check "retry read killed at the limit: returns at the deadline" [ "$(( SECONDS - start ))" -lt "$KILL_BOUND" ]
 check "retry read killed at the limit: retried once" \
@@ -403,8 +423,11 @@ check "first read at zero limit: stderr reports the timeout" \
 printf 'mcp:launch:kept\n' > "$FILE"
 measure_cost
 start=$SECONDS
+# 2 回の読み取りで仮想時計を 1 秒ずつ進め、2 回目が始まるかどうかを実時間から切り離す
+printf '0\n' > "$ROOT/now-us"
 NEW_WT="" NEW_SHOW_DELAY=12 NEW_SHOW_DELAY_FROM=2 \
-  PELWAY_REBUILD_WT_WAIT="$WT_WAIT" PELWAY_REBUILD_WT_INTERVAL=0.1 run "" --from "$OLD" --to "$NEW"; rc=$?
+  T3_FAKE_CLOCK_STEP_US=1000000 PELWAY_REBUILD_NOW_US_FILE="$ROOT/now-us" \
+  PELWAY_REBUILD_WT_WAIT=2 PELWAY_REBUILD_WT_INTERVAL=0.1 run "" --from "$OLD" --to "$NEW"; rc=$?
 check "reread killed near the limit: exits non-zero" [ "$rc" -ne 0 ]
 check "reread killed near the limit: returns at the deadline" [ "$(( SECONDS - start ))" -lt "$KILL_BOUND" ]
 check "reread killed near the limit: two reads" \
