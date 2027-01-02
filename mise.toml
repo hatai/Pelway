@@ -35,7 +35,7 @@ pitchfork = "2.42.0"
 # verify の typos-check タスク、nightly の hk check --all で実行する。
 # 担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/crate-ci/typos/releases/tag/v1.52.0
-typos = "1.54.0"
+typos = "1.54.1"
 # CI（GitHub Actions）の workflow 静的 lint。v3 で jactionlint から arbitre に改名された。
 # 担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/jdx/arbitre/releases/tag/v3.0.0
