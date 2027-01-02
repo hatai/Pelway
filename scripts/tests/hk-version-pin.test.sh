@@ -41,6 +41,27 @@ else
   failures+=("hk.pkl: min_hk_version の行から版を取れない: '$min_line'")
 fi
 
+# mise.lock の hk エントリ。mise.toml の hk だけ上げてロックを作り直していないと、ロック
+# インストールで旧版が入る。version・specifiers・全プラットフォームの配布物 URL が揃っていること。
+# mise.lock が無い環境（一時ディレクトリでの自己検査）では飛ばす。
+if [[ -f "$ROOT/mise.lock" ]]; then
+  lock="$(awk '/^\[\[tools\.hk\]\]/{on=1; print; next} /^\[\[tools\./{on=0} on' "$ROOT/mise.lock")"
+  if [[ -n "$lock" ]]; then
+    while IFS= read -r line; do
+      if [[ "$line" =~ ^version[[:space:]]*=[[:space:]]*\"([^\"]+)\" ]] \
+        || [[ "$line" =~ ^specifiers[[:space:]]*=[[:space:]]*\[\"([^\"]+)\"\] ]] \
+        || [[ "$line" =~ ^url[[:space:]]*=[[:space:]]*\"https://github\.com/jdx/hk/releases/download/v([^/]+)/ ]]; then
+        [[ "${BASH_REMATCH[1]}" == "$mise_hk" ]] || failures+=("mise.lock: hk エントリの版が mise.toml の hk と違う: '$line'")
+      fi
+    done <<<"$lock"
+    urls="$(grep -cE '^url[[:space:]]*=[[:space:]]*"https://github\.com/jdx/hk/releases/download/' <<<"$lock")"
+    platforms="$(grep -cE '^\[tools\.hk\."platforms\.' <<<"$lock")"
+    ((urls > 0 && urls == platforms)) || failures+=("mise.lock: hk のプラットフォーム数（$platforms）と配布物 URL 数（$urls）が違う")
+  else
+    failures+=("mise.lock: [[tools.hk]] エントリが無い")
+  fi
+fi
+
 # 陰性・陽性: 一時ディレクトリに写した 2 ファイルで、4 か所（mise.toml の hk・amends・import・
 # min_hk_version）のどれか 1 か所だけを元の版に残してほかを 9.9.9 にすると失敗し、4 か所すべてを
 # 9.9.9 にすると通る（検査は特定の版に依存しない）ことを確かめる。
