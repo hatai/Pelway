@@ -157,7 +157,7 @@ jobs:
           persist-credentials: false
 
       # mise 公式 Action で mise 本体の導入とツールの導入を行う（curl / インストーラ不使用）。
-      # - version: mise 本体を 2026.12.23 に固定（mise.toml の min_version を満たす検証済みバージョン。v2026.12.0 以上は HTTP 618 をリトライする。Issue #904）
+      # - version: mise 本体を 2027.1.1 に固定（mise.toml の min_version を満たす検証済みバージョン。v2026.12.0 以上は HTTP 618 をリトライする。Issue #904）
       # - install_args: --locked で mise.lock 通りの導入を強制（lock と不一致なら fail）
       # - cache: false — mise-action のツールキャッシュは復元内容を mise.lock と突き合わせない
       #   （公式の注意）。リモートキャッシュを使わない方針のため無効化する。追加の cache も足さない。
@@ -166,13 +166,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.9.1
         with:
-          version: v2026.12.23
+          version: v2027.1.1
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.23
+        run: bash scripts/assert-mise-version.sh 2027.1.1
 
       # 公式 Action が mise install --locked 済み。ここでは信頼登録のみ（冪等）。
       - name: Trust project config
@@ -217,13 +217,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.9.1
         with:
-          version: v2026.12.23
+          version: v2027.1.1
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.23
+        run: bash scripts/assert-mise-version.sh 2027.1.1
 
       - name: Trust project config
         run: mise trust
@@ -281,13 +281,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.9.1
         with:
-          version: v2026.12.23
+          version: v2027.1.1
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.23
+        run: bash scripts/assert-mise-version.sh 2027.1.1
 
       - name: Trust project config
         run: mise trust
@@ -302,7 +302,7 @@ jobs:
       - name: Setup mbx cache (mr-boxington-action)
         id: mbx
         if: steps.docs_only.outputs.skip != 'true'
-        uses: jdx/mr-boxington-action@v1.10.2
+        uses: jdx/mr-boxington-action@v1.10.3
         with:
           cache-key-suffix: ${{ github.job }}
           cache-generation: v1-${{ github.job }}
@@ -390,13 +390,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.9.1
         with:
-          version: v2026.12.23
+          version: v2027.1.1
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.23
+        run: bash scripts/assert-mise-version.sh 2027.1.1
 
       - name: Trust project config
         run: mise trust
@@ -406,7 +406,7 @@ jobs:
       - name: Setup mbx cache (mr-boxington-action)
         id: mbx
         if: steps.docs_only.outputs.skip != 'true'
-        uses: jdx/mr-boxington-action@v1.10.2
+        uses: jdx/mr-boxington-action@v1.10.3
         with:
           cache-key-suffix: ${{ github.job }}
           cache-generation: v1-${{ github.job }}
@@ -495,13 +495,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.9.1
         with:
-          version: v2026.12.23
+          version: v2027.1.1
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.23
+        run: bash scripts/assert-mise-version.sh 2027.1.1
 
       - name: Trust project config
         run: mise trust
@@ -539,13 +539,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.9.1
         with:
-          version: v2026.12.23
+          version: v2027.1.1
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.23
+        run: bash scripts/assert-mise-version.sh 2027.1.1
 
       - name: Trust project config
         run: mise trust
@@ -583,13 +583,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.9.1
         with:
-          version: v2026.12.23
+          version: v2027.1.1
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.23
+        run: bash scripts/assert-mise-version.sh 2027.1.1
 
       - name: Trust project config
         run: mise trust
@@ -661,13 +661,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.9.1
         with:
-          version: v2026.12.23
+          version: v2027.1.1
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.23
+        run: bash scripts/assert-mise-version.sh 2027.1.1
 
       - name: Trust project config
         run: mise trust
@@ -727,14 +727,14 @@ jobs:
       # artifact への保存には ACTIONS_RUNTIME_TOKEN が必要で、これは run: ステップには
       # 渡されず action のコンテキストでしか取れないため、公式の octocov-action 経由で
       # 実行する（action は gh-setup で octocov 本体を導入し actions/github-script から
-      # 実行する）。octocov 本体のバージョンは version + checksum で v0.83.5 に固定する。
+      # 実行する）。octocov 本体のバージョンは version + checksum で v0.83.6 に固定する。
       # checksum は mise.lock が固定しているのと同一のリリースアセット
-      # （octocov_v0.83.5_linux_amd64.tar.gz）の sha256。
+      # （octocov_v0.83.6_linux_amd64.tar.gz）の sha256。
       - name: Run octocov
         uses: k1LoW/octocov-action@v1.5.2
         with:
-          version: 0.83.5
-          checksum: sha256:3aa6973a8e68036b640dac6ef0c5456dda12289c7abbdaf7b919a036555d8e9c
+          version: 0.83.6
+          checksum: sha256:f3ec6b45a94d9ce3d9fbfd27fc62fc1d1b9366e19e99e44f015542ab4a99cf8b
 
   # PR の差分行数の上限（追加 1000・削除 2500 行。目安の追加 800・削除 2000 行を超えたら警告）を検査する。git と bash だけで動くので mise は入れない。
   # 数え方は scripts/pr-size.sh（linguist-generated とバイナリは除く）。

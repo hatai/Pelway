@@ -81,13 +81,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.9.1
         with:
-          version: v2026.12.23
+          version: v2027.1.1
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.23
+        run: bash scripts/assert-mise-version.sh 2027.1.1
 
       - name: Trust project config
         run: mise trust
@@ -97,7 +97,7 @@ jobs:
       # エントリをそのまま復元する。schedule の run は復元のみで保存しない（Action の既定）。
       - name: Setup mbx cache (mr-boxington-action)
         id: mbx
-        uses: jdx/mr-boxington-action@v1.10.2
+        uses: jdx/mr-boxington-action@v1.10.3
         with:
           cache-key-suffix: ${{ github.job }}
           cache-generation: v1-${{ github.job }}
@@ -155,13 +155,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.9.1
         with:
-          version: v2026.12.23
+          version: v2027.1.1
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.23
+        run: bash scripts/assert-mise-version.sh 2027.1.1
 
       - name: Trust project config
         run: mise trust
@@ -210,13 +210,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.9.1
         with:
-          version: v2026.12.23
+          version: v2027.1.1
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.23
+        run: bash scripts/assert-mise-version.sh 2027.1.1
 
       - name: Trust project config
         run: mise trust
