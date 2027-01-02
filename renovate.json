@@ -76,6 +76,16 @@
       "minimumReleaseAge": null
     },
     {
+      "description": ".github/dependabot.yml の github-actions の cooldown と揃える。Renovate の releaseTimestamp (注釈付きタグではタグの作成日時、軽量タグではコミット日時。GitHub Release があれば、その公開日時とこれらの日時のうち最も新しいもの) から 7 日未満の action 参照の版は更新 PR に入れない。uses-with のツール版とコンテナイメージは対象外。",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepTypes": [
+        "action"
+      ],
+      "minimumReleaseAge": "7 days"
+    },
+    {
       "description": "npm の bun は bun lint を持つ canary 1.4.5-canary.20261215.1 に固定する。安定版に bun lint が入り、@types/bun との組で bun check が通ることを確かめるまで自動更新しない。mise.toml の bun は対象外。",
       "matchManagers": [
         "bun",
