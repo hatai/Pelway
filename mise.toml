@@ -4,8 +4,9 @@
 # グローバル設定（mise use -g）は使わない。このファイルがプロジェクトの単一のバージョン管理元。
 
 # mr_boxington オプション（cargo を mbx 経由にする）には mise 2026.9.2 以上が必要。
+# hk の署名検証には mise 2027.1.1 以上が必要（main から署名されたリリースを受け付ける）。
 # それ未満の mise はエラーで停止する（ハード最小値）。
-min_version = "2026.9.2"
+min_version = "2027.1.1"
 wrappers = { cargo = { command = "mbx", env = { MBX_CARGO_SHIM_MODE = "1" } } }
 
 [settings]

@@ -25,7 +25,7 @@
 
 ## セットアップ手順（初回）
 
-前提: mise 2026.9.2 以上（`mise.toml` の `min_version` が未満のバージョンを拒否する）。インストールは [公式手順](https://mise.jdx.dev/installing-mise.html) に従う。
+前提: mise 2027.1.1 以上（`mise.toml` の `min_version` が未満のバージョンを拒否する。hk の署名検証がこの版から `main` から署名されたリリースを受け付ける）。インストールは [公式手順](https://mise.jdx.dev/installing-mise.html) に従う。
 
 `mise trust` のあと `mise bootstrap` を1回実行すれば完了する。
 
