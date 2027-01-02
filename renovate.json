@@ -76,7 +76,7 @@
       "minimumReleaseAge": null
     },
     {
-      "description": ".github/dependabot.yml の github-actions の cooldown と揃える。Renovate が releaseTimestamp とみなす時刻 (タグの作成日時かコミット日時、GitHub Release があればその公開日時のうち最も新しいもの) から 7 日未満の action 版は更新 PR に入れない。",
+      "description": ".github/dependabot.yml の github-actions の cooldown と揃える。Renovate の releaseTimestamp (注釈付きタグではタグの作成日時、軽量タグではコミット日時。GitHub Release があれば、その公開日時とこれらの日時のうち最も新しいもの) から 7 日未満の action 版は更新 PR に入れない。",
       "matchManagers": [
         "github-actions"
       ],

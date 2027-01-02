@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# renovate.json の github-actions 向けの公開後待機 (minimumReleaseAge) の検査。
+# renovate.json の github-actions 向けの releaseTimestamp 基準の待機 (minimumReleaseAge) の検査。
 # .github/dependabot.yml の github-actions の cooldown と同じ 7 日の待機を Renovate の github-actions 向けに
 # 設定すること、また npm 向けの既存の待機と例外が変わっていないことを確かめる。
 # 待機の基準の時刻は Renovate の releaseTimestamp に従う (docs/dev-environment.md「GitHub Actions の action の版」)。
@@ -34,7 +34,7 @@ except Exception as exc:
 rules = [r for r in cfg.get("packageRules", []) if isinstance(r, dict)]
 actions_rules = [r for r in rules if "github-actions" in (r.get("matchManagers") or [])]
 
-# github-actions manager の更新すべてに、公開からの待機が効くこと。
+# github-actions manager の更新すべてに、releaseTimestamp 基準の待機が効くこと。
 if not actions_rules:
     fail('packageRules に matchManagers に "github-actions" を含むルールが無い')
 for rule in actions_rules:
