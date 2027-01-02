@@ -45,10 +45,10 @@ arbitre = "v3.3.0"
 # 出典: https://github.com/mikefarah/yq/releases/tag/v4.54.3
 yq = "4.55.1"
 # CI のカバレッジレポートの生成・保存（octocov）。担当が公式リリースを確認の上でピン。
-# 出典: https://github.com/k1LoW/octocov/releases/tag/v0.83.5
+# 出典: https://github.com/k1LoW/octocov/releases/tag/v0.83.6
 # 短縮名 octocov は mise レジストリに無い（tool not found）。octocov 向けの packslip
 # バックエンドも無いため、mise.lock に URL と checksum が残る aqua バックエンドで宣言する。
-"aqua:k1LoW/octocov" = "0.83.5"
+"aqua:k1LoW/octocov" = "0.83.6"
 # Claude Code の sandbox（Linux）のネットワーク制限が使う socat。sandbox を自分で有効にする人の
 # ためのもので、チームの手順では使わない。apt と sudo を使わずに入れるため、
 # conda-forge のビルドを mise の conda バックエンドで導入する。Linux だけで入れる。
