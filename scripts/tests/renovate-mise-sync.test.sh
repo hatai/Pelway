@@ -270,7 +270,12 @@ PY
   mkdir -p "$neg2/.github/workflows" "$neg2/docs"
   cp "$ROOT/renovate.json" "$neg2/renovate.json"
   cp "$ROOT/.github/workflows/"*.yml "$neg2/.github/workflows/"
-  sed 's/version: v2026\./ver: v2026./' "$ROOT/docs/dev-environment.md" >"$neg2/docs/dev-environment.md"
+  # 年のリテラルを持たせない。文書の版がどの年でも `` `version: v `` の接頭辞を崩す。
+  sed 's/`version: v/`ver: v/' "$ROOT/docs/dev-environment.md" >"$neg2/docs/dev-environment.md"
+  if cmp -s "$ROOT/docs/dev-environment.md" "$neg2/docs/dev-environment.md"; then
+    echo "FAIL 陰性 2 の置換が docs/dev-environment.md に当たらなかった" >&2
+    exit 1
+  fi
   if RENOVATE_MISE_SYNC_SKIP_SELFTEST=1 bash "$SCRIPT_PATH" "$neg2" >/dev/null 2>&1; then
     echo "FAIL docs/dev-environment.md を崩した fixture が成功した" >&2
     exit 1
