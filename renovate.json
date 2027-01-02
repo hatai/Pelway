@@ -76,6 +76,13 @@
       "minimumReleaseAge": null
     },
     {
+      "description": ".github/dependabot.yml の github-actions の cooldown と揃える。公開直後の action 版は更新 PR に入れない。",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "minimumReleaseAge": "7 days"
+    },
+    {
       "description": "npm の bun は bun lint を持つ canary 1.4.5-canary.20261215.1 に固定する。安定版に bun lint が入り、@types/bun との組で bun check が通ることを確かめるまで自動更新しない。mise.toml の bun は対象外。",
       "matchManagers": [
         "bun",
