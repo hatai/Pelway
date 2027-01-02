@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # renovate.json の github-actions 向けの公開後待機 (minimumReleaseAge) の検査。
-# .github/dependabot.yml の github-actions の cooldown と同じく、Renovate も公開直後の action 版を
-# 更新 PR に入れないこと、また npm 向けの既存の待機と例外が変わっていないことを確かめる。
+# .github/dependabot.yml の github-actions の cooldown と同じ 7 日の待機を Renovate の github-actions 向けに
+# 設定すること、また npm 向けの既存の待機と例外が変わっていないことを確かめる。
+# 待機の基準の時刻は Renovate の releaseTimestamp に従う (docs/dev-environment.md「GitHub Actions の action の版」)。
 # 使い方: bash scripts/tests/renovate-github-actions-age.test.sh [<root>]
 set -euo pipefail
 
