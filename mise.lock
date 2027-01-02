@@ -301,74 +301,75 @@ url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/carg
 url_api = "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/assets/826474249"
 
 [[tools."aqua:k1LoW/octocov"]]
-version = "0.83.5"
+version = "0.83.6"
 backend = "aqua:k1LoW/octocov"
-specifiers = ["0.83.5"]
+specifiers = ["0.83.6"]
 
 [tools."aqua:k1LoW/octocov"."platforms.linux-arm64"]
-checksum = "sha256:fce0c42af4bfbcb2fdb8f5961e2a3992bc4fbf46051e89835c3ed4c440c2ec03"
+checksum = "sha256:da231ed3038b99b208b6df2dc0510173c95832fcd8a63d41ad241de0f81e2e82"
 checksum_source = "mise-versions"
-url = "https://github.com/k1LoW/octocov/releases/download/v0.83.5/octocov_v0.83.5_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/711698538"
+url = "https://github.com/k1LoW/octocov/releases/download/v0.83.6/octocov_v0.83.6_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/988017071"
 
 [tools."aqua:k1LoW/octocov"."platforms.linux-arm64-musl"]
-checksum = "sha256:fce0c42af4bfbcb2fdb8f5961e2a3992bc4fbf46051e89835c3ed4c440c2ec03"
+checksum = "sha256:da231ed3038b99b208b6df2dc0510173c95832fcd8a63d41ad241de0f81e2e82"
 checksum_source = "mise-versions"
-url = "https://github.com/k1LoW/octocov/releases/download/v0.83.5/octocov_v0.83.5_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/711698538"
+url = "https://github.com/k1LoW/octocov/releases/download/v0.83.6/octocov_v0.83.6_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/988017071"
 
 [tools."aqua:k1LoW/octocov"."platforms.linux-x64"]
-checksum = "sha256:3aa6973a8e68036b640dac6ef0c5456dda12289c7abbdaf7b919a036555d8e9c"
-url = "https://github.com/k1LoW/octocov/releases/download/v0.83.5/octocov_v0.83.5_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/711698412"
+checksum = "sha256:f3ec6b45a94d9ce3d9fbfd27fc62fc1d1b9366e19e99e44f015542ab4a99cf8b"
+checksum_source = "mise-versions"
+url = "https://github.com/k1LoW/octocov/releases/download/v0.83.6/octocov_v0.83.6_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/988016846"
 
 [tools."aqua:k1LoW/octocov"."platforms.linux-x64-baseline"]
-checksum = "sha256:3aa6973a8e68036b640dac6ef0c5456dda12289c7abbdaf7b919a036555d8e9c"
+checksum = "sha256:f3ec6b45a94d9ce3d9fbfd27fc62fc1d1b9366e19e99e44f015542ab4a99cf8b"
 checksum_source = "mise-versions"
-url = "https://github.com/k1LoW/octocov/releases/download/v0.83.5/octocov_v0.83.5_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/711698412"
+url = "https://github.com/k1LoW/octocov/releases/download/v0.83.6/octocov_v0.83.6_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/988016846"
 
 [tools."aqua:k1LoW/octocov"."platforms.linux-x64-musl"]
-checksum = "sha256:3aa6973a8e68036b640dac6ef0c5456dda12289c7abbdaf7b919a036555d8e9c"
+checksum = "sha256:f3ec6b45a94d9ce3d9fbfd27fc62fc1d1b9366e19e99e44f015542ab4a99cf8b"
 checksum_source = "mise-versions"
-url = "https://github.com/k1LoW/octocov/releases/download/v0.83.5/octocov_v0.83.5_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/711698412"
+url = "https://github.com/k1LoW/octocov/releases/download/v0.83.6/octocov_v0.83.6_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/988016846"
 
 [tools."aqua:k1LoW/octocov"."platforms.linux-x64-musl-baseline"]
-checksum = "sha256:3aa6973a8e68036b640dac6ef0c5456dda12289c7abbdaf7b919a036555d8e9c"
+checksum = "sha256:f3ec6b45a94d9ce3d9fbfd27fc62fc1d1b9366e19e99e44f015542ab4a99cf8b"
 checksum_source = "mise-versions"
-url = "https://github.com/k1LoW/octocov/releases/download/v0.83.5/octocov_v0.83.5_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/711698412"
+url = "https://github.com/k1LoW/octocov/releases/download/v0.83.6/octocov_v0.83.6_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/988016846"
 
 [tools."aqua:k1LoW/octocov"."platforms.macos-arm64"]
-checksum = "sha256:31cee98c5c21f5c4e07a30df13456daa6bba73cc666875831f9207a73bbdc20b"
+checksum = "sha256:93f1348ae37b8150cefb4c1bc8e812a79d71c17134dc54e52b7fabc8b140d0e5"
 checksum_source = "mise-versions"
-url = "https://github.com/k1LoW/octocov/releases/download/v0.83.5/octocov_v0.83.5_darwin_arm64.zip"
-url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/711698408"
+url = "https://github.com/k1LoW/octocov/releases/download/v0.83.6/octocov_v0.83.6_darwin_arm64.zip"
+url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/988016837"
 
 [tools."aqua:k1LoW/octocov"."platforms.macos-x64"]
-checksum = "sha256:f9ab2b5c6996de5005bea809046e479ed47fa6b6a7c957e41aeb40dc12e1d0ec"
+checksum = "sha256:8416f6f74fb1467f64746e2b559ebdef8103752421926abdcf6db9c08d5915db"
 checksum_source = "mise-versions"
-url = "https://github.com/k1LoW/octocov/releases/download/v0.83.5/octocov_v0.83.5_darwin_amd64.zip"
-url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/711698409"
+url = "https://github.com/k1LoW/octocov/releases/download/v0.83.6/octocov_v0.83.6_darwin_amd64.zip"
+url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/988016844"
 
 [tools."aqua:k1LoW/octocov"."platforms.macos-x64-baseline"]
-checksum = "sha256:f9ab2b5c6996de5005bea809046e479ed47fa6b6a7c957e41aeb40dc12e1d0ec"
+checksum = "sha256:8416f6f74fb1467f64746e2b559ebdef8103752421926abdcf6db9c08d5915db"
 checksum_source = "mise-versions"
-url = "https://github.com/k1LoW/octocov/releases/download/v0.83.5/octocov_v0.83.5_darwin_amd64.zip"
-url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/711698409"
+url = "https://github.com/k1LoW/octocov/releases/download/v0.83.6/octocov_v0.83.6_darwin_amd64.zip"
+url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/988016844"
 
 [tools."aqua:k1LoW/octocov"."platforms.windows-x64"]
-checksum = "sha256:b971a865539c4ec08d79bca098e56ddb9e48a192c023619a50da6267ed2addf1"
+checksum = "sha256:08b1d324da854d02581856f31141df3839b022550dbcf77db426a7381855fb5a"
 checksum_source = "mise-versions"
-url = "https://github.com/k1LoW/octocov/releases/download/v0.83.5/octocov_v0.83.5_windows_amd64.zip"
-url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/711698411"
+url = "https://github.com/k1LoW/octocov/releases/download/v0.83.6/octocov_v0.83.6_windows_amd64.zip"
+url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/988016839"
 
 [tools."aqua:k1LoW/octocov"."platforms.windows-x64-baseline"]
-checksum = "sha256:b971a865539c4ec08d79bca098e56ddb9e48a192c023619a50da6267ed2addf1"
+checksum = "sha256:08b1d324da854d02581856f31141df3839b022550dbcf77db426a7381855fb5a"
 checksum_source = "mise-versions"
-url = "https://github.com/k1LoW/octocov/releases/download/v0.83.5/octocov_v0.83.5_windows_amd64.zip"
-url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/711698411"
+url = "https://github.com/k1LoW/octocov/releases/download/v0.83.6/octocov_v0.83.6_windows_amd64.zip"
+url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/988016839"
 
 [[tools."aqua:koalaman/shellcheck"]]
 version = "0.12.0"
